@@ -610,6 +610,7 @@ document.addEventListener('click', async (e) => {
     if(act === 'open-detail')       await openFileDetail(bn, ft);
     else if(act === 'start-step')   await startStepJob(bn, ft, stp, btn.dataset.redo === '1');
     else if(act === 'check-conflict') await doCheckConflict(bn, ft);
+    else if(act === 'approve-no-conflict') await doApproveNoConflict(bn, ft, parseInt(btn.value || '0', 10));
     else if(act === 'rag-in')       await doRagIn(bn, ft);
     else if(act === 'delete-file')  await doDeleteFile(bn, ft);
     else if(act === 'run-test-case') await runTestCase(btn.dataset.id);
@@ -788,35 +789,75 @@ async function startStepJob(baseName, fileType, step, isRedo){
   _resumePollingFor(baseName, jobId, step, 0);
 }
 
+// Sau khi 1 bước (ocr/prepare/generate/finalize) chạy xong:
+//  - Modal của ĐÚNG file đó đang mở → nạp lại dữ liệu mới rồi thay modal TẠI CHỖ
+//    và mở thẳng tab kết quả (1 lần, không nhảy tab cũ → tổng quan).
+//  - Admin đã đóng modal / đang xem file khác → KHÔNG mở lại modal, chỉ cập nhật
+//    danh sách + thông báo nhỏ có nút "Mở".
 async function refreshModalAfterStep(baseName, fileType, step){
-  const c = getCfg();
-  try {
-    const r = await fetch(`${c.adminUrl}/admin/step-status?base_name=${encodeURIComponent(baseName)}&file_type=${encodeURIComponent(fileType)}`,
-                          {headers:{'X-API-Key': c.apiKey}});
-    const data = await r.json();
-    if(r.ok){
-      const tabMap = { ocr: 'txt', prepare: 'review', generate: 'markdown', finalize: 'chunks' };
-      const tabKey = tabMap[step];
-      const modal = document.querySelector('.modal-backdrop:not(#config-modal)');
-      if(modal && tabKey){
-        const tabBtn = modal.querySelector(`.modal-tab[data-ftab="${tabKey}"]`);
-        if(tabBtn){
-          tabBtn.disabled = false;
-          setTimeout(() => { tabBtn.click(); }, 800);
-        }
-      }
-      setTimeout(() => {
-        reloadCurrentModal(baseName, fileType);
-      }, 2600);
-    }
-  } catch(e){}
+  const tabMap = { ocr: 'txt', prepare: 'review', generate: 'markdown', finalize: 'chunks' };
+  const stepLabel = { ocr: 'OCR', prepare: 'Prepare', generate: 'Generate', finalize: 'Chunk' }[step] || step;
+  loadFiles();
+  if(_isModalOpenFor(baseName)){
+    await reloadCurrentModal(baseName, fileType, {tab: tabMap[step]});
+  } else {
+    showToast(`${stepLabel} của "${baseName}" đã xong.`, {
+      kind: 'ok', action: {label: 'Mở', fn: () => openFileDetail(baseName, fileType, {tab: tabMap[step]})}});
+  }
 }
 
-function reloadCurrentModal(baseName, fileType){
-  document.querySelectorAll('.modal-backdrop:not(#config-modal)').forEach(m => m.remove());
+function _fileDetailModal(){
+  return document.querySelector('.modal-backdrop.fd-modal');
+}
+
+// Làm mới modal chi tiết file. Mặc định giữ nguyên tab đang xem. KHÔNG làm gì
+// nếu modal của file này đã bị đóng (tránh tự bật modal khi admin đã rời đi).
+async function reloadCurrentModal(baseName, fileType, opts = {}){
+  const cur = _fileDetailModal();
+  if(!cur || cur.querySelector('.modal-header h3')?.textContent !== baseName){
+    loadFiles();
+    return;
+  }
   const row = document.querySelector(`.file-row[data-bn="${CSS.escape(baseName)}"]`);
-  const ft = fileType || (row && row.dataset.ft) || 'pdf';
-  openFileDetail(baseName, ft);
+  const ft = fileType || cur.dataset.ft || (row && row.dataset.ft) || 'pdf';
+  const tab = opts.tab || cur.querySelector('.modal-tab.active')?.dataset.ftab;
+  await openFileDetail(baseName, ft, {tab, replace: cur});
+}
+
+// Thông báo nhỏ góc phải dưới, KHÔNG chặn thao tác (thay cho alert sau job nền).
+function showToast(msg, {kind = 'info', action = null, timeout = 8000} = {}){
+  let box = document.getElementById('toast-box');
+  if(!box){
+    box = document.createElement('div');
+    box.id = 'toast-box';
+    document.body.appendChild(box);
+  }
+  const t = document.createElement('div');
+  t.className = `toast toast-${kind}`;
+  const span = document.createElement('span');
+  span.textContent = msg;
+  t.appendChild(span);
+  if(action){
+    const b = document.createElement('button');
+    b.textContent = action.label;
+    b.onclick = () => { t.remove(); action.fn(); };
+    t.appendChild(b);
+  }
+  const x = document.createElement('button');
+  x.textContent = '✕';
+  x.className = 'toast-x';
+  x.onclick = () => t.remove();
+  t.appendChild(x);
+  box.appendChild(t);
+  if(timeout) setTimeout(() => t.remove(), action ? timeout * 2 : timeout);
+}
+
+// Kết quả job nền về khi admin có thể đã rời modal của file: chỉ mở modal kết
+// quả nếu modal file đó còn mở, ngược lại để admin chủ động bấm "Xem".
+function _showResultOrNotify(baseName, label, showFn){
+  if(_isModalOpenFor(baseName)) showFn();
+  else showToast(`${label} của "${baseName}" đã xong.`, {kind: 'ok', timeout: 0,
+                 action: {label: 'Xem kết quả', fn: showFn}});
 }
 
 // ============ CONFLICT MODALS ============
@@ -974,7 +1015,7 @@ function showConflictModal(baseName, fileType, analysis){
     };
   });
 
-  modal.querySelector('.btn-close-foot').onclick = () => modal.remove();
+  bindConflictCancel(modal, baseName);
   modal.querySelector('#cf-apply').onclick = () =>
     applyDecisions(baseName, fileType, state.decisions, modal);
   updateApplyBtn(modal, state);
@@ -989,6 +1030,32 @@ function updateApplyBtn(modal, state){
   const st  = modal.querySelector('#cf-status');
   btn.disabled = done < total;
   st.textContent = `Đã chọn ${done}/${total}`;
+}
+
+// Hủy/✕/click nền ở modal xung đột: KHÔNG gọi API nào → không đổi trạng thái chunk.
+// Báo rõ cho admin để không nhầm là đã áp dụng.
+function bindConflictCancel(modal, baseName){
+  const notice = () => {
+    const el = document.getElementById('fd-run-log');
+    const line = `[Đã hủy — CHƯA áp dụng quyết định nào cho "${baseName}". ` +
+                 `Chunk mới vẫn ở trạng thái cho_duyet, chưa lên chatbot.]`;
+    if(el) setFdLog((el.textContent ? el.textContent + '\n\n' : '') + line);
+    updateLogStatus('done', false, 'đã hủy, chưa áp dụng');
+  };
+  modal.querySelector('.btn-close-foot').onclick = () => { modal.remove(); notice(); };
+  const x = modal.querySelector('.btn-close');
+  if(x) x.onclick = () => { modal.remove(); notice(); };
+  modal.addEventListener('click', e => { if(e.target === modal) notice(); });
+}
+
+async function doApproveNoConflict(baseName, fileType, nChoDuyet){
+  if(!confirm(`XÁC NHẬN KHÔNG CÓ XUNG ĐỘT cho "${baseName}"?\n\n` +
+              `• ${nChoDuyet} chunk đang chờ duyệt sẽ chuyển sang ACTIVE và lên chatbot ngay.\n` +
+              `• Hệ thống sẽ KHÔNG chạy phát hiện xung đột/trùng lặp — bạn chịu trách nhiệm xác nhận.\n` +
+              `• Các chunk đã bị loại trước đó (bi_bo_qua/vo_hieu_hoa/thay_the) giữ nguyên.\n\n` +
+              `Nếu chưa chắc chắn, bấm Hủy và dùng "Kiểm tra xung đột".`)) return;
+  await applyDecisions(baseName, fileType,
+    {exact_duplicates: [], file_decisions: [], chunk_decisions: [], bo_qua_kiem_tra: true}, null);
 }
 
 async function applyDecisions(baseName, fileType, decisions, modal){
@@ -1034,10 +1101,11 @@ async function applyDecisions(baseName, fileType, decisions, modal){
       if(data.status === 'done'){
         if(modal) modal.remove();
         if(data.ok){
-          alert('Đã áp dụng thành công!\n\n' + (data.result?.message || ''));
+          showToast(`"${baseName}": đã áp dụng thành công. ${data.result?.message || ''}`, {kind: 'ok'});
           reloadCurrentModal(baseName, fileType);
         } else {
-          alert('Có lỗi khi áp dụng - xem log bên dưới.');
+          showToast(`"${baseName}": có lỗi khi áp dụng — xem log của file.`, {kind: 'error', timeout: 0});
+          loadFiles();
         }
         return;
       }
@@ -1088,10 +1156,10 @@ async function doCheckConflict(baseName, fileType){
       updateLogStatus(data.status, data.ok, 'quickscan');
       if(data.status === 'done'){
         if(data.ok && data.result){
-          showQuickScanModal(baseName, fileType, data.result);
+          _showResultOrNotify(baseName, 'Quét xung đột', () => showQuickScanModal(baseName, fileType, data.result));
         } else {
           setFdLog(allLines.join('\n') + '\n\nQuick scan thất bại.');
-          alert('Quick scan thất bại — xem log.');
+          showToast(`Quét xung đột "${baseName}" thất bại — xem log của file.`, {kind: 'error', timeout: 0});
         }
         return;
       }
@@ -1228,7 +1296,7 @@ function showQuickScanModal(baseName, fileType, quick){
     };
   });
 
-  modal.querySelector('.btn-close-foot').onclick = () => modal.remove();
+  bindConflictCancel(modal, baseName);
   modal.querySelector('#cf-continue').onclick = () => {
     const xuongCap = state.decisions.file_decisions
       .filter(d => d.action === 'xuong_cap_doan').map(d => d.source_file);
@@ -1276,10 +1344,11 @@ async function doAnalyzePairSubset(baseName, fileType, state, sourceFiles){
       updateLogStatus(data.status, data.ok, 'analyze-pairs');
       if(data.status === 'done'){
         if(data.ok && data.result){
-          showChunkLevelModal(baseName, fileType, state, data.result.candidates || []);
+          _showResultOrNotify(baseName, 'Phân tích cặp đoạn',
+            () => showChunkLevelModal(baseName, fileType, state, data.result.candidates || []));
         } else {
           setFdLog(allLines.join('\n') + '\n\nPhân tích cặp đoạn thất bại.');
-          alert('Phân tích cặp đoạn thất bại — xem log.');
+          showToast(`Phân tích cặp đoạn "${baseName}" thất bại — xem log của file.`, {kind: 'error', timeout: 0});
         }
         return;
       }
@@ -1392,7 +1461,7 @@ function showChunkLevelModal(baseName, fileType, state, candidates){
     };
   });
 
-  modal.querySelector('.btn-close-foot').onclick = () => modal.remove();
+  bindConflictCancel(modal, baseName);
   modal.querySelector('#cf-apply').onclick = () =>
     applyDecisions(baseName, fileType, state.decisions, modal);
   updateApply();
@@ -1411,7 +1480,7 @@ async function doRagIn(baseName, fileType){
     const data = await r.json();
     setFdLog((data.ok?'OK':'Lỗi') + ' [rag-in]\n\n' + (data.stdout||'') + (data.stderr ? '\n--- STDERR ---\n'+data.stderr : ''));
     updateLogStatus('done', data.ok, 'rag-in');
-    if(data.ok) setTimeout(() => reloadCurrentModal(baseName, fileType), 2600);
+    if(data.ok) reloadCurrentModal(baseName, fileType);
   }catch(e){ setFdLog('Lỗi: ' + e.message); updateLogStatus('done', false, 'rag-in'); }
 }
 
@@ -1454,7 +1523,7 @@ async function doDeleteFile(baseName, fileType){
 }
 
 // ============ FILE DETAIL MODAL ============
-async function openFileDetail(baseName, fileType){
+async function openFileDetail(baseName, fileType, opts = {}){
   const c = getCfg();
   const [filesResp, stepResp, mdResp, txtResp, chunkResp, reviewResp] = await Promise.all([
     fetch(c.adminUrl + '/admin/files', {headers:{'X-API-Key': c.apiKey}}).then(r=>r.json()).catch(()=>({files:[]})),
@@ -1521,6 +1590,17 @@ async function openFileDetail(baseName, fileType){
     actionsHtml.push(`<button class="primary-action btn-warn" data-act="check-conflict" data-bn="${escHtml(baseName)}">⑥ ${ICON.alert} Kiểm tra xung đột</button>`);
   else if(steps.chunk && steps.rag)
     redoHtml.push(`<button class="btn-warn" data-act="check-conflict" data-bn="${escHtml(baseName)}">${ICON.refresh} Kiểm tra lại xung đột (sau khi sửa)</button>`);
+
+  const nChoDuyet = info.n_cho_duyet || 0;
+  if(steps.chunk && nChoDuyet > 0){
+    actionsHtml.unshift(`<div class="banner banner-warn" style="margin:0;flex-basis:100%">
+      <b>${nChoDuyet} chunk đang CHỜ DUYỆT</b> (mới/vừa sửa nội dung) — chưa lên chatbot.
+      Bấm <b>Kiểm tra xung đột</b> rồi <b>Xác nhận &amp; áp dụng</b>. Chỉ khi chắc chắn không có xung đột
+      mới dùng nút <b>Xác nhận không có xung đột</b>.</div>`);
+    actionsHtml.push(`<button class="btn-keep-both" data-act="approve-no-conflict" data-bn="${escHtml(baseName)}" data-ft="${escHtml(fileType)}" value="${nChoDuyet}">${ICON.check} Xác nhận không có xung đột (bỏ qua kiểm tra, ${nChoDuyet} chunk)</button>`);
+  }
+  if(steps.chunk && steps.rag && nChoDuyet > 0)
+    actionsHtml.push(`<button class="primary-action btn-warn" data-act="check-conflict" data-bn="${escHtml(baseName)}">⑥ ${ICON.alert} Kiểm tra xung đột (${nChoDuyet} chunk chờ duyệt)</button>`);
 
   if(steps.rag)
     redoHtml.push(`<button data-act="rag-in" data-bn="${escHtml(baseName)}" data-ft="${escHtml(fileType)}">${ICON.wrench} Rebuild FAISS thủ công (đồng bộ lại)</button>`);
@@ -1602,6 +1682,7 @@ async function openFileDetail(baseName, fileType){
   const chunksTab = chunkResp ? (() => {
     const cs = chunkResp.chunks;
     const active = cs.filter(x => x.trang_thai === 'active').length;
+    const choDuyet = cs.filter(x => !x.trang_thai || x.trang_thai === 'cho_duyet').length;
     return `
       <div class="banner banner-warn">
         Sửa <b>nội dung</b> hoặc <b>trạng thái</b> từng chunk rồi bấm <b>Lưu chunks</b> ở dưới.
@@ -1614,16 +1695,31 @@ async function openFileDetail(baseName, fileType){
         <span>Đổi trạng thái <span id="bulk-count">0</span> chunk đã chọn thành:</span>
         <select id="bulk-target-status">
           <option value="active">active</option>
+          <option value="cho_duyet">cho_duyet</option>
           <option value="bi_bo_qua">bi_bo_qua</option>
           <option value="vo_hieu_hoa">vo_hieu_hoa</option>
           <option value="thay_the">thay_the</option>
         </select>
         <button class="btn-warn" id="apply-bulk-status" disabled>Áp dụng</button>
       </div>
-      <div class="chunk-stats">Tổng <b>${cs.length}</b> · <span style="color:var(--adm-ok)">${active} active</span> · <span style="color:var(--adm-danger)">${cs.length-active} không active</span> · <code>${escHtml(chunkResp.path)}</code></div>
+      <div class="chunk-stats">Tổng <b>${cs.length}</b> · <span style="color:var(--adm-ok)">${active} active</span> · <span style="color:#b45309">${choDuyet} chờ duyệt</span> · <span style="color:var(--adm-danger)">${cs.length-active-choDuyet} không active</span> · <code>${escHtml(chunkResp.path)}</code></div>
+      <div class="chunk-search-bar">
+        <input type="search" id="chunk-search" placeholder="Tìm chunk theo nội dung, chunk_id, Điều, Chương/Mục..." autocomplete="off">
+        <label><input type="checkbox" id="chunk-search-nodiac" checked> Bỏ qua dấu</label>
+        <select id="chunk-search-status">
+          <option value="">Mọi trạng thái</option>
+          <option value="active">active</option>
+          <option value="cho_duyet">cho_duyet</option>
+          <option value="bi_bo_qua">bi_bo_qua</option>
+          <option value="vo_hieu_hoa">vo_hieu_hoa</option>
+          <option value="thay_the">thay_the</option>
+        </select>
+        <span id="chunk-search-count" class="hint"></span>
+      </div>
       <div class="chunk-list">
         ${cs.map((ch, i) => {
-          const stCls = ch.trang_thai === 'active' ? 'active' : 'inactive';
+          const stCls = ch.trang_thai === 'active' ? 'active'
+                      : (!ch.trang_thai || ch.trang_thai === 'cho_duyet') ? 'pending' : 'inactive';
           const b = [];
           if(ch.content_type) b.push(`<span>${escHtml(ch.content_type)}</span>`);
           if(ch.trang) b.push(`<span>trang ${ch.trang}</span>`);
@@ -1631,12 +1727,12 @@ async function openFileDetail(baseName, fileType){
           return `<div class="chunk-item"><div class="chunk-head">
             <input type="checkbox" class="chunk-select" data-i="${i}">
             <span class="chunk-id">#${i+1} · ${escHtml(ch.chunk_id||'')}</span>
-            <span class="chunk-meta"><span class="${stCls}">${escHtml(ch.trang_thai||'?')}</span>${b.join('')}</span>
-          </div><div class="chunk-content" data-i="${i}">
+            <span class="chunk-meta"><span class="${stCls}">${escHtml(ch.trang_thai||'cho_duyet')}</span>${b.join('')}</span>
+          </div><div class="chunk-snippet" data-i="${i}"></div><div class="chunk-content" data-i="${i}">
             <label style="font-size:11px;color:var(--muted)">trạng_thái
               <select class="chunk-status-select" data-i="${i}">
-                ${['active','bi_bo_qua','vo_hieu_hoa','thay_the'].map(s =>
-                  `<option value="${s}" ${ch.trang_thai===s?'selected':''}>${s}</option>`).join('')}
+                ${['active','cho_duyet','bi_bo_qua','vo_hieu_hoa','thay_the'].map(s =>
+                  `<option value="${s}" ${(ch.trang_thai||'cho_duyet')===s?'selected':''}>${s}</option>`).join('')}
               </select>
             </label>
             <textarea class="chunk-content-edit" data-i="${i}" spellcheck="false">${escHtml(ch.content||'')}</textarea>
@@ -1657,7 +1753,10 @@ async function openFileDetail(baseName, fileType){
       💾 Lưu tất cả (txt + metadata → generate → finalize)
     </button>` : '';
 
-  openModal({
+  // Chỉ thay modal SAU khi đã có dữ liệu mới (không chớp trắng), giữ đúng vị
+  // trí trong DOM để modal xung đột (nếu đang mở phía trên) không bị che.
+  if(opts.replace && !opts.replace.isConnected) return;   // admin đã đóng trong lúc tải
+  const fdModal = openModal({
     title: baseName,
     meta: `${fileType.toUpperCase()} · ${info.size_kb||'?'} KB · ${info.raw_mtime||''}`,
     bodyHtml: `
@@ -1696,7 +1795,11 @@ async function openFileDetail(baseName, fileType){
         };
       });
       bd.querySelectorAll('.chunk-head').forEach(h => {
-        h.onclick = () => { const c = h.nextElementSibling; c.style.display = c.style.display === 'block' ? 'none' : 'block'; };
+        h.onclick = () => {
+          // Không dùng nextElementSibling: giữa head và content có thẻ .chunk-snippet (kết quả tìm kiếm).
+          const c = h.closest('.chunk-item').querySelector('.chunk-content');
+          c.style.display = c.style.display === 'block' ? 'none' : 'block';
+        };
       });
       const mdBtn = bd.querySelector('#fd-md-save');
       if(mdBtn) mdBtn.onclick = () => saveMd(bd, baseName, 'md', '#fd-md-editor', '#fd-md-status');
@@ -1734,6 +1837,7 @@ async function openFileDetail(baseName, fileType){
                     `Nếu văn bản đã ở production, hệ thống tự rebuild-index FAISS.`)) return;
         bulkUpdateChunkStatus(bd, baseName, chunkResp.chunks, ids, target);
       };
+      if(chunkResp) bindChunkSearch(bd, chunkResp.chunks);
       // ═══════════════════════════════════════════════════════════════════
       // PHỤC HỒI TRẠNG THÁI JOB — ưu tiên backend (sống sót qua đóng tab)
       //
@@ -1796,6 +1900,82 @@ async function openFileDetail(baseName, fileType){
       if(cancelBtn) cancelBtn.onclick = cancelActiveJob;
     }
   });
+  fdModal.classList.add('fd-modal');
+  fdModal.dataset.ft = fileType;
+  if(opts.replace){
+    // Giữ vị trí cuộn của nội dung modal cũ khi chỉ làm mới cùng tab.
+    const oldBody = opts.replace.querySelector('.modal-body');
+    const oldTab = opts.replace.querySelector('.modal-tab.active')?.dataset.ftab;
+    opts.replace.before(fdModal);
+    opts.replace.remove();
+    if(oldBody && oldTab === opts.tab) fdModal.querySelector('.modal-body').scrollTop = oldBody.scrollTop;
+  }
+  if(opts.tab){
+    const t = fdModal.querySelector(`.modal-tab[data-ftab="${opts.tab}"]`);
+    if(t && !t.disabled) t.click();
+  }
+}
+
+// ============ TÌM CHUNK THEO NỘI DUNG (tab Chunks) ============
+// Lọc client-side trên chunk đã tải; ẩn bằng el.hidden (KHÔNG re-render) để giữ
+// nguyên data-i → saveChunks/bulk vẫn map đúng chunk.
+function _normSearch(str, noDiac){
+  str = String(str || '').toLowerCase();
+  if(noDiac) str = str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  return str;
+}
+function bindChunkSearch(bd, rows){
+  const inp = bd.querySelector('#chunk-search');
+  if(!inp) return;
+  const noDiacEl = bd.querySelector('#chunk-search-nodiac');
+  const stEl = bd.querySelector('#chunk-search-status');
+  const countEl = bd.querySelector('#chunk-search-count');
+  const items = [...bd.querySelectorAll('.chunk-item')];
+  let timer = null;
+
+  function snippet(box, content, idx, len){
+    box.textContent = '';
+    if(idx < 0){ box.hidden = true; return; }
+    const from = Math.max(0, idx - 80), to = Math.min(content.length, idx + len + 120);
+    box.append((from > 0 ? '…' : '') + content.slice(from, idx));
+    const m = document.createElement('mark');
+    m.textContent = content.slice(idx, idx + len);
+    box.append(m, content.slice(idx + len, to) + (to < content.length ? '…' : ''));
+    box.hidden = false;
+  }
+
+  function run(){
+    const noDiac = noDiacEl.checked;
+    const q = _normSearch(inp.value.trim(), noDiac);
+    const stFilter = stEl.value;
+    let shown = 0;
+    items.forEach(item => {
+      const i = parseInt(item.querySelector('.chunk-select').dataset.i, 10);
+      const row = rows[i];
+      const ta = item.querySelector('.chunk-content-edit');
+      const content = ta ? ta.value : (row.content || '');   // tìm cả nội dung đang sửa dở
+      const st = row.trang_thai || 'cho_duyet';
+      let ok = !stFilter || st === stFilter;
+      let idx = -1;
+      if(ok && q){
+        // Normalize bỏ dấu giữ nguyên độ dài chuỗi với tiếng Việt (NFD rồi bỏ dấu
+        // từng ký tự) → dùng chỉ số trên bản normalize để cắt snippet bản gốc.
+        const normContent = _normSearch(content, false);
+        const cmp = noDiac ? [...content].map(ch => _normSearch(ch, true) || ch).join('') : normContent;
+        idx = cmp.indexOf(q);
+        const meta = _normSearch([row.chunk_id, row.dieu, row.chuong_hoac_muc].join(' '), noDiac);
+        ok = idx >= 0 || meta.includes(q);
+      }
+      item.hidden = !ok;
+      snippet(item.querySelector('.chunk-snippet'), content, ok && q ? idx : -1, q.length);
+      if(ok) shown++;
+    });
+    countEl.textContent = (q || stFilter) ? `Tìm thấy ${shown}/${rows.length} chunk` : '';
+  }
+  const debounced = () => { clearTimeout(timer); timer = setTimeout(run, 200); };
+  inp.addEventListener('input', debounced);
+  noDiacEl.onchange = run;
+  stEl.onchange = run;
 }
 
 function toggleLogPanel(){
@@ -1848,6 +2028,7 @@ async function saveMeta(bd, baseName){
     if(r.ok){
       let msg = 'Đã lưu lúc ' + new Date().toLocaleTimeString();
       if(d.note) msg += ' · ' + d.note;
+      if(d.n_cho_duyet) msg += ` · ⚠ ${d.n_cho_duyet} chunk mới/đã sửa đang CHỜ DUYỆT`;
       st.textContent = msg;
       // [FIX #6] Màu status đổi theo mức độ: có warning -> vàng, sạch -> xanh
       st.style.color = d.warning ? 'var(--adm-warn, #f59e0b)' : 'var(--adm-ok)';
@@ -1864,7 +2045,10 @@ async function saveMeta(bd, baseName){
           banner.innerHTML = '';
         }
       }
-      if(regen) setTimeout(() => reloadCurrentModal(baseName), 1800);
+      if(regen){
+        showToast(`"${baseName}": ${msg}`, {kind: d.n_cho_duyet ? 'info' : 'ok', timeout: d.n_cho_duyet ? 0 : 8000});
+        setTimeout(() => reloadCurrentModal(baseName), 1200);
+      }
     }
     else { st.textContent = 'Lỗi: ' + (d.error||r.status); st.style.color = 'var(--adm-danger)'; }
   }catch(e){ st.textContent = 'Lỗi: ' + e.message; st.style.color = 'var(--adm-danger)'; }
@@ -1933,10 +2117,12 @@ async function saveAllModal(bd, baseName, txtResp, reviewResp){
       return;
     }
     const cascadeTxt = (d.cascade||[]).map(s => `${s.step}: ${s.ok ? 'OK' : 'LỖI'}`).join(' · ');
-    st.textContent = 'Đã lưu tất cả ' + new Date().toLocaleTimeString() + ' · ' + cascadeTxt;
+    st.textContent = 'Đã lưu tất cả ' + new Date().toLocaleTimeString() + ' · ' + cascadeTxt
+      + (d.n_cho_duyet ? ` · ⚠ ${d.n_cho_duyet} chunk đang CHỜ DUYỆT` : '');
     st.style.color = 'var(--adm-ok)';
-    // Reload modal sau 1.8s để các tab hiển thị nội dung mới
-    setTimeout(() => reloadCurrentModal(baseName), 1800);
+    // Modal sắp làm mới → giữ thông báo bằng toast
+    showToast(`"${baseName}": ${st.textContent}`, {kind: d.n_cho_duyet ? 'info' : 'ok', timeout: d.n_cho_duyet ? 0 : 8000});
+    setTimeout(() => reloadCurrentModal(baseName), 1200);
   }catch(e){
     st.textContent = 'Lỗi: ' + e.message;
     st.style.color = 'var(--adm-danger)';
@@ -1962,9 +2148,14 @@ async function saveMd(bd, baseName, stage, editorSel, statusSel){
       let msg = 'Đã lưu ' + new Date().toLocaleTimeString();
       (dd.cascade||[]).forEach(step => { msg += ` · ${step.step}: ${step.ok ? 'OK' : 'LỖI'}`; });
       if(dd.warning) msg += ' · ' + dd.warning;
+      if(dd.n_cho_duyet) msg += ` · ⚠ ${dd.n_cho_duyet} chunk mới/đã sửa đang CHỜ DUYỆT — cần Kiểm tra xung đột hoặc Xác nhận không có xung đột`;
       st.textContent = msg;
       st.style.color = (dd.cascade||[]).every(s=>s.ok) ? 'var(--adm-ok)' : 'var(--adm-danger)';
-      if(stage === 'md' && (dd.cascade||[]).length) setTimeout(() => reloadCurrentModal(baseName), 1800);
+      if(stage === 'md' && (dd.cascade||[]).length){
+        // Modal sắp làm mới (dòng trạng thái bị dựng lại rỗng) → giữ thông báo bằng toast.
+        showToast(`"${baseName}": ${msg}`, {kind: dd.n_cho_duyet ? 'info' : 'ok', timeout: dd.n_cho_duyet ? 0 : 8000});
+        setTimeout(() => reloadCurrentModal(baseName), 1200);
+      }
     }
     else { st.textContent = 'Lỗi: ' + (dd.error||r.status); st.style.color = 'var(--adm-danger)'; }
   }catch(e){ st.textContent = 'Lỗi: ' + e.message; st.style.color = 'var(--adm-danger)'; }
@@ -1977,11 +2168,11 @@ async function saveChunks(bd, baseName, originalRows){
   const edited = originalRows.map((row, i) => {
     const ta = bd.querySelector(`.chunk-content-edit[data-i="${i}"]`);
     const sel = bd.querySelector(`.chunk-status-select[data-i="${i}"]`);
-    return {
-      chunk_id: row.chunk_id,
-      content: ta ? ta.value : row.content,
-      trang_thai: sel ? sel.value : row.trang_thai,
-    };
+    const out = {chunk_id: row.chunk_id, content: ta ? ta.value : row.content};
+    // Chỉ gửi trạng thái khi admin ĐỔI dropdown — tránh vô tình active chunk
+    // đang cho_duyet chỉ vì bấm Lưu sau khi sửa nội dung.
+    if(sel && sel.value !== (row.trang_thai || 'cho_duyet')) out.trang_thai = sel.value;
+    return out;
   });
   try{
     const rr = await fetch(`${c.adminUrl}/admin/chunks`, {
@@ -2022,7 +2213,10 @@ async function bulkUpdateChunkStatus(bd, baseName, originalRows, ids, target){
           ? ` Rebuild-index: ${dd.rebuild && dd.rebuild.ok ? 'OK' : 'LỖI — xem log server'}`
           : ' (chưa production, không cần rebuild)');
       st.style.color = 'var(--adm-ok)';
-      if(dd.was_in_production) setTimeout(() => reloadCurrentModal(baseName), 2500);
+      if(dd.was_in_production){
+        showToast(`"${baseName}": ${st.textContent}`, {kind: 'ok'});
+        setTimeout(() => reloadCurrentModal(baseName), 1200);
+      }
     } else {
       st.textContent = 'Lỗi: ' + (dd.error||rr.status);
       st.style.color = 'var(--adm-danger)';
@@ -2062,6 +2256,7 @@ function renderFileRow(f, activeJob){
   if(f.has_md)     b.push('<span class="badge ok">.md</span>');
   if(f.has_chunk)  b.push('<span class="badge ok">chunks</span>');
   if(f.in_production) b.push('<span class="badge prod">RAG · ' + escHtml(f.production_status||'active') + '</span>');
+  if(f.n_cho_duyet) b.push('<span class="badge" style="background:#fef3c7;color:#92400e" title="Chunk mới/đã sửa chưa được admin xác nhận - chưa lên chatbot">' + f.n_cho_duyet + ' chunk chờ duyệt</span>');
 
   // [BỔ SUNG] Badge job đang chạy
   if(activeJob){

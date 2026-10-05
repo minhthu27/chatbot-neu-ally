@@ -1204,10 +1204,25 @@ def finalize_after_review(review_output_path: str, md_output_path: str, chunk_ou
                           f"{LOAI_VAN_BAN_OPTIONS} - cần chọn lại từ dropdown.")
 
     chunks = chunk_markdown(final_markdown, confirmed_metadata)
-    _atomic_write_json(chunk_output_path, chunks)        # ← ATOMIC
+
+    # Giữ trạng thái/ID của các đoạn KHÔNG đổi nội dung (kể cả quyết định
+    # bi_bo_qua/vo_hieu_hoa cũ của admin); đoạn mới/đã sửa -> 'cho_duyet',
+    # chỉ active sau khi admin xác nhận. Đọc-sửa-ghi dưới flock + atomic.
+    from chunk_status import merge_with_previous, update_chunk_file
+    base_name = Path(chunk_output_path).stem
+    stats = {}
+
+    def _merge(old_chunks):
+        merged, stats["kept"], stats["pending"], stats["removed"] = \
+            merge_with_previous(base_name, chunks, old_chunks if isinstance(old_chunks, list) else [])
+        return merged
+
+    update_chunk_file(chunk_output_path, _merge, must_exist=False)
 
     print(f"    Đã chốt: loai_van_ban={confirmed_type!r}, so_hieu={confirmed_metadata.get('so_hieu')!r}")
     print(f"    -> Đã tạo {len(chunks)} chunks (đọc từ file markdown: {md_output_path})")
+    print(f"    -> Giữ nguyên trạng thái {stats['kept']} · chờ duyệt (cho_duyet) {stats['pending']} "
+          f"· đoạn cũ bị loại {stats['removed']}")
     print(f"    -> Lưu chunks: {chunk_output_path}")
     return chunks
 

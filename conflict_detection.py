@@ -29,6 +29,11 @@ CÁC LỆNH:
         bản đó là "mồ côi" (có trong manifest nhưng file đã mất) thay vì vẫn
         đếm nó như đang active.
 
+    python conflict_detection.py migrate-pending-status [--apply]
+        Chuyển chunk 'active' của văn bản CHƯA vào manifest (chưa từng được
+        admin xác nhận) sang 'cho_duyet', và báo cáo chunk production từng bị
+        loại nhưng đang 'active'. Mặc định dry-run, '--apply' để ghi.
+
     python conflict_detection.py prune
         Dọn khỏi manifest.json các văn bản "mồ côi" nói trên (file chunk đã
         bị xóa khỏi chunks/ nhưng manifest chưa cập nhật theo). Chạy sau khi
@@ -88,9 +93,11 @@ CÁC LỆNH:
             data/processed/chunks/<base_name>.json   (từ 'pipeline_pdf.py finalize')
             data/processed/markdown/<base_name>.md   (từ 'pipeline_pdf.py generate')
 
-    python conflict_detection.py rebuild-index
-        Sau khi duyệt xong 1 hoặc nhiều văn bản, embed lại TOÀN BỘ chunk
-        đang trang_thai=active vào FAISS production (tương đương chạy lại
+    python conflict_detection.py rebuild-index [--force]
+        Sau khi duyệt xong 1 hoặc nhiều văn bản, dựng lại FAISS từ TOÀN BỘ chunk
+        đang trang_thai=active (vector lấy từ embedding_cache.pkl, chỉ embed chunk
+        mới/đổi nội dung; bỏ qua nếu tập chunk active không đổi - '--force' để
+        dựng lại bằng mọi giá) vào FAISS production (tương đương chạy lại
         build_vectorstore.py, nhưng có LỌC theo trạng thái hiệu lực). Sau
         khi ghi FAISS mới, TỰ ĐỘNG gọi /admin/reload-index của api8018.py
         (endpoint mới) để chatbot ĐANG CHẠY nạp lại ngay, không cần khởi
@@ -157,6 +164,9 @@ import numpy as np
 from dotenv import load_dotenv
 from openai import OpenAI  # optional - chỉ dùng nếu CONFLICT_LLM_MODEL trỏ tới model OpenAI thật
 from langchain_ollama import ChatOllama, OllamaEmbeddings
+
+from chunk_status import (TRANG_THAI_ACTIVE, TRANG_THAI_CHO_DUYET, stable_chunk_id,
+                          update_chunk_file, count_status)
 
 load_dotenv()
 
@@ -389,79 +399,93 @@ def load_chunk_file(base_name: str) -> list:
 
 
 def save_chunk_file(base_name: str, chunks: list):
-    get_chunk_path(base_name).write_text(json.dumps(chunks, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Ghi nguyên tử (tmp + fsync + os.replace) dưới flock chung với các
+    # read-modify-write khác (update_chunk_file) — tránh ghi dở/mất cập nhật.
+    update_chunk_file(get_chunk_path(base_name), lambda _old: chunks, must_exist=False)
 
 
-def ensure_chunk_ids_and_status(base_name: str, duong_dan_goc: Optional[str] = None) -> list:
-    """Bổ sung 'chunk_id' (duy nhất), 'trang_thai' (mặc định 'active') và
-    'source_file' vào metadata của từng chunk NẾU CHƯA CÓ, rồi ghi đè lại
-    file .json - migrate tại chỗ, idempotent (chạy nhiều lần vô hại).
+def ensure_chunk_ids_and_status(base_name: str, duong_dan_goc: Optional[str] = None,
+                                default_status: str = TRANG_THAI_CHO_DUYET) -> list:
+    """Bổ sung 'chunk_id' (ổn định theo nội dung), 'trang_thai' và
+    'source_file' vào metadata của từng chunk NẾU CHƯA CÓ - migrate tại chỗ,
+    idempotent.
 
-    3 trường này là phần build_vectorstore.py sẽ tự động đọc vào metadata
-    FAISS (vì nó copy nguyên metadata của mỗi chunk), nên KHÔNG cần sửa
-    build_vectorstore.py để FAISS "biết" trạng thái hiệu lực của từng chunk.
+    [FIX auto-active] Trạng thái mặc định là 'cho_duyet' (KHÔNG còn 'active'):
+    trước đây quick scan gọi hàm này nên chunk tự thành 'active' dù admin bấm
+    Hủy. Chỉ bootstrap() (đăng ký dữ liệu có sẵn) mới truyền 'active'.
 
     duong_dan_goc: đường dẫn/ID file gốc THẬT (vd đường dẫn PDF gốc, hoặc ID
-    trong hệ quản lý tài liệu) - NẾU hệ thống gọi cung cấp được. Hiện tại
-    pipeline_pdf.py KHÔNG cung cấp giá trị này (không lưu path gốc ở đâu cả),
-    nên field này thường sẽ rỗng cho tới khi tích hợp.
+    trong hệ quản lý tài liệu) - NẾU hệ thống gọi cung cấp được.
     >>> ĐIỂM TÍCH HỢP HỆ THỐNG: khi có nguồn cấp đường dẫn/ID file gốc thật
         (thay vì suy luận qua tên file), truyền vào tham số này ở nơi gọi
         (process_new_document/bootstrap) để nó được gắn vào metadata mỗi
         chunk, tách biệt khỏi "source_file" (vốn chỉ là khóa nhóm nội bộ). <<<"""
-    chunks = load_chunk_file(base_name)
-    changed = False
-    for i, c in enumerate(chunks):
-        md = c.setdefault("metadata", {})
-        if "chunk_id" not in md:
-            md["chunk_id"] = f"{base_name}::{i:04d}"
-            changed = True
-        if "trang_thai" not in md:
-            md["trang_thai"] = "active"
-            changed = True
-        if md.get("source_file") != base_name:
+    def _apply(chunks):
+        used_ids = {c.get("metadata", {}).get("chunk_id") for c in chunks} - {None}
+        for c in chunks:
+            md = c.setdefault("metadata", {})
+            if "chunk_id" not in md:
+                md["chunk_id"] = stable_chunk_id(base_name, c.get("content", ""), used_ids)
+            if "trang_thai" not in md:
+                md["trang_thai"] = default_status
             md["source_file"] = base_name
-            changed = True
-        if duong_dan_goc and md.get("duong_dan_goc") != duong_dan_goc:
-            md["duong_dan_goc"] = duong_dan_goc
-            changed = True
-    if changed:
-        save_chunk_file(base_name, chunks)
-    return chunks
+            if duong_dan_goc:
+                md["duong_dan_goc"] = duong_dan_goc
+        return chunks
+    return update_chunk_file(get_chunk_path(base_name), _apply)
 
 
 def set_chunk_status(base_name: str, chunk_ids: set, trang_thai: str, extra_metadata: Optional[dict] = None):
-    chunks = load_chunk_file(base_name)
-    for c in chunks:
-        md = c.get("metadata", {})
-        if md.get("chunk_id") in chunk_ids:
-            md["trang_thai"] = trang_thai
-            if extra_metadata:
-                md.update(extra_metadata)
-    save_chunk_file(base_name, chunks)
+    def _apply(chunks):
+        for c in chunks:
+            md = c.get("metadata", {})
+            if md.get("chunk_id") in chunk_ids:
+                md["trang_thai"] = trang_thai
+                if extra_metadata:
+                    md.update(extra_metadata)
+        return chunks
+    update_chunk_file(get_chunk_path(base_name), _apply)
 
 
 def set_chunk_content(base_name: str, chunk_id: str, noi_dung_moi: str):
     """Sửa trực tiếp nội dung 1 chunk (giữ nguyên chunk_id/metadata khác) -
     dùng khi 1 đoạn có 1 câu bị lỗi thời nhưng phần còn lại vẫn có giá trị:
     sửa đúng câu đó thay vì phải loại cả đoạn."""
-    chunks = load_chunk_file(base_name)
-    da_sua = False
-    for c in chunks:
-        if c.get("metadata", {}).get("chunk_id") == chunk_id:
-            c["content"] = noi_dung_moi
-            c["metadata"]["da_sua_tay_luc"] = _now()
-            da_sua = True
-    if not da_sua:
-        raise ValueError(f"Không tìm thấy chunk_id='{chunk_id}' trong '{base_name}'")
-    save_chunk_file(base_name, chunks)
+    def _apply(chunks):
+        da_sua = False
+        for c in chunks:
+            if c.get("metadata", {}).get("chunk_id") == chunk_id:
+                c["content"] = noi_dung_moi
+                c["metadata"]["da_sua_tay_luc"] = _now()
+                da_sua = True
+        if not da_sua:
+            raise ValueError(f"Không tìm thấy chunk_id='{chunk_id}' trong '{base_name}'")
+        return chunks
+    update_chunk_file(get_chunk_path(base_name), _apply)
 
 
 def set_all_chunks_status(base_name: str, trang_thai: str):
-    chunks = load_chunk_file(base_name)
-    for c in chunks:
-        c.setdefault("metadata", {})["trang_thai"] = trang_thai
-    save_chunk_file(base_name, chunks)
+    def _apply(chunks):
+        for c in chunks:
+            c.setdefault("metadata", {})["trang_thai"] = trang_thai
+        return chunks
+    update_chunk_file(get_chunk_path(base_name), _apply)
+
+
+def activate_pending_chunks(base_name: str) -> int:
+    """Chỉ đổi 'cho_duyet' (hoặc chunk thiếu trang_thai) -> 'active'. KHÔNG
+    đụng bi_bo_qua/vo_hieu_hoa/thay_the - giữ nguyên quyết định cũ của admin
+    khi kiểm tra lại 1 văn bản đã ở production. Gọi CHỈ khi admin đã xác nhận."""
+    n = {"v": 0}
+    def _apply(chunks):
+        for c in chunks:
+            md = c.setdefault("metadata", {})
+            if md.get("trang_thai") in (None, TRANG_THAI_CHO_DUYET):
+                md["trang_thai"] = TRANG_THAI_ACTIVE
+                n["v"] += 1
+        return chunks
+    update_chunk_file(get_chunk_path(base_name), _apply)
+    return n["v"]
 
 
 def load_active_production_chunks(manifest: dict, exclude_base: Optional[str] = None) -> list:
@@ -585,9 +609,14 @@ def _load_embedding_cache() -> dict:
 
 
 def _save_embedding_cache(cache: dict):
+    # Ghi nguyên tử: rebuild-index và kiểm tra xung đột có thể cùng ghi cache.
     payload = {"embed_model": EMBED_MODEL, "vectors": cache}
-    with open(EMBEDDING_CACHE_PATH, "wb") as f:
+    tmp = EMBEDDING_CACHE_PATH.with_name(f"{EMBEDDING_CACHE_PATH.name}.tmp.{os.getpid()}")
+    with open(tmp, "wb") as f:
         pickle.dump(payload, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, EMBEDDING_CACHE_PATH)
 
 
 def reset_embedding_cache():
@@ -856,7 +885,7 @@ def handle_absolute_duplicate(base_name: str, old_base_names: list, manifest: di
             manifest[old_base_name]["trang_thai_van_ban"] = "thay_the"
             if not new_da_nap:
                 ensure_chunk_ids_and_status(base_name)
-                set_all_chunks_status(base_name, "active")
+                activate_pending_chunks(base_name)
                 manifest[base_name] = {
                     "checksum": manifest[old_base_name]["checksum"],
                     "trang_thai_van_ban": "active",
@@ -885,7 +914,7 @@ def handle_absolute_duplicate(base_name: str, old_base_names: list, manifest: di
         print(f"Xác nhận: lưu '{base_name}' như văn bản ĐỘC LẬP song song với '{old_base_name}'.")
         if not new_da_nap:
             ensure_chunk_ids_and_status(base_name)
-            set_all_chunks_status(base_name, "active")
+            activate_pending_chunks(base_name)
             manifest[base_name] = {
                 "checksum": manifest[old_base_name]["checksum"],
                 "trang_thai_van_ban": "doc_lap",
@@ -1197,14 +1226,14 @@ def review_candidate_file(base_name: str, source_file: str, info: dict, manifest
         # quan hệ phiên bản - đúng tinh thần "không đơn giản xóa vật lý bản
         # cũ mà lưu lại quan hệ giữa các phiên bản" trong sơ đồ.
         set_all_chunks_status(source_file, "thay_the")
-        set_all_chunks_status(base_name, "active")
+        activate_pending_chunks(base_name)
         manifest.setdefault(source_file, {})["trang_thai_van_ban"] = "thay_the"
         log_decision({"su_kien": "thay_the_toan_bo_file", "moi": base_name, "cu": source_file})
         print(f"✅ Đã vô hiệu hóa toàn bộ '{source_file}', '{base_name}' trở thành bản hiệu lực.")
         return "da_xu_ly_toan_bo_file"
 
     if _ask_yes_no(f"Giữ 2 phiên bản cũ - mới ('{source_file}' và '{base_name}') cùng active?"):
-        set_all_chunks_status(base_name, "active")
+        activate_pending_chunks(base_name)
         log_decision({"su_kien": "giu_2_phien_ban", "moi": base_name, "cu": source_file})
         print(f"✅ Cả '{source_file}' và '{base_name}' cùng active, độc lập.")
         return "da_xu_ly_toan_bo_file"
@@ -1381,6 +1410,7 @@ def print_status():
 
     total_chunks = 0
     total_active = 0
+    total_cho_duyet = 0
     for base_name in manifest:
         if base_name in orphaned_set:
             continue
@@ -1390,6 +1420,8 @@ def print_status():
             continue
         total_chunks += len(chunks)
         total_active += sum(1 for c in chunks if c.get("metadata", {}).get("trang_thai") == "active")
+        total_cho_duyet += sum(1 for c in chunks
+                               if c.get("metadata", {}).get("trang_thai") in (None, TRANG_THAI_CHO_DUYET))
 
     con_hieu_luc = len(manifest) - len(orphaned)
 
@@ -1400,6 +1432,7 @@ def print_status():
     print(f"  Văn bản CHƯA đăng ký (pending)            : {len(pending)}")
     print(f"  Tổng số chunk của các văn bản còn tồn tại : {total_chunks}")
     print(f"  Trong đó đang trang_thai=active           : {total_active}")
+    print(f"  Trong đó đang CHỜ DUYỆT (cho_duyet)       : {total_cho_duyet}")
 
     if not manifest and all_base_names:
         print("\n⚠️  manifest RỖNG nhưng chunks/ đã có dữ liệu sẵn -> chạy 'bootstrap' trước khi check/check-file.")
@@ -1751,7 +1784,7 @@ def bootstrap():
     for base_name in list_all_chunk_base_names():
         if base_name in manifest:
             continue
-        ensure_chunk_ids_and_status(base_name)
+        ensure_chunk_ids_and_status(base_name, default_status=TRANG_THAI_ACTIVE)
         set_all_chunks_status(base_name, "active")
         checksum = None
         md_path = get_markdown_path(base_name)
@@ -2097,7 +2130,7 @@ def process_new_document(base_name: str, on_chunk_approved=None, auto: Optional[
 
     if not candidates:
         print("→ Không có văn bản nào đủ tương đồng trong production. Toàn bộ nội dung được coi là tri thức mới.")
-        set_all_chunks_status(base_name, "active")
+        activate_pending_chunks(base_name)
         # [FIX] Dùng **manifest.get(base_name, {}) để UPSERT thay vì luôn tạo
         # entry mới tinh: nếu base_name ĐÃ có trong manifest (đang rà soát
         # lại 1 văn bản production vừa bị Admin sửa tay .md), phải cập nhật
@@ -2140,7 +2173,7 @@ def process_new_document(base_name: str, on_chunk_approved=None, auto: Optional[
     thay_doi = False
     for c in chunks_now:
         md = c["metadata"]
-        if md["chunk_id"] not in matched_new_ids and md.get("trang_thai") not in ("active", "bi_bo_qua", "vo_hieu_hoa"):
+        if md["chunk_id"] not in matched_new_ids and md.get("trang_thai") in (None, TRANG_THAI_CHO_DUYET):
             md["trang_thai"] = "active"
             thay_doi = True
     if thay_doi:
@@ -2209,36 +2242,69 @@ def _notify_api8018_reload():
               f"không) TRƯỚC KHI coi dữ liệu mới đã thực sự lên production.")
 
 
-def rebuild_production_vectorstore():
-    """Embed lại TOÀN BỘ chunk đang trang_thai=active vào FAISS, lưu đúng
-    VECTOR_DB_PATH mà api8018.py đang đọc - tương đương build_vectorstore.py
-    gốc nhưng có LỌC theo trạng thái hiệu lực (build_vectorstore.py gốc nạp
-    toàn bộ chunk trong thư mục, không phân biệt active/thay_the/vo_hieu_hoa)."""
+REBUILD_LOCK_PATH = conflict_folder / "rebuild_index.lock"
+FAISS_FINGERPRINT_FILE = "fingerprint.txt"   # nằm trong VECTOR_DB_PATH, api8018 bỏ qua
+
+
+def rebuild_production_vectorstore(force: bool = False):
+    """Dựng lại FAISS từ TOÀN BỘ chunk đang trang_thai=active, lưu đúng
+    VECTOR_DB_PATH mà api8018.py đang đọc.
+
+    [PERF] Không còn embed lại toàn bộ corpus mỗi lần: vector lấy từ
+    embedding_cache.pkl (khóa chunk_id + sha256 nội dung, gắn EMBED_MODEL),
+    chỉ gọi Ollama cho chunk mới/đổi nội dung -> vector Y HỆT cách cũ.
+    Nếu tập chunk active (nội dung + metadata) không đổi so với index hiện tại
+    thì bỏ qua hẳn (trừ khi force=True).
+
+    Khóa liên tiến trình: 2 lần rebuild chạy song song (vd admin lưu .md ở 2
+    file liên tiếp) sẽ xếp hàng, không ghi đè thư mục .new/.old của nhau."""
+    from json_store import _file_lock
+    with _file_lock(REBUILD_LOCK_PATH):
+        return _rebuild_production_vectorstore_locked(force)
+
+
+def _active_fingerprint(docs) -> str:
+    h = hashlib.sha256(EMBED_MODEL.encode("utf-8"))
+    for d in sorted(docs, key=lambda d: (str(d.metadata.get("chunk_id")), d.page_content)):
+        h.update(json.dumps([d.page_content, d.metadata], ensure_ascii=False,
+                            sort_keys=True, default=str).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _rebuild_production_vectorstore_locked(force: bool = False):
     from langchain_core.documents import Document
     from langchain_community.vectorstores import FAISS
 
     manifest = load_manifest()
     docs = []
     bo_qua = []
+    cho_duyet = {}
     for base_name in manifest:
         try:
-            # [FIX #0a] BẮT BUỘC backfill chunk_id + trang_thai + source_file
-            # TRƯỚC khi filter. Lý do: pipeline_pdf.finalize() ghi chunks.json
-            # mới với metadata KHÔNG có 3 field này (finalize chỉ nhận metadata
-            # từ review.json, không tự sinh). Khi admin sửa .md rồi bấm Lưu
-            # (cascade finalize -> rebuild-index), toàn bộ chunk mới sẽ thiếu
-            # trang_thai -> filter dưới đây bỏ hết -> FILE BIẾN MẤT KHỎI FAISS
-            # dù UI báo "rebuild OK" màu xanh (đây chính là bug #0a).
-            # ensure_chunk_ids_and_status() idempotent: chunk đã có metadata
-            # thì không sửa gì, chunk thiếu thì backfill mặc định "active".
-            chunks = ensure_chunk_ids_and_status(base_name)
+            # [FIX auto-active] CHỈ ĐỌC - KHÔNG backfill/ghi trạng thái ở đây.
+            # Trước đây (FIX #0a) gọi ensure_chunk_ids_and_status() cho MỌI
+            # file trong manifest -> chunk chưa duyệt của file X bị tự gán
+            # 'active' khi admin thao tác trên file Z bất kỳ gây rebuild-index.
+            # Bug #0a (chunk thiếu trang_thai sau finalize) nay được xử lý ở
+            # finalize: đoạn không đổi giữ trạng thái cũ, đoạn mới = 'cho_duyet'.
+            chunks = load_chunk_file(base_name)
         except (FileNotFoundError, json.JSONDecodeError) as e:
             bo_qua.append(base_name)
             continue
+        n_cho = 0
         for c in chunks:
             md = c.get("metadata", {})
-            if md.get("trang_thai") == "active":
+            if md.get("trang_thai") == TRANG_THAI_ACTIVE:
                 docs.append(Document(page_content=c["content"], metadata=md))
+            elif md.get("trang_thai") in (None, TRANG_THAI_CHO_DUYET):
+                n_cho += 1
+        if n_cho:
+            cho_duyet[base_name] = n_cho
+
+    if cho_duyet:
+        print(f"ℹ️  {sum(cho_duyet.values())} chunk đang CHỜ DUYỆT (không đưa vào FAISS) ở "
+              f"{len(cho_duyet)} văn bản: " + ", ".join(f"{b} ({n})" for b, n in cho_duyet.items())
+              + ". Cần 'Kiểm tra xung đột' + Xác nhận, hoặc 'Xác nhận không có xung đột'.")
 
     if bo_qua:
         print(f"⚠️  Bỏ qua {len(bo_qua)} văn bản mồ côi trong manifest (file chunk không còn tồn tại/hỏng): "
@@ -2252,16 +2318,32 @@ def rebuild_production_vectorstore():
         if manifest:
             print(f"⚠️⚠️  CẢNH BÁO NGHIÊM TRỌNG: manifest.json có {len(manifest)} văn bản "
                   f"nhưng 0 chunk nào đang trang_thai='active' -> FAISS sẽ RỖNG.")
-            print(f"     Kiểm tra: 1) chunks/*.json có chunk nào thiếu metadata.trang_thai không? "
+            print(f"     Kiểm tra: 1) chunk đang 'cho_duyet' chưa được admin xác nhận? "
                   f"2) Admin có chủ động vo_hieu_hoa toàn bộ không?")
-            print(f"     Nếu là case (1) - đây chính là bug đã được FIX #0a xử lý, "
-                  f"chạy lại lệnh này.")
         print("⚠️  Không có chunk nào đang active - không tạo FAISS.")
         return
 
-    print(f"-> Embed {len(docs)} chunk active bằng '{EMBED_MODEL}' (có thể mất vài phút)...")
+    fingerprint = _active_fingerprint(docs)
+    fp_path = Path(VECTOR_DB_PATH) / FAISS_FINGERPRINT_FILE
+    if not force and fp_path.exists() and fp_path.read_text(encoding="utf-8").strip() == fingerprint:
+        print(f"✅ Tập {len(docs)} chunk active KHÔNG đổi so với FAISS hiện tại - bỏ qua rebuild "
+              f"(dùng 'rebuild-index --force' nếu muốn dựng lại).")
+        return
+
+    t0 = time.time()
+    items = []
+    for i, d in enumerate(docs):
+        cid = d.metadata.get("chunk_id") or f"{d.metadata.get('source_file', '?')}::noid{i}"
+        items.append({"content": d.page_content, "metadata": {"chunk_id": cid}})
+    vec_by_id = embed_chunks(items)   # cache hit -> không gọi Ollama
+    print(f"-> Đã có vector cho {len(docs)} chunk active ({time.time() - t0:.1f}s, "
+          f"chỉ embed chunk mới/đổi nội dung bằng '{EMBED_MODEL}').")
     embeddings = get_embeddings_client()
-    vector_store = FAISS.from_documents(docs, embeddings)
+    vector_store = FAISS.from_embeddings(
+        [(it["content"], vec_by_id[it["metadata"]["chunk_id"]].tolist()) for it in items],
+        embeddings,
+        metadatas=[d.metadata for d in docs],
+    )
     print(f"-> Đang ghi FAISS index ra đĩa (atomic swap)...")
 
     # [FIX C1] ATOMIC SWAP: ghi vào .new/ → validate load được → rename.
@@ -2275,6 +2357,7 @@ def rebuild_production_vectorstore():
 
     try:
         vector_store.save_local(tmp_dir)
+        (Path(tmp_dir) / FAISS_FINGERPRINT_FILE).write_text(fingerprint, encoding="utf-8")
 
         # Validate: load lại được từ tmp
         from langchain_community.vectorstores import FAISS as _FAISS
@@ -2617,6 +2700,15 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
 
     applied, changed = [], False
 
+    if decisions.get("bo_qua_kiem_tra"):
+        # Admin bấm "Xác nhận không có xung đột" - bỏ qua phát hiện xung đột,
+        # chịu trách nhiệm xác nhận thủ công. Ghi audit rõ ràng.
+        n_cho = sum(1 for c in load_chunk_file(base_name)
+                    if c.get("metadata", {}).get("trang_thai") in (None, TRANG_THAI_CHO_DUYET))
+        log_decision({"su_kien": "web_admin_xac_nhan_khong_xung_dot",
+                      "moi": base_name, "so_chunk_cho_duyet": n_cho})
+        print(f"→ Admin xác nhận KHÔNG có xung đột (bỏ qua kiểm tra): {n_cho} chunk chờ duyệt sẽ active.")
+
     # ---------- File-level decisions (cấp FILE, không cần phân tích cặp) ----------
     file_decs = decisions.get("file_decisions", [])
     xuong_cap_sources = set()  # các source_file giao cho chunk-level
@@ -2643,7 +2735,7 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
             # không làm gì ở đây - chunk_decisions sẽ xử lý
 
     if file_changed:
-        set_all_chunks_status(base_name, "active")
+        activate_pending_chunks(base_name)
         manifest[base_name] = {
             **manifest.get(base_name, {}),
             "checksum": new_checksum,
@@ -2683,7 +2775,7 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
             applied.append({"type": "exact_dup", "old": old_bn, "action": action})
 
         if will_load:
-            set_all_chunks_status(base_name, "active")
+            activate_pending_chunks(base_name)
             manifest[base_name] = {
                 **manifest.get(base_name, {}),
                 "checksum": new_checksum,
@@ -2693,6 +2785,22 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
                 "nguon_goc": resolve_source_location(base_name),
             }
             changed = True
+        if not will_load and not decisions.get("chunk_decisions"):
+            # Admin chọn "Giữ bản cũ" cho mọi bản trùng -> bản mới KHÔNG được
+            # nạp. Trước đây rơi xuống khối activate bên dưới -> bản mới vẫn
+            # active, ngược với lựa chọn của admin.
+            def _skip(chunks):
+                for c in chunks:
+                    md = c.setdefault("metadata", {})
+                    if md.get("trang_thai") in (None, TRANG_THAI_CHO_DUYET):
+                        md["trang_thai"] = "bi_bo_qua"
+                return chunks
+            update_chunk_file(get_chunk_path(base_name), _skip)
+            save_manifest(manifest)
+            if changed:
+                rebuild_production_vectorstore()
+            return {"ok": True, "applied": applied, "rebuild": changed,
+                    "message": "Giữ bản cũ - bản mới không được nạp vào production."}
         save_manifest(manifest)
         if changed and not decisions.get("chunk_decisions"):
             rebuild_production_vectorstore()
@@ -2735,18 +2843,23 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
                       "base_name": base_name, "source_file": source_file})
 
     # ---------- Activate các chunk mới chưa được quyết định ----------
+    # Chỉ chạy khi admin đã bấm Xác nhận (apply) - đổi 'cho_duyet' còn lại
+    # -> active, KHÔNG đụng quyết định cũ (bi_bo_qua/vo_hieu_hoa/thay_the).
     was_in_manifest = base_name in manifest
-    chunks_now = load_chunk_file(base_name)
-    for c in chunks_now:
-        md = c.get("metadata", {})
-        cid = md.get("chunk_id")
-        if cid in decided_new_ids:
-            continue
-        if md.get("trang_thai") not in ("active", "bi_bo_qua",
-                                         "vo_hieu_hoa", "thay_the"):
-            md["trang_thai"] = "active"
-            changed = True
-    save_chunk_file(base_name, chunks_now)
+    n_act = {"v": 0}
+
+    def _activate_undecided(chunks_now):
+        for c in chunks_now:
+            md = c.get("metadata", {})
+            if md.get("chunk_id") in decided_new_ids:
+                continue
+            if md.get("trang_thai") in (None, TRANG_THAI_CHO_DUYET):
+                md["trang_thai"] = TRANG_THAI_ACTIVE
+                n_act["v"] += 1
+        return chunks_now
+    update_chunk_file(get_chunk_path(base_name), _activate_undecided)
+    if n_act["v"]:
+        changed = True
 
     # ---------- Manifest ----------
     manifest[base_name] = {
@@ -2770,6 +2883,77 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
 # MAIN
 # ============================================================
 
+def migrate_pending_status(apply: bool = False):
+    """[FIX auto-active] Dọn dữ liệu bị lỗi cũ gây ra:
+    1) File chunk KHÔNG có trong manifest (chưa từng được admin xác nhận) mà
+       chunk đang 'active'/thiếu trang_thai -> 'cho_duyet'.
+    2) BÁO CÁO (không tự sửa) văn bản trong manifest có chunk từng bị admin
+       loại (bi_bo_qua/vo_hieu_hoa trong decision_log) nhưng giờ lại 'active'
+       - dấu hiệu bị finalize/rebuild cũ reset. Admin rà tay ở tab Chunks.
+    Mặc định dry-run; truyền --apply để ghi."""
+    manifest = load_manifest()
+    print(f"{'APPLY' if apply else 'DRY-RUN'} - migrate-pending-status")
+    n_files = 0
+    for base_name in list_all_chunk_base_names():
+        if base_name in manifest:
+            continue
+        try:
+            chunks = load_chunk_file(base_name)
+        except (FileNotFoundError, json.JSONDecodeError) as e:
+            print(f"  ⚠️  bỏ qua {base_name}: {e}")
+            continue
+        n = sum(1 for c in chunks
+                if c.get("metadata", {}).get("trang_thai") in (None, TRANG_THAI_ACTIVE))
+        if not n:
+            continue
+        n_files += 1
+        print(f"  [ngoài manifest] {base_name}: {n} chunk active/thiếu trạng thái -> cho_duyet")
+        if apply:
+            ensure_chunk_ids_and_status(base_name)
+
+            def _to_pending(cs):
+                for c in cs:
+                    md = c.setdefault("metadata", {})
+                    if md.get("trang_thai") == TRANG_THAI_ACTIVE:
+                        md["trang_thai"] = TRANG_THAI_CHO_DUYET
+                return cs
+            update_chunk_file(get_chunk_path(base_name), _to_pending)
+    print(f"→ {n_files} file ngoài manifest {'đã chuyển' if apply else 'sẽ chuyển'} sang cho_duyet.")
+
+    # ---- Báo cáo nghi bị reset ----
+    bi_loai = {}  # chunk_id -> su_kien
+    if DECISION_LOG_PATH.exists():
+        for line in DECISION_LOG_PATH.read_text(encoding="utf-8").splitlines():
+            try:
+                ev = json.loads(line)
+            except Exception:
+                continue
+            sk = ev.get("su_kien", "")
+            if sk in ("web_chunk_giu_cu",) and ev.get("moi"):
+                bi_loai[ev["moi"]] = sk
+            elif sk in ("web_chunk_thay_the",) and ev.get("cu"):
+                bi_loai[ev["cu"]] = sk
+    nghi = {}
+    for base_name in manifest:
+        try:
+            chunks = load_chunk_file(base_name)
+        except Exception:
+            continue
+        ids = [c["metadata"]["chunk_id"] for c in chunks
+               if c.get("metadata", {}).get("trang_thai") == TRANG_THAI_ACTIVE
+               and c.get("metadata", {}).get("chunk_id") in bi_loai]
+        if ids:
+            nghi[base_name] = ids
+    if nghi:
+        print("\n⚠️  Văn bản production có chunk TỪNG BỊ LOẠI theo decision_log nhưng hiện đang 'active' "
+              "(có thể do reset cũ, hoặc chunk_id đã lệch sau khi chunk lại - cần admin rà tay):")
+        for b, ids in nghi.items():
+            print(f"  - {b}: {len(ids)} chunk, vd {ids[:3]}")
+    else:
+        print("\n✓ Không thấy chunk production nào từng bị loại mà đang active (theo chunk_id hiện tại).")
+    print("   Lưu ý: chunk_id cũ đánh theo vị trí - nếu file đã chunk lại, đối chiếu này có thể bỏ sót.")
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -2781,6 +2965,8 @@ def main():
         bootstrap()
     elif command == "status":
         print_status()
+    elif command == "migrate-pending-status":
+        migrate_pending_status(apply="--apply" in sys.argv[2:])
     elif command == "list-pending":
         pending = list_pending_new_documents()
         needs_recheck = list_docs_needing_recheck()
@@ -2806,7 +2992,7 @@ def main():
                 auto = a.split("=", 1)[1].strip().lower()
         process_new_document(sys.argv[2], auto=auto)
     elif command == "rebuild-index":
-        rebuild_production_vectorstore()
+        rebuild_production_vectorstore(force="--force" in sys.argv[2:])
     elif command == "prune":
         prune_manifest()
     elif command == "cleanup-test":

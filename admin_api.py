@@ -21,6 +21,7 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from json_store import update_json, read_json_safe, atomic_write_json, JsonCorruptError
 import source_checksum   # [GĐ2-B2/K1] checksum nguồn dùng chung với api8018
+from chunk_status import TRANG_THAI_CHO_DUYET, TRANG_THAI_HOP_LE, update_chunk_file
 
 load_dotenv()
 
@@ -148,10 +149,23 @@ def _save_manifest(manifest):
     MANIFEST_PATH.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _count_cho_duyet(base_name):
+    """Số chunk đang chờ admin xác nhận (cho_duyet/thiếu trạng thái) - chưa lên FAISS."""
+    path = CHUNK_FOLDER / f"{base_name}.json"
+    if not path.exists(): return 0
+    try:
+        chunks = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    return sum(1 for c in chunks
+               if c.get("metadata", {}).get("trang_thai") in (None, TRANG_THAI_CHO_DUYET))
+
+
 def _get_file_status(base_name, file_type):
     manifest = _get_manifest()
     entry = manifest.get(base_name, {})
     return {
+        "n_cho_duyet": _count_cho_duyet(base_name),
         "base_name": base_name, "file_type": file_type,
         "has_txt":    (TXT_FOLDER / f"{base_name}.txt").exists(),
         "has_review": (MD_FOLDER / f"{base_name}_review.json").exists(),
@@ -1037,7 +1051,8 @@ def check_conflict():
 def rag_in():
     err = _check_auth()
     if err: return err
-    r = run_cmd([sys.executable, "conflict_detection.py", "rebuild-index"], timeout=3600)
+    # Nút thủ công -> luôn dựng lại (bỏ qua kiểm tra "tập chunk không đổi").
+    r = run_cmd([sys.executable, "conflict_detection.py", "rebuild-index", "--force"], timeout=3600)
     def _cut(s, n=20000): return s if len(s) <= n else s[-n:]
     return jsonify({"ok": r["ok"], "stdout": _cut(r["stdout"]), "stderr": _cut(r["stderr"], 8000)})
 
@@ -1162,6 +1177,8 @@ def markdown_io():
             # Ghi .txt xong, admin chạy Prepare như bình thường.
             result["cascade"].append({"step": "chỉ_ghi_txt", "ok": True})
 
+    if stage == "md":
+        result["n_cho_duyet"] = _count_cho_duyet(base_name)
     return jsonify(result)
 
 
@@ -1207,32 +1224,40 @@ def update_chunks():
     if not path.exists():
         return jsonify({"error": "Chưa có chunks cho văn bản này"}), 404
 
-    try:
-        chunks = json.loads(path.read_text(encoding="utf-8"))
-    except Exception as e:
-        return jsonify({"error": f"Không đọc được chunk file hiện tại: {e}"}), 500
-
-    by_id = {c.get("metadata", {}).get("chunk_id"): c for c in chunks}
-    updated, not_found = [], []
-    for row in rows:
-        cid = row.get("chunk_id")
-        c = by_id.get(cid)
-        if c is None:
-            not_found.append(cid)
-            continue
-        if "content" in row and row["content"] != c.get("content"):
-            c["content"] = row["content"]
-            c.setdefault("metadata", {})["da_sua_tay_luc"] = datetime.now().isoformat()
-        for field in _CHUNK_EDITABLE_META_FIELDS:
-            if field in row:
-                c.setdefault("metadata", {})[field] = row[field]
-        updated.append(cid)
+    bad = [r.get("chunk_id") for r in rows
+           if "trang_thai" in r and r["trang_thai"] not in TRANG_THAI_HOP_LE]
+    if bad:
+        return jsonify({"error": f"trang_thai không hợp lệ cho chunk {bad[:5]} — "
+                                 f"chỉ nhận {list(TRANG_THAI_HOP_LE)}"}), 400
 
     chunk_backup_dir = CHUNK_FOLDER / "_backups"
     chunk_backup_dir.mkdir(parents=True, exist_ok=True)
     bak = chunk_backup_dir / f"{path.stem}.bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-    shutil.copy2(path, bak)
-    path.write_text(json.dumps(chunks, ensure_ascii=False, indent=2), encoding="utf-8")
+    updated, not_found = [], []
+
+    # Đọc-sửa-ghi dưới flock + ghi nguyên tử (chung khóa với conflict_detection.py)
+    def _apply(chunks):
+        shutil.copy2(path, bak)
+        by_id = {c.get("metadata", {}).get("chunk_id"): c for c in chunks}
+        for row in rows:
+            cid = row.get("chunk_id")
+            c = by_id.get(cid)
+            if c is None:
+                not_found.append(cid)
+                continue
+            if "content" in row and row["content"] != c.get("content"):
+                c["content"] = row["content"]
+                c.setdefault("metadata", {})["da_sua_tay_luc"] = datetime.now().isoformat()
+            for field in _CHUNK_EDITABLE_META_FIELDS:
+                if field in row:
+                    c.setdefault("metadata", {})[field] = row[field]
+            updated.append(cid)
+        return chunks
+
+    try:
+        update_chunk_file(path, _apply)
+    except Exception as e:
+        return jsonify({"error": f"Không đọc/ghi được chunk file: {e}"}), 500
 
     rebuild_result = None
     was_in_production = base_name in _get_manifest()
@@ -1277,9 +1302,9 @@ def review_meta():
     md_path = MD_FOLDER / f"{base_name}.md"
     result["md_exists"] = md_path.exists()
     if md_path.exists() and not regenerate_md:
+        # Đã lưu metadata, nhưng .md hiện có vẫn theo metadata. Gọi lại /admin/review-meta với regenerate_md=true (hoặc bấm "Sinh lại markdown' trên UI) nếu muốn áp dụng - sẽ GHI ĐÈ mọi sửa tay đang có trong .md hiện tại.
         result["warning"] = ("Đã lưu metadata, nhưng .md hiện có vẫn theo metadata CŨ. "
-                             "Gọi lại /admin/review-meta với regenerate_md=true (hoặc bấm "
-                             "'Sinh lại markdown' trên UI) nếu muốn áp dụng - sẽ GHI ĐÈ "
+                             "Bấm 'Sinh lại markdown' trên UI nếu muốn áp dụng - sẽ GHI ĐÈ "
                              "mọi sửa tay đang có trong .md hiện tại.")
     elif regenerate_md:
         # [FIX #5] Cascade ĐẦY ĐỦ giống saveMd stage=md: generate -> finalize
@@ -1335,6 +1360,7 @@ def review_meta():
                                               "stderr": (r_rag["stderr"] or "")[-4000:]})
                 result["note"] = ("Đã sinh lại .md theo metadata mới + chunk lại"
                                   + (" + rebuild-index FAISS." if was_in_production else "."))
+                result["n_cho_duyet"] = _count_cho_duyet(base_name)
     return jsonify(result)
 
 # ============================================================
@@ -1466,6 +1492,7 @@ def save_all():
                                       "stderr": (r_rag["stderr"] or "")[-4000:]})
             if not r_rag["ok"]:
                 result["ok"] = False
+        result["n_cho_duyet"] = _count_cho_duyet(base_name)
 
     return jsonify(result)
 
