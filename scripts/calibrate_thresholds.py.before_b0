@@ -1,0 +1,266 @@
+"""Hiệu chỉnh ngưỡng similarity — sinh báo cáo .md + .json. KHÔNG tự cố định.
+
+Calibrate 2 ngưỡng:
+  - K2 (duyet_similarity, mặc định 0.90): cặp (câu hỏi cũ, biến thể)
+  - K5-b (lien_quan_similarity, mặc định 0.55): cặp (câu hỏi, chunk)
+
+Nguồn cặp: calibration_pairs.json (curated) + auto-gen từ FAQ log.
+
+Output:
+  data/processed/conflict/calibration_report_<ts>.md
+  data/processed/conflict/calibration_report_<ts>.json
+"""
+import json
+import math
+import os
+import statistics
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+from dotenv import load_dotenv
+from langchain_ollama import OllamaEmbeddings
+
+load_dotenv()
+
+BASE = Path(__file__).resolve().parent.parent
+CONFLICT = BASE / "data" / "processed" / "conflict"
+FAQ_PATH = CONFLICT / "faq_log.json"
+PAIRS_PATH = CONFLICT / "calibration_pairs.json"
+NORM_CHECK = CONFLICT / "embed_norm_check.json"
+
+OLLAMA_SERVER = os.getenv("OLLAMA_SERVER", "http://10.2.13.58:8037/ollama")
+OLLAMA_SECKEY = os.getenv("OLLAMA_SECKEY", "research")
+EMBED_MODEL = os.getenv("EMBED_MODEL", "qwen3-embedding:8b-ctx16k")
+
+emb = OllamaEmbeddings(
+    base_url=OLLAMA_SERVER, model=EMBED_MODEL,
+    client_kwargs={"headers": {"x-ollama-seckey": OLLAMA_SECKEY}},
+)
+
+
+def _cosine(a: np.ndarray, b: np.ndarray) -> float:
+    na, nb = np.linalg.norm(a), np.linalg.norm(b)
+    if na == 0 or nb == 0:
+        return 0.0
+    return float(np.dot(a, b) / (na * nb))
+
+
+def _histogram(values: list, bins: int = 10, lo: float = 0.0, hi: float = 1.0):
+    counts = [0] * bins
+    w = (hi - lo) / bins
+    for v in values:
+        idx = min(int((v - lo) / w), bins - 1)
+        idx = max(0, idx)
+        counts[idx] += 1
+    return counts, w
+
+
+def _render_hist(counts: list, w: float, lo: float):
+    lines = []
+    maxc = max(counts) or 1
+    for i, c in enumerate(counts):
+        mark = "█" * int(40 * c / maxc)
+        lines.append(f"  [{lo + i*w:.2f}-{lo + (i+1)*w:.2f}] {c:4d} {mark}")
+    return "\n".join(lines)
+
+
+def _suggest_threshold(duong: list, am: list) -> tuple:
+    """Ngưỡng giữa: tìm khe hở lớn nhất giữa max(duong_thấp) và min(am_cao)."""
+    if not duong or not am:
+        return None, "Thiếu dữ liệu"
+    d_sorted = sorted(duong)
+    a_sorted = sorted(am)
+    # Khe hở tốt nhất giữa d_sorted[i] và a_sorted[j] khi d_sorted[i] < a_sorted[j]
+    best_gap, best_t = 0.0, None
+    for d in d_sorted:
+        for a in a_sorted:
+            if d < a and (a - d) > best_gap:
+                best_gap = a - d
+                best_t = (d + a) / 2
+    if best_t is None:
+        return None, "Phân bố CHỒNG LẤN hoàn toàn — khuyến nghị KHÔNG dùng embedding cho K2."
+    return round(best_t, 3), f"Khe hở {best_gap:.3f} giữa dương-max={max(d_sorted):.3f} và âm-min={min(a_sorted):.3f}"
+
+
+def load_pairs():
+    if not PAIRS_PATH.exists():
+        print(f"⚠️  Chưa có {PAIRS_PATH.name} — chỉ dùng auto-generated.")
+        return {"duong": [], "am": []}
+    return json.loads(PAIRS_PATH.read_text(encoding="utf-8"))
+
+
+def auto_pairs_from_faq(faq: dict, max_pairs: int = 20):
+    """Auto-gen cặp dương: 2 câu hỏi có Jaccard từ >= 0.6 nhưng khác chuỗi.
+    Auto-gen cặp âm: 2 câu không chung từ nào."""
+    questions = [v.get("question_display", "") for v in faq.values()]
+    questions = [q for q in questions if q]
+    words = [set(q.lower().split()) for q in questions]
+
+    duong, am = [], []
+    for i in range(len(questions)):
+        for j in range(i + 1, len(questions)):
+            wi, wj = words[i], words[j]
+            if not wi or not wj:
+                continue
+            inter = len(wi & wj)
+            union = len(wi | wj)
+            jacc = inter / union if union else 0.0
+            if 0.5 <= jacc <= 0.85 and questions[i] != questions[j]:
+                duong.append({"a": questions[i], "b": questions[j]})
+            elif jacc == 0 and len(duong) < max_pairs * 2:
+                am.append({"a": questions[i], "b": questions[j]})
+            if len(duong) >= max_pairs and len(am) >= max_pairs:
+                break
+        if len(duong) >= max_pairs and len(am) >= max_pairs:
+            break
+    return duong[:max_pairs], am[:max_pairs]
+
+
+def compute_pairs(pairs, label):
+    """Trả về list score cosine cho mỗi cặp."""
+    scores = []
+    cache = {}
+    for p in pairs:
+        a, b = p.get("a", ""), p.get("b", "")
+        if a not in cache:
+            cache[a] = np.array(emb.embed_query(a))
+        if b not in cache:
+            cache[b] = np.array(emb.embed_query(b))
+        s = _cosine(cache[a], cache[b])
+        scores.append({"a": a, "b": b, "score": round(s, 4)})
+    print(f"  {label}: {len(scores)} cặp")
+    return scores
+
+
+def main():
+    if not FAQ_PATH.exists():
+        sys.exit(f"❌ Không tìm thấy {FAQ_PATH}")
+    faq = json.loads(FAQ_PATH.read_text(encoding="utf-8"))
+    print(f"FAQ: {len(faq)} entry")
+
+    # Load cặp curated + auto-gen
+    curated = load_pairs()
+    auto_d, auto_a = auto_pairs_from_faq(faq, max_pairs=20)
+    print(f"Curated: {len(curated['duong'])} dương + {len(curated['am'])} âm")
+    print(f"Auto-gen: {len(auto_d)} dương + {len(auto_a)} âm")
+
+    all_duong = curated["duong"] + auto_d
+    all_am = curated["am"] + auto_a
+
+    print("\n→ Tính embedding cho cặp dương...")
+    d_scores = compute_pairs(all_duong, "dương")
+    print("→ Tính embedding cho cặp âm...")
+    a_scores = compute_pairs(all_am, "âm")
+
+    d_vals = [x["score"] for x in d_scores]
+    a_vals = [x["score"] for x in a_scores]
+
+    # Histogram + đề xuất
+    d_hist, w = _histogram(d_vals, bins=10)
+    a_hist, _ = _histogram(a_vals, bins=10)
+    suggested, reason = _suggest_threshold(d_vals, a_vals)
+
+    # Norm check
+    norm_check = {}
+    if NORM_CHECK.exists():
+        norm_check = json.loads(NORM_CHECK.read_text(encoding="utf-8"))
+
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+
+    report = {
+        "captured_at": datetime.now(timezone.utc).isoformat(),
+        "embed_model": EMBED_MODEL,
+        "embed_norm": {
+            "is_normalized": norm_check.get("is_normalized"),
+            "formula_cosine": norm_check.get("formula_for_cosine"),
+        },
+        "k2_duyet_similarity": {
+            "current_default": 0.90,
+            "n_duong": len(d_vals),
+            "n_am": len(a_vals),
+            "duong_stats": {
+                "min": round(min(d_vals), 4) if d_vals else None,
+                "max": round(max(d_vals), 4) if d_vals else None,
+                "mean": round(statistics.mean(d_vals), 4) if d_vals else None,
+            },
+            "am_stats": {
+                "min": round(min(a_vals), 4) if a_vals else None,
+                "max": round(max(a_vals), 4) if a_vals else None,
+                "mean": round(statistics.mean(a_vals), 4) if a_vals else None,
+            },
+            "suggested_threshold": suggested,
+            "reason": reason,
+            "duong_scores": d_scores,
+            "am_scores": a_scores,
+        },
+        "k5b_lien_quan_similarity": {
+            "current_default": 0.55,
+            "note": "Calibrate K5-b cần cặp (câu hỏi, chunk) — hiện KHÔNG có nguồn tự động. "
+                    "Đề xuất GĐ2 bổ sung file calibration_k5b.json curated.",
+        },
+    }
+
+    json_out = CONFLICT / f"calibration_report_{ts}.json"
+    json_out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    md_lines = [
+        f"# Báo cáo hiệu chỉnh ngưỡng — {ts}",
+        "",
+        f"- EMBED_MODEL: `{EMBED_MODEL}`",
+        f"- Vector normalized: **{report['embed_norm']['is_normalized']}**",
+        f"- Công thức cosine: `{report['embed_norm']['formula_cosine']}`",
+        "",
+        "---",
+        "",
+        "## K2 — `duyet_similarity` (mặc định 0.90)",
+        "",
+        f"- Cặp dương: **{len(d_vals)}** · Cặp âm: **{len(a_vals)}**",
+        f"- Dương: min={report['k2_duyet_similarity']['duong_stats']['min']} "
+        f"· max={report['k2_duyet_similarity']['duong_stats']['max']} "
+        f"· mean={report['k2_duyet_similarity']['duong_stats']['mean']}",
+        f"- Âm:   min={report['k2_duyet_similarity']['am_stats']['min']} "
+        f"· max={report['k2_duyet_similarity']['am_stats']['max']} "
+        f"· mean={report['k2_duyet_similarity']['am_stats']['mean']}",
+        "",
+        "### Histogram",
+        "",
+        "Cặp dương:",
+        "",
+        "```",
+        _render_hist(d_hist, w, 0.0),
+        "```",
+        "",
+        "Cặp âm:",
+        "",
+        "```",
+        _render_hist(a_hist, w, 0.0),
+        "```",
+        "",
+        f"### Đề xuất: `{suggested}`",
+        f"> {reason}",
+        "",
+        "**LƯU Ý**: ngưỡng đề xuất là KHỞI ĐIỂM. Chờ người dùng duyệt trước khi cố định.",
+        "",
+        "---",
+        "",
+        "## K5-b — `lien_quan_similarity` (mặc định 0.55)",
+        "",
+        "Chưa có nguồn cặp (câu hỏi, chunk) curated. Đề xuất GĐ2 bổ sung.",
+        "",
+        "**LƯU Ý**: 0.55 là KHỞI ĐIỂM. Chưa bật hành vi 'thay answer khi ungrounded' — chờ calibrate.",
+        "",
+    ]
+    md_out = CONFLICT / f"calibration_report_{ts}.md"
+    md_out.write_text("\n".join(md_lines), encoding="utf-8")
+
+    print(f"\n✅ Báo cáo: {md_out.relative_to(BASE)}")
+    print(f"✅ Số liệu: {json_out.relative_to(BASE)}")
+    print(f"\nK2: dương mean={report['k2_duyet_similarity']['duong_stats']['mean']} "
+          f"vs âm mean={report['k2_duyet_similarity']['am_stats']['mean']}")
+    print(f"Ngưỡng đề xuất: {suggested} ({reason})")
+
+
+if __name__ == "__main__":
+    main()

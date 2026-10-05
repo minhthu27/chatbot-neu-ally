@@ -1,0 +1,1573 @@
+/* ============================================================
+ * admin.css — Layout + style riêng cho admin.html
+ * Yêu cầu: load SAU common.css
+ * Bao gồm: admin shell (sidebar drawer + topbar), cards,
+ *          file-row, chunk-list, conflict-card, split-view,
+ *          test-case, decision-row, banner override (dark), 
+ *          modal table (editable cells), responsive.
+ * ============================================================ */
+
+/* ============================================================
+ * 1. ADMIN SHELL
+ * ============================================================ */
+body.admin-shell {
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ============================================================
+ * 2. SIDEBAR
+ * ============================================================ */
+.adm-sidebar {
+  width: 230px;
+  flex: none;
+  background: var(--bg-elevated);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px;
+  z-index: 40;
+  transition: transform .22s ease;
+}
+
+.adm-sidebar .adm-brand {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+.adm-sidebar .adm-brand-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 4px;
+  text-decoration: none;
+  display: block;
+}
+.adm-sidebar .adm-brand-sub:hover {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.adm-nav {
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.adm-nav-item {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.adm-nav-item:hover {
+  background: var(--bg-elevated-2);
+  color: var(--text);
+}
+.adm-nav-item.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: rgba(59, 130, 246, .4);
+}
+.adm-nav-item .t1 {
+  font-size: 13.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.adm-nav-item .t1 svg { flex: none; }
+.adm-nav-item .t2 {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 1px;
+  padding-left: 21px;
+}
+.adm-nav-item.active .t2 { color: var(--primary); opacity: .8; }
+
+.adm-sidebar-foot {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+}
+.adm-sidebar-foot button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 12.5px;
+  padding: 8px 12px;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text);
+}
+.adm-sidebar-foot button:hover:not(:disabled) {
+  background: var(--bg-elevated-2);
+}
+
+/* ============================================================
+ * 3. MAIN + TOPBAR
+ * ============================================================ */
+.adm-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.adm-topbar {
+  height: 60px;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  gap: 12px;
+  background: var(--bg);
+}
+.adm-topbar h1 {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.adm-menu-btn {
+  display: none;
+  background: none;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 6px;
+}
+.adm-menu-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+}
+
+.adm-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--text);
+}
+.adm-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.adm-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px 24px;
+  background: var(--bg);
+}
+.adm-content h2 {
+  font-size: 20px;
+  margin: 0 0 16px;
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* ============================================================
+ * 4. SUBNAV (Tài liệu / Dữ liệu bảng / Test cases)
+ * ============================================================ */
+.adm-subnav {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0;
+  overflow-x: auto;
+}
+.adm-subnav button {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  padding: 9px 14px;
+  cursor: pointer;
+  font-size: 13.5px;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 0;
+  transition: color .12s, border-color .12s;
+}
+.adm-subnav button svg { flex: none; }
+.adm-subnav button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg-elevated-2);
+  border-color: transparent;
+  border-bottom-color: transparent;
+}
+.adm-subnav button.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+  background: transparent;
+}
+
+.adm-subpane { display: none; }
+.adm-subpane.active { display: block; }
+
+/* ============================================================
+ * 5. TABS (feedback / faq)
+ * ============================================================ */
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+
+/* ============================================================
+ * 6. CARD
+ * ============================================================ */
+.card,
+.adm-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+.card h2 {
+  font-size: 15px;
+  margin-bottom: 12px;
+  color: var(--text);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card h2 svg { color: var(--primary); flex: none; }
+
+.adm-card h2 { font-size: 15px; }
+
+/* ============================================================
+ * 7. TOOLBAR / FORM ROW / HINT
+ * ============================================================ */
+.toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  align-items: center;
+}
+
+.form-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  align-items: center;
+}
+.form-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.form-row input,
+.form-row select {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  min-width: 180px;
+  background: var(--bg-elevated-2);
+  color: var(--text);
+}
+
+/* Override input trong adm-content để đồng bộ dark theme */
+.adm-content input,
+.adm-content select,
+.adm-content textarea {
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.adm-content button {
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.adm-content button:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--bg-hover);
+}
+.adm-content button.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.adm-content button.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+.adm-content button.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.adm-content button.btn-warn {
+  background: var(--warning);
+  border-color: var(--warning);
+  color: #fff;
+}
+
+.adm-content .hint { color: var(--text-muted); }
+
+/* ============================================================
+ * 8. DROPZONE
+ * ============================================================ */
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  transition: all .15s;
+  background: var(--bg-elevated-2);
+  cursor: pointer;
+}
+.dropzone.drag {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.dropzone p { margin: 4px 0; }
+.link-label {
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ============================================================
+ * 9. FILES LIST (danh sách tài liệu)
+ * ============================================================ */
+.files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated-2);
+  flex-wrap: wrap;
+  transition: background .12s;
+}
+.file-row:hover { background: var(--bg-hover); }
+.file-row .name {
+  font-weight: 600;
+  min-width: 200px;
+  cursor: pointer;
+  color: var(--primary);
+}
+.file-row .name:hover { text-decoration: underline; }
+.file-row .type-badge {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  padding: 1px 7px;
+  border-radius: 3px;
+  font-size: 11px;
+  text-transform: uppercase;
+  border: 1px solid var(--border);
+}
+.file-row .meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.status-badges {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.file-row .actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.file-row .actions button {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+/* ============================================================
+ * 10. OUTPUT BLOCK (log)
+ * ============================================================ */
+.output-block {
+  background: var(--code-bg);
+  color: var(--code-text);
+  padding: 12px;
+  border-radius: var(--radius);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+  max-height: 520px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin-top: 8px;
+  line-height: 1.55;
+  border: 1px solid var(--border);
+}
+
+/* ============================================================
+ * 11. CHIP PICKER (chọn cột khóa)
+ * ============================================================ */
+.key-picker {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.key-picker-col { flex: 1; min-width: 220px; }
+.key-picker-title {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+/* .chip-zone, .chip, .chip-zone-key → đã ở common.css */
+
+/* ============================================================
+ * 12. SAMPLE TABLE (preview CSV)
+ * ============================================================ */
+.sample-table-wrap,
+.table-wrap {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  max-height: 240px;
+  margin-top: 6px;
+  background: var(--bg-elevated-2);
+}
+.sample-table-wrap table {
+  border-collapse: collapse;
+  font-size: 12px;
+  width: 100%;
+}
+.sample-table-wrap th,
+.sample-table-wrap td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  white-space: nowrap;
+  color: var(--text);
+}
+.sample-table-wrap th {
+  background: var(--bg-hover);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ============================================================
+ * 13. DECISION ROW (thay đổi / cảnh báo chéo)
+ * ============================================================ */
+.decision-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  background: var(--bg-elevated-2);
+}
+.decision-row .drow-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+.decision-row .drow-diff {
+  font-size: 12px;
+  margin: 2px 0;
+  color: var(--text);
+}
+.decision-row .old-val {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+.decision-row .new-val {
+  color: var(--success);
+  font-weight: 600;
+}
+.decision-btns {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.decision-btns button {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.decision-btns button.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+.decision-row textarea {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 60px;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+/* ============================================================
+ * 14. TABLES LIST (bảng production)
+ * ============================================================ */
+.tables-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.table-row {
+  padding: 10px 12px;
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: .12s;
+}
+.table-row:hover {
+  background: var(--bg-hover);
+  border-color: var(--primary);
+}
+.table-row .tname {
+  font-weight: 600;
+  color: var(--primary);
+}
+.table-row .tmeta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* ============================================================
+ * 15. KV (định nghĩa dạng bảng key-value trong modal file)
+ * ============================================================ */
+.kv {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 8px 14px;
+  font-size: 13.5px;
+}
+.kv dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.kv dd {
+  margin: 0;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12.5px;
+  word-break: break-word;
+  color: var(--text);
+}
+
+/* ============================================================
+ * 16. STEPPER (Tổng quan file: Upload → OCR → ... → RAG)
+ * ============================================================ */
+.stepper {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 10px 0 16px;
+  flex-wrap: wrap;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  background: var(--bg-elevated-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.step.done {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: rgba(34, 197, 94, .35);
+}
+.step.current {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+.step-num { font-weight: 600; }
+.step-arrow {
+  color: var(--border-strong);
+  font-size: 16px;
+}
+
+/* ============================================================
+ * 17. STEP ACTIONS (nút hành động chính) + REDO
+ * ============================================================ */
+.step-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+  align-items: center;
+}
+.step-actions button {
+  padding: 9px 16px;
+  font-size: 13px;
+}
+.step-actions .primary-action {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  font-weight: 600;
+}
+.step-actions .primary-action:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.redo-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 14px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+.redo-actions-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  width: 100%;
+  margin-bottom: 2px;
+}
+.redo-actions button {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--warning);
+  border-color: rgba(245, 158, 11, .4);
+  background: var(--warning-soft);
+}
+.redo-actions button:hover:not(:disabled) {
+  background: rgba(245, 158, 11, .25);
+}
+
+/* ============================================================
+ * 18. CHUNKS (list + editor inline)
+ * ============================================================ */
+.chunk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chunk-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated-2);
+  overflow: hidden;
+}
+.chunk-head {
+  padding: 8px 12px;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  transition: background .12s;
+}
+.chunk-head:hover { background: var(--bg-hover); }
+.chunk-id {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.chunk-meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+.chunk-meta span {
+  background: var(--bg-hover);
+  padding: 1px 6px;
+  border-radius: 3px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.chunk-meta span.active {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: rgba(34, 197, 94, .3);
+}
+.chunk-meta span.inactive {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: rgba(239, 68, 68, .3);
+}
+
+.chunk-content {
+  padding: 10px 14px;
+  border-top: 1px dashed var(--border);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  background: var(--bg-elevated);
+  display: none;
+  color: var(--text);
+}
+.chunk-stats {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.chunk-bulk-toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.chunk-bulk-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  margin: 0;
+  color: var(--text);
+}
+.chunk-bulk-toolbar select {
+  padding: 5px 8px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  width: auto;
+}
+.chunk-bulk-toolbar button {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.chunk-item .chunk-select {
+  margin-right: 8px;
+  cursor: pointer;
+  accent-color: var(--primary);
+  width: auto;
+}
+
+.chunk-content-edit {
+  width: 100%;
+  min-height: 70px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+  line-height: 1.5;
+  margin-top: 6px;
+  background: var(--bg-elevated-2);
+  color: var(--text);
+}
+.chunk-status-select {
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  width: auto;
+}
+
+/* ============================================================
+ * 19. LOG PANEL (dưới modal file detail)
+ * ============================================================ */
+.fd-log-panel {
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--bg-elevated-2);
+}
+.fd-log-header {
+  padding: 8px 12px;
+  background: var(--bg-hover);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.fd-log-header .fd-log-status {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fd-log-header .fd-log-status.running { color: var(--primary); }
+.fd-log-header .fd-log-status.done-ok { color: var(--success); }
+.fd-log-header .fd-log-status.done-fail { color: var(--danger); }
+
+.fd-log-panel pre {
+  margin: 0;
+  padding: 10px 14px;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: 0;
+}
+.fd-log-panel pre:empty::before {
+  content: '(chưa có log)';
+  color: var(--text-muted);
+}
+
+.fd-log-toggle {
+  background: none;
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 3px;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.fd-log-toggle:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--primary);
+  background: transparent;
+}
+
+/* ============================================================
+ * 20. CONFLICT CARD (modal xung đột cấp đoạn)
+ * ============================================================ */
+.conflict-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 14px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+}
+.conflict-header {
+  padding: 10px 14px;
+  background: var(--warning-soft);
+  font-size: 13px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+.conflict-header .badge {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+}
+.conflict-tomtat {
+  padding: 8px 14px;
+  font-size: 12.5px;
+  border-bottom: 1px dashed var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.conflict-lydo {
+  padding: 8px 14px;
+  font-size: 12px;
+  border-bottom: 1px dashed var(--border);
+  color: var(--text-muted);
+  background: var(--bg-elevated-2);
+}
+.conflict-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.conflict-col {
+  padding: 12px 14px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.conflict-col:first-child {
+  border-right: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.conflict-col:last-child {
+  background: var(--bg-elevated-2);
+}
+.conflict-col-head {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+.conflict-col-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.conflict-col-content {
+  font-size: 12.5px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--bg-elevated);
+  border-radius: 4px;
+  line-height: 1.5;
+  flex: 1;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.conflict-actions {
+  padding: 10px 14px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  background: var(--bg-elevated-2);
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.conflict-actions button {
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Buttons chọn hành động: Giữ cũ / Dùng mới / Giữ cả 2 */
+.btn-keep-old {
+  background: var(--danger-soft);
+  border-color: rgba(239, 68, 68, .4);
+  color: var(--danger);
+}
+.btn-keep-old.selected {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-soft);
+}
+
+.btn-use-new {
+  background: var(--success-soft);
+  border-color: rgba(34, 197, 94, .4);
+  color: var(--success);
+}
+.btn-use-new.selected {
+  background: var(--success);
+  color: #fff;
+  border-color: var(--success);
+  box-shadow: 0 0 0 2px var(--success-soft);
+}
+
+.btn-keep-both {
+  background: var(--primary-soft);
+  border-color: rgba(59, 130, 246, .4);
+  color: var(--primary);
+}
+.btn-keep-both.selected {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+/* Block chứa nhiều conflict-card của cùng 1 candidate file */
+.candidate-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-bottom: 18px;
+  background: var(--bg-elevated);
+}
+.candidate-head {
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px dashed var(--border);
+  font-size: 13px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--text);
+}
+.candidate-head .badge {
+  background: var(--bg-hover);
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+/* ============================================================
+ * 21. TEST CASE CARD
+ * ============================================================ */
+.test-case-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-bottom: 10px;
+  background: var(--bg-elevated-2);
+}
+.test-case-card .tc-name {
+  font-weight: 600;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+.test-case-card .tc-name svg { color: var(--primary); }
+.test-case-card .tc-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+.test-case-card .tc-steps {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.test-case-card .tc-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tc-step-block {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.tc-step-block summary {
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-elevated-2);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.tc-step-block summary::-webkit-details-marker { display: none; }
+.tc-step-block summary::before {
+  content: '▶';
+  font-size: 10px;
+  color: var(--text-muted);
+  transition: .15s;
+}
+.tc-step-block[open] summary::before { transform: rotate(90deg); }
+.tc-step-block summary:hover { background: var(--bg-hover); }
+
+.tc-step-body {
+  padding: 10px 14px;
+  font-size: 12.5px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-top: 1px dashed var(--border);
+  background: var(--bg-elevated);
+  max-height: 340px;
+  overflow: auto;
+  line-height: 1.55;
+  color: var(--text);
+}
+.tc-stdin {
+  padding: 6px 14px;
+  background: var(--warning-soft);
+  font-size: 11.5px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  border-top: 1px dashed var(--border);
+  color: var(--warning);
+}
+
+/* ============================================================
+ * 22. SPLIT VIEW (feedback / faq)
+ * ============================================================ */
+.split-view {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+.split-list {
+  flex: 0 0 46%;
+  min-width: 340px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  max-height: calc(100vh - 240px);
+  overflow-y: auto;
+}
+.split-list-head {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  color: var(--text);
+}
+.split-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.split-toolbar input[type=text] {
+  flex: 1;
+  min-width: 180px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+}
+.split-toolbar select {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  width: auto;
+  min-width: 130px;
+}
+.split-summary {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.split-row {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+  transition: background .12s;
+}
+.split-row:hover { background: var(--bg-elevated-2); }
+.split-row.selected { background: var(--primary-soft); }
+
+.split-row .srow-q {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+.split-row .srow-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.split-row .srow-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+
+.split-detail {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+}
+.split-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 14px;
+  gap: 10px;
+}
+.split-detail h3 {
+  font-size: 15px;
+  margin: 0;
+  color: var(--text);
+}
+.split-pagination {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.answer-box {
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  max-height: 260px;
+  overflow-y: auto;
+  color: var(--text);
+}
+
+/* ============================================================
+ * 23. BANNER override cho dark theme của admin
+ * (common.css dùng --primary-soft/--warning-soft ở dạng nhạt, admin cần
+ *  nền tối hơn để chữ đọc rõ trên nền panel tối)
+ * ============================================================ */
+.adm-content .banner-info {
+  background: rgba(59, 130, 246, .12);
+  border-color: rgba(59, 130, 246, .35);
+  color: #a9c6ea;
+}
+.adm-content .banner-warn {
+  background: rgba(245, 158, 11, .12);
+  border-color: rgba(245, 158, 11, .4);
+  color: #f5c451;
+}
+.adm-content .banner-ok {
+  background: rgba(34, 197, 94, .12);
+  border-color: rgba(34, 197, 94, .4);
+  color: #5fd88a;
+}
+.adm-content .banner-error {
+  background: rgba(239, 68, 68, .12);
+  border-color: rgba(239, 68, 68, .4);
+  color: #f28b82;
+}
+
+/* Light theme override trong adm-content để giữ tông màu sáng */
+html[data-theme="light"] .adm-content .banner-info { color: #1e40af; }
+html[data-theme="light"] .adm-content .banner-warn { color: #92400e; }
+html[data-theme="light"] .adm-content .banner-ok { color: #065f46; }
+html[data-theme="light"] .adm-content .banner-error { color: #991b1b; }
+
+/* ============================================================
+ * 24. MODAL TABLE (sửa trực tiếp ô trong bảng production)
+ * Override mạnh — đây là điểm nhìn thấy rõ nhất bị "chọi màu"
+ * ============================================================ */
+.modal .table-wrap {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  max-height: 520px;
+  background: var(--bg-elevated-2);
+}
+
+.modal table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+  width: 100%;
+}
+
+.modal table th {
+  background: var(--bg-hover);
+  color: var(--text);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  text-align: left;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 2;
+}
+.modal table th:last-child { border-right: none; }
+
+.modal table td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  min-width: 100px;
+  color: var(--text);
+  font-size: 13px;
+  vertical-align: top;
+  background: var(--bg-elevated-2);
+}
+.modal table td:last-child { border-right: none; }
+.modal table tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, .025);
+}
+html[data-theme="light"] .modal table tbody tr:nth-child(even) td {
+  background: rgba(15, 23, 42, .02);
+}
+.modal table tbody tr:hover td {
+  background: var(--primary-soft);
+}
+
+.modal table td[contenteditable] {
+  outline: none;
+  transition: background .12s;
+  cursor: text;
+}
+.modal table td[contenteditable]:focus {
+  background: var(--warning-soft);
+  box-shadow: inset 0 0 0 2px var(--warning);
+}
+
+/* ============================================================
+ * 25. RESPONSIVE
+ * ============================================================ */
+@media (max-width: 900px) {
+  body.admin-shell { display: block; }
+
+  .adm-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 260px;
+    z-index: 60;
+    transform: translateX(-100%);
+    box-shadow: 4px 0 24px rgba(0, 0, 0, .4);
+    overflow-y: auto;
+  }
+  .adm-sidebar.open { transform: translateX(0); }
+
+  .adm-main { width: 100%; }
+  .adm-menu-btn { display: inline-flex; align-items: center; }
+
+  .adm-topbar {
+    padding: 0 14px;
+    gap: 10px;
+  }
+  .adm-topbar h1 { font-size: 16px; }
+
+  .adm-content { padding: 14px 12px; }
+  .adm-content h2 { font-size: 17px; }
+
+  .adm-nav-item .t2 { display: none; }
+
+  .split-view { flex-direction: column; }
+  .split-list {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    max-height: 380px;
+  }
+
+  .modal { max-width: 96vw; max-height: 96vh; }
+  .modal-backdrop { padding: 10px; }
+
+  .conflict-cols { grid-template-columns: 1fr; }
+  .conflict-col:first-child {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .key-picker { flex-direction: column; }
+  .key-picker-col { min-width: 0; }
+
+  .form-row input,
+  .form-row select { min-width: 0; width: 100%; }
+  .form-row label { flex: 1 1 100%; }
+
+  .file-row .name { min-width: 0; }
+  .file-row .actions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .modal textarea { min-height: 280px; }
+  .card { padding: 12px 14px; }
+  .kv { grid-template-columns: 120px 1fr; gap: 6px 10px; }
+}
+
+@media (max-width: 500px) {
+  .adm-user span#adm-user-name { display: none; }
+  .split-toolbar input[type=text] { min-width: 0; width: 100%; }
+  .split-toolbar select { width: 100%; min-width: 0; }
+  .modal-header h3 { font-size: 14px; }
+  .modal-tabs { padding: 0 10px; }
+  .modal-tab { padding: 8px 10px; font-size: 12px; }
+
+  .adm-content h2 { font-size: 16px; }
+  .adm-subnav button { padding: 8px 10px; font-size: 12.5px; }
+}
+
+/* ============================================================
+ * Textarea editor lớn trong modal — chữ to, dễ đọc
+ * ============================================================ */
+.modal textarea#fd-txt-editor,
+.modal textarea#fd-md-editor {
+  font-family: "SFMono-Regular", Consolas, "Courier New", monospace;
+  font-size: 15px;
+  line-height: 1.7;
+  padding: 14px 16px;
+  min-height: 520px;
+  background: var(--bg-elevated-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.modal textarea#fd-txt-editor:focus,
+.modal textarea#fd-md-editor:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+  outline: none;
+}
+
+/* Ô sửa nội dung chunk — nhiều chunk xếp chồng nên gọn hơn */
+.modal textarea.chunk-content-edit {
+  font-family: "SFMono-Regular", Consolas, "Courier New", monospace;
+  font-size: 14px;
+  line-height: 1.65;
+  padding: 12px 14px;
+  min-height: 140px;
+}
+
+/* ============================================================
+ * CỘT PII / CỘT ẨN — màu khác biệt trong modal xem/sửa bảng
+ * ============================================================ */
+.modal table th.col-pii {
+  background: linear-gradient(180deg, rgba(239,68,68,.25), rgba(239,68,68,.15)) !important;
+  color: #fca5a5 !important;
+  border-bottom-color: rgba(239,68,68,.6) !important;
+  border-right-color: rgba(239,68,68,.4) !important;
+  box-shadow: inset 0 -3px 0 rgba(239,68,68,.7);
+}
+html[data-theme="light"] .modal table th.col-pii {
+  background: linear-gradient(180deg, rgba(239,68,68,.18), rgba(239,68,68,.10)) !important;
+  color: #991b1b !important;
+}
+.modal table th.col-hidden {
+  background: linear-gradient(180deg, rgba(100,116,139,.22), rgba(100,116,139,.13)) !important;
+  color: var(--text-muted) !important;
+  opacity: .9;
+  border-bottom-color: rgba(100,116,139,.5) !important;
+  box-shadow: inset 0 -3px 0 rgba(100,116,139,.6);
+}
+.modal table th.col-pii::after    { content: ' 🔒'; font-size: 11px; }
+.modal table th.col-hidden::after { content: ' 🙈'; font-size: 11px; }
+
+.modal table td.cell-pii    { background: rgba(239,68,68,.07) !important; }
+.modal table td.cell-hidden { background: rgba(100,116,139,.07) !important; opacity: .7; font-style: italic; }
+.modal table tbody tr:hover td.cell-pii    { background: rgba(239,68,68,.13) !important; }
+.modal table tbody tr:hover td.cell-hidden { background: rgba(100,116,139,.13) !important; }
+
+.col-pii-legend    { background: rgba(239,68,68,.2) !important; color:#fca5a5 !important; border-color: rgba(239,68,68,.45) !important; }
+.col-hidden-legend { background: rgba(100,116,139,.2) !important; color: var(--text-muted) !important; border-color: rgba(100,116,139,.45) !important; }
+
+/* ============================================================
+ * BẢNG CẤU HÌNH TỪNG CỘT (column editor) — dùng trong form metadata
+ * ============================================================ */
+.col-editor-wrap {
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-top: 6px;
+  background: var(--bg-elevated-2);
+}
+.col-editor {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+}
+.col-editor th {
+  background: var(--bg-hover);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 11.5px;
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 1;
+}
+.col-editor td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  vertical-align: middle;
+  background: var(--bg-elevated-2);
+}
+.col-editor tr:last-child td { border-bottom: none; }
+.col-editor th:last-child, .col-editor td:last-child { border-right: none; }
+
+.col-editor .col-name {
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--primary);
+  word-break: break-all;
+}
+.col-editor input[type="text"] {
+  width: 100%; padding: 4px 7px; font-size: 12px;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--text);
+}
+.col-editor input[type="text"]:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft); outline: none;
+}
+.col-editor input[type="checkbox"] {
+  width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer;
+}
+.col-editor tr.is-pii    { background: rgba(239,68,68,.09); }
+.col-editor tr.is-pii .col-name { color:#fca5a5; }
+.col-editor tr.is-hidden { background: rgba(100,116,139,.07); }
+.col-editor tr.is-hidden .col-name { color: var(--text-muted); text-decoration: line-through; }

@@ -1,0 +1,369 @@
+nohup: ignoring input
+→ Admin API: http://0.0.0.0:8019
+→ Frontend:  http://127.0.0.1:8019/
+ * Serving Flask app 'admin_api'
+ * Debug mode: off
+[31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:8019
+ * Running on http://10.2.13.53:8019
+[33mPress CTRL+C to quit[0m
+127.0.0.1 - - [30/Sep/2026 23:36:18] "[33mGET /metadata HTTP/1.1[0m" 404 -
+127.0.0.1 - - [30/Sep/2026 23:37:14] "GET /admin/status HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:37:42] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:37:48] "[36mGET / HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:37:48] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:37:48] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:37:48] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:37:50] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:38:03] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:39:11] "GET /admin/tables HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:39:14] "GET /admin/test-cases HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:39:15] "GET /admin/tables HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:39:16] "GET /admin/pending HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:39:16] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:39:35] "GET /chat.html HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:39:35] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:39:35] "GET /css/chat.css HTTP/1.1" 200 -
+127.0.0.1 - - [30/Sep/2026 23:40:29] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+127.0.0.1 - - [30/Sep/2026 23:40:43] "[36mGET /chat.html HTTP/1.1[0m" 304 -
+127.0.0.1 - - [30/Sep/2026 23:40:44] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [30/Sep/2026 23:40:44] "[36mGET /css/chat.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:40:48] "GET /admin.html HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:40:48] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:40:48] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:40:48] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:40:49] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:40:49] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:40:51] "GET /admin/faq?q=&status=all&warning=all&page=1&page_size=20 HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:56:48] "[36mGET /admin.html HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:48] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:48] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:49] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:56:50] "[36mGET /chat.html HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:50] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:50] "[36mGET /css/chat.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:50] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:56:54] "[36mGET /admin.html HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:54] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:54] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [30/Sep/2026 23:56:54] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:56:56] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:57:00] "GET /admin/tables HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:57:04] "GET /admin/table-preview?name=nganh HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:57:11] "GET /admin/table-preview?name=nganh&all=1 HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:57:18] "GET /admin/table-config?name=nganh HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:57:57] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:58:10] "GET /admin/tables HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:58:11] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:59:47] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:59:47] "GET /admin/markdown?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027&stage=md HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:59:47] "GET /admin/markdown?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027&stage=txt HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:59:47] "GET /admin/step-status?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027&file_type=md HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:59:47] "GET /admin/chunks?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027 HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:59:47] "GET /admin/review-meta?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027 HTTP/1.1" 200 -
+14.191.162.130 - - [30/Sep/2026 23:59:47] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [01/Oct/2026 00:02:18] "POST /admin/source-status HTTP/1.1" 200 -
+14.191.162.130 - - [01/Oct/2026 00:02:27] "GET /admin/faq?q=&status=all&warning=all&page=1&page_size=20 HTTP/1.1" 200 -
+14.191.162.130 - - [01/Oct/2026 00:02:28] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [01/Oct/2026 00:02:30] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [01/Oct/2026 00:13:53] "[36mGET / HTTP/1.1[0m" 304 -
+14.191.162.130 - - [01/Oct/2026 00:13:53] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [01/Oct/2026 00:13:53] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [01/Oct/2026 00:13:53] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [01/Oct/2026 00:13:55] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+14.191.162.130 - - [01/Oct/2026 00:13:56] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:22:20] "[36mGET / HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:22:20] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:22:20] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:22:20] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:22:21] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+127.0.0.1 - - [01/Oct/2026 01:22:22] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:22:58] "[36mGET /chat.html HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:22:58] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:22:58] "[36mGET /css/chat.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:23:10] "[36mGET /chat.html HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:23:10] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:23:10] "[36mGET /css/chat.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:28:06] "[36mGET / HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:28:06] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:28:06] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:28:06] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:08] "GET /admin/tables HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:08] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:09] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:44] "GET /admin/markdown?base_name=Huongdanchucnangdangky_CTDT2%20-%20WEB_09_10_2025&stage=md HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:44] "GET /admin/step-status?base_name=Huongdanchucnangdangky_CTDT2%20-%20WEB_09_10_2025&file_type=pdf HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:44] "GET /admin/review-meta?base_name=Huongdanchucnangdangky_CTDT2%20-%20WEB_09_10_2025 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:44] "GET /admin/markdown?base_name=Huongdanchucnangdangky_CTDT2%20-%20WEB_09_10_2025&stage=txt HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:44] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:28:44] "GET /admin/chunks?base_name=Huongdanchucnangdangky_CTDT2%20-%20WEB_09_10_2025 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:29:15] "GET /admin/markdown?base_name=QĐ%20714-03.6.2025-Quy%20định%20giáo%20trình&stage=md HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:29:15] "GET /admin/markdown?base_name=QĐ%20714-03.6.2025-Quy%20định%20giáo%20trình&stage=txt HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:29:15] "GET /admin/step-status?base_name=QĐ%20714-03.6.2025-Quy%20định%20giáo%20trình&file_type=pdf HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:29:15] "GET /admin/review-meta?base_name=QĐ%20714-03.6.2025-Quy%20định%20giáo%20trình HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:29:15] "GET /admin/chunks?base_name=QĐ%20714-03.6.2025-Quy%20định%20giáo%20trình HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:29:15] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:41:12] "[36mGET /chat.html HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:41:12] "[36mGET /css/chat.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:41:12] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:44:12] "[36mGET / HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:44:12] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:44:12] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+127.0.0.1 - - [01/Oct/2026 01:44:12] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:44:14] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 01:44:14] "[36mGET / HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 01:44:14] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 01:44:14] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 01:44:15] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 01:44:15] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 01:44:16] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:47:00] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:01] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:01] "GET /admin/markdown?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027&stage=md HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:01] "GET /admin/markdown?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027&stage=txt HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:01] "GET /admin/review-meta?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:01] "GET /admin/chunks?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:01] "GET /admin/step-status?base_name=QD-985-DHKTQD-20260810-Hoc-phi-2026-2027&file_type=md HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:01] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:39] "GET /admin/faq?q=&status=all&warning=all&page=1&page_size=20 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:48:47] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:52:15] "GET /admin/faq?q=&status=all&warning=all&page=1&page_size=20 HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:52:27] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:52:28] "GET /admin/tables HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:52:29] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:52:30] "GET /admin/tables HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:53:23] "GET /admin/files HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:55:33] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+127.0.0.1 - - [01/Oct/2026 01:55:33] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+127.0.0.1 - - [01/Oct/2026 01:55:33] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+127.0.0.1 - - [01/Oct/2026 01:55:33] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1[0m" 404 -
+127.0.0.1 - - [01/Oct/2026 01:55:33] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+127.0.0.1 - - [01/Oct/2026 01:55:33] "GET /admin/files HTTP/1.1" 200 -
+66.132.172.136 - - [01/Oct/2026 01:59:45] "GET / HTTP/1.1" 200 -
+66.132.172.136 - - [01/Oct/2026 01:59:56] code 400, message Bad request version ('À\x14À')
+66.132.172.136 - - [01/Oct/2026 01:59:56] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03nÖvê¢§\x0dð\x1cø"®mg\x9aFÉ­Â\\)Íèî\x0b\x8eð\x0biºæ\x93 \x15\x08X¼I\x94Øæ.Pó7ÄÏ\x0c\x0bº\x16\x888î\x100Î\x97K=Jd\x1aTÏ\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.172.136 - - [01/Oct/2026 01:59:59] "GET / HTTP/1.1" 200 -
+66.132.172.136 - - [01/Oct/2026 02:00:02] code 505, message Invalid HTTP version (2.0)
+66.132.172.136 - - [01/Oct/2026 02:00:02] "[35m[1mPRI * HTTP/2.0[0m" 505 -
+66.132.172.136 - - [01/Oct/2026 02:00:03] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+66.132.172.136 - - [01/Oct/2026 02:00:15] code 400, message Bad request version ('À\x14À')
+66.132.172.136 - - [01/Oct/2026 02:00:15] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03WUûv­L,H]và3eöd@\x10hlÍVñ¸_:ègÕ¦;tß ñ-\x94IÖZîxðlÃP\x06\x12¨\x00±k©ã]\x13¦/\x1c\x91~/ª`ã\x96\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.172.136 - - [01/Oct/2026 02:00:16] "[33mGET /ads.txt HTTP/1.1[0m" 404 -
+66.132.195.106 - - [01/Oct/2026 04:46:41] code 400, message Bad request version ('À\x14À')
+66.132.195.106 - - [01/Oct/2026 04:46:41] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03Óä\x01\x15ÜÎ\x17\x12\x1a\x91\x8cöù;\x13ÏÄÐO\x00zw`äp¬Öýw\x8dÇ\x02 \x9aÌ7?¶Öß\x0f§îÉôY¤eïØú\x0dòAÚ\x9aÄm·\x1f\x16¤\x8eü\x8f\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.195.106 - - [01/Oct/2026 04:46:44] "GET / HTTP/1.1" 200 -
+66.132.195.106 - - [01/Oct/2026 04:46:48] code 400, message Bad request version ('À\x14À')
+66.132.195.106 - - [01/Oct/2026 04:46:48] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03\x95\x9c\x96·»2}¸ÚO©Â1\x0b\x91e\x13«ÿç6/\x8e\x98F\x8aWòËUäi â¿I\x1b©\x9d3\x8ei\\j¼õçi\x1e÷|Þ³aù¿D\x87®\x15\x9d\x15j\x17\x88\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.195.106 - - [01/Oct/2026 04:46:48] "GET / HTTP/1.1" 200 -
+66.132.195.106 - - [01/Oct/2026 04:46:49] code 505, message Invalid HTTP version (2.0)
+66.132.195.106 - - [01/Oct/2026 04:46:49] "[35m[1mPRI * HTTP/2.0[0m" 505 -
+66.132.195.106 - - [01/Oct/2026 04:46:50] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+66.132.195.106 - - [01/Oct/2026 04:46:53] code 400, message Bad request version ('À\x14À')
+66.132.195.106 - - [01/Oct/2026 04:46:53] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03=yÝ\x89;\x9d\x86.Eq\x0e[!¥¡tZô4Ý\x1aeís\x12\x92~\x07.\x16Øy ~£v\x0c±Ýÿ\x1f(\x1f\x9f\x91å\x86\x8aÒ«`8ÄÏd\x96äÊÃÉ«ÃÌ\x04\x8f\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.195.106 - - [01/Oct/2026 04:46:54] "[33mGET /security.txt HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:16] "GET / HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:16] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 09:40:16] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 09:40:16] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:16] "[33mGET /admin/active-jobs HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:16] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:19] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:22] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:22] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:22] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:22] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:22] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:22] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:22] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:25] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:25] "POST /admin/start-step HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:26] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=0 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:27] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=0 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:28] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:28] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:29] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:30] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:31] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:32] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:33] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:34] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:34] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:34] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:34] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:34] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:34] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:34] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:34] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:35] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:36] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:37] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:38] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:39] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:39] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:39] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=4 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:40] "[33mGET /admin/active-jobs HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:40] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:40] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=4 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:41] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=4 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:42] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=6 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:42] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:42] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:42] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:42] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:42] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:42] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:43] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=6 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:44] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=6 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:44] "GET /admin/job/1d21aa23-a85d-43fb-89af-4c29f90d25d9?from=6 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:45] "[36mGET / HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 09:40:45] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 09:40:45] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 09:40:45] "[33mGET /admin/active-jobs HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:45] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:47] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:47] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:47] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:47] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:47] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:47] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:47] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:47] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:55] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:55] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:55] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:55] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:55] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:40:55] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:40:55] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:24] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:24] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:24] "GET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:47:24] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:24] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:47:24] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:47:24] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:29] "[36mGET / HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 09:47:30] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 09:47:30] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+101.96.66.252 - - [01/Oct/2026 09:47:30] "[33mGET /admin/active-jobs HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:30] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:47:31] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:47:31] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:47:31] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:31] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:31] "GET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:47:31] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:47:32] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:47:32] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:48:27] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:48:27] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:48:27] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:48:27] "GET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:48:27] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:48:27] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:48:27] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:49:01] "GET /admin/step-status?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&file_type=pdf HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:01] "[33mGET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=md HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:49:01] "GET /admin/files HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:01] "GET /admin/markdown?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717&stage=txt HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:01] "[33mGET /admin/review-meta?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:49:01] "[33mGET /admin/chunks?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:49:01] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:49:07] "[33mGET /admin/active-jobs?base_name=QĐ%20713-03.6.2025-Quy%20định%20mở%20ngành%20CTĐT_20260930_155717 HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:49:07] "POST /admin/start-step HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:08] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=0 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:09] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=0 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:10] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:11] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:12] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:12] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:13] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:14] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:16] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:17] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:18] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=2 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:19] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=4 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:20] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=4 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:20] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=4 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:21] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=6 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:22] "GET /admin/job/30a74a76-5944-4753-8c55-6297e7c05332?from=6 HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:25] "[31m[1mPOST /admin/cancel-job HTTP/1.1[0m" 405 -
+101.96.66.252 - - [01/Oct/2026 09:49:38] "POST /admin/delete-file HTTP/1.1" 200 -
+101.96.66.252 - - [01/Oct/2026 09:49:39] "[33mGET /admin/active-jobs HTTP/1.1[0m" 404 -
+101.96.66.252 - - [01/Oct/2026 09:49:39] "GET /admin/files HTTP/1.1" 200 -
+45.79.115.134 - - [01/Oct/2026 19:46:03] "GET / HTTP/1.1" 200 -
+172.105.128.13 - - [01/Oct/2026 19:46:23] "GET / HTTP/1.1" 200 -
+69.164.217.74 - - [01/Oct/2026 20:35:10] code 400, message Bad request version ('À\x14À')
+69.164.217.74 - - [01/Oct/2026 20:35:10] "[31m[1m\x16\x03\x01\x00u\x01\x00\x00q\x03\x03*8\x8a?\x1e\x10ú\x8aãßu\x17\x02Ò@&k\x91Q¤\x93Òïv/c\x92Y\x8c\x97o\x91\x00\x00\x1aÀ/À+À\x11À\x07À\x13À\x09À\x14À[0m" 400 -
+172.239.71.245 - - [01/Oct/2026 20:36:08] "GET / HTTP/1.1" 200 -
+69.164.217.245 - - [01/Oct/2026 21:34:04] "GET / HTTP/1.1" 200 -
+172.236.239.55 - - [01/Oct/2026 21:41:22] "GET / HTTP/1.1" 200 -
+66.132.172.140 - - [02/Oct/2026 06:29:11] code 400, message Bad request version ('À\x14À')
+66.132.172.140 - - [02/Oct/2026 06:29:11] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03ó\x12d"Ñ\x07è]\x8cúi¶ÑØj\x1e4\x81ëá|O F\x04\x9e§Ã¾CnN \x94B½ÄZ00ÖO \x8c\x1d\x87k~Er\x8a\x97'¿\x9ba\x83¹m?5\x97$\x963\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.172.140 - - [02/Oct/2026 06:29:13] "GET / HTTP/1.1" 200 -
+66.132.172.140 - - [02/Oct/2026 06:29:17] code 505, message Invalid HTTP version (2.0)
+66.132.172.140 - - [02/Oct/2026 06:29:17] "[35m[1mPRI * HTTP/2.0[0m" 505 -
+66.132.172.140 - - [02/Oct/2026 06:29:26] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+66.132.172.140 - - [02/Oct/2026 06:36:17] code 400, message Bad request version ('À\x14À')
+66.132.172.140 - - [02/Oct/2026 06:36:17] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03ÀE¿«\x89"(\x0d¯ÆÊÖöBöïÓw§Édå{\x1bdz\x85Íª^_ð  +æ>\x8cïüAËc%\x97"\x03\x00Ø\x0f³3a1õøiGý=\x95/íü·\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.172.140 - - [02/Oct/2026 06:36:17] "[33mGET /login HTTP/1.1[0m" 404 -
+45.148.10.175 - - [03/Oct/2026 00:13:12] "[33mGET http://proxy.flarevpn.digital:8080/judge HTTP/1.1[0m" 404 -
+45.148.10.175 - - [03/Oct/2026 00:13:13] "[33mGET http://proxy.flarevpn.digital:8080/judge HTTP/1.1[0m" 404 -
+45.148.10.175 - - [03/Oct/2026 00:13:22] code 400, message Bad request syntax ('\x05\x01\x00')
+45.148.10.175 - - [03/Oct/2026 00:13:22] "[31m[1m\x05\x01\x00[0m" 400 -
+45.148.10.175 - - [03/Oct/2026 00:13:32] code 400, message Bad request syntax ('\x05\x01\x00')
+45.148.10.175 - - [03/Oct/2026 00:13:32] "[31m[1m\x05\x01\x00[0m" 400 -
+66.132.195.125 - - [03/Oct/2026 07:01:01] code 400, message Bad HTTP/0.9 request type ("\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03Æìaq)SÙU\x9cB±}üe\x90'")
+66.132.195.125 - - [03/Oct/2026 07:01:01] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03Æìaq)SÙU\x9cB±}üe\x90'\x0b¢¹{3\x94xê[0m" 400 -
+66.132.195.125 - - [03/Oct/2026 07:01:02] "GET / HTTP/1.1" 200 -
+66.132.195.125 - - [03/Oct/2026 07:01:05] code 505, message Invalid HTTP version (2.0)
+66.132.195.125 - - [03/Oct/2026 07:01:05] "[35m[1mPRI * HTTP/2.0[0m" 505 -
+66.132.195.125 - - [03/Oct/2026 07:01:11] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+66.132.195.125 - - [03/Oct/2026 07:01:35] code 400, message Bad request version ('À\x14À')
+66.132.195.125 - - [03/Oct/2026 07:01:35] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03â\x99\x02×ËÎ\\\x0b û$U8aÄ\x8bPÅÁ}²ÖñªáÙ¥Þ®l¨¦ \x81\x95V7Ba\x81\x86³Z#T\x12µ¿Ì\x97\x9di3p\x0e\x1f\x1b\x9eÚ\x09\x11*\x0dèö\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.195.125 - - [03/Oct/2026 07:01:39] "[33mGET /robots.txt HTTP/1.1[0m" 404 -
+45.56.79.53 - - [03/Oct/2026 17:38:31] "GET / HTTP/1.1" 200 -
+172.236.228.227 - - [03/Oct/2026 17:40:19] "GET / HTTP/1.1" 200 -
+69.164.217.74 - - [03/Oct/2026 18:41:18] "GET / HTTP/1.1" 200 -
+173.255.225.15 - - [03/Oct/2026 18:53:39] "GET / HTTP/1.1" 200 -
+45.79.207.111 - - [03/Oct/2026 19:38:37] "GET / HTTP/1.1" 200 -
+45.79.172.21 - - [03/Oct/2026 19:38:53] "GET / HTTP/1.1" 200 -
+66.132.186.163 - - [04/Oct/2026 07:52:33] code 400, message Bad HTTP/0.9 request type ('\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03')
+66.132.186.163 - - [04/Oct/2026 07:52:33] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03\x0c¼Ã!Ë~isèd[0m" 400 -
+66.132.186.163 - - [04/Oct/2026 07:52:37] "GET / HTTP/1.1" 200 -
+66.132.186.163 - - [04/Oct/2026 07:52:46] code 505, message Invalid HTTP version (2.0)
+66.132.186.163 - - [04/Oct/2026 07:52:46] "[35m[1mPRI * HTTP/2.0[0m" 505 -
+66.132.186.163 - - [04/Oct/2026 07:52:50] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+66.132.186.163 - - [04/Oct/2026 07:55:09] code 400, message Bad request version ('À\x14À')
+66.132.186.163 - - [04/Oct/2026 07:55:09] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03×s²öÆÖÇuµ@LtGÈ=Ï6[\x918ô¼WÅ\x96êórxë\x1d\x08  fù|øî|.Ìü\x89ÚmÛò¢\x0b"\x93³»=Õ\x95Þ\x7f4Gå¸«\x9f\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.186.163 - - [04/Oct/2026 07:55:10] "[33mGET /wiki HTTP/1.1[0m" 404 -
+66.132.172.42 - - [04/Oct/2026 23:12:55] code 400, message Bad request version ('À\x14À')
+66.132.172.42 - - [04/Oct/2026 23:12:55] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03\x89\x98]ë\x80Ù¨\x04\x800KëÓ(ÿü\x8b\x9bxy\x00\x8b\x07%\x17¥[¶G\x9dØu ]\x00£íOÅÇR+ \x00ÒäÐj($\x9e~d\x01J\x9aÌ\x16vuçÑ\x9b7]\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.172.42 - - [04/Oct/2026 23:12:58] "GET / HTTP/1.1" 200 -
+66.132.172.42 - - [04/Oct/2026 23:13:02] code 400, message Bad request version ('À\x14À')
+66.132.172.42 - - [04/Oct/2026 23:13:02] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03­$Ï¯¬QG\x7f\x1c%øâá\x97»mÆBÊg*Ã&c\x98\x97¡I|j¶; \x85W\x10Y«»\x90dZ\x93å¦i\x81GÊÂ&\x9f7=0N,D¼½l\x18B\x02^\x00&Ì¨Ì©À/À0À+À,À\x13À\x09À\x14À[0m" 400 -
+66.132.172.42 - - [04/Oct/2026 23:13:02] "GET / HTTP/1.1" 200 -
+66.132.172.42 - - [04/Oct/2026 23:13:03] code 505, message Invalid HTTP version (2.0)
+66.132.172.42 - - [04/Oct/2026 23:13:03] "[35m[1mPRI * HTTP/2.0[0m" 505 -
+66.132.172.42 - - [04/Oct/2026 23:13:04] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+66.132.172.42 - - [04/Oct/2026 23:13:07] code 400, message Bad HTTP/0.9 request type ('\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03\x9aR1\x92')
+66.132.172.42 - - [04/Oct/2026 23:13:07] "[31m[1m\x16\x03\x01\x00î\x01\x00\x00ê\x03\x03\x9aR1\x92\x09FÏ\x18Ó\x83õ\x86'O¤m±è\x87\x01¿Ò\x822/[0m" 400 -
+66.132.172.42 - - [04/Oct/2026 23:13:08] "[33mGET /security.txt HTTP/1.1[0m" 404 -
+14.191.162.130 - - [05/Oct/2026 03:34:18] "[36mGET / HTTP/1.1[0m" 304 -
+14.191.162.130 - - [05/Oct/2026 03:34:19] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [05/Oct/2026 03:34:19] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [05/Oct/2026 03:34:20] "[33mGET /admin/active-jobs HTTP/1.1[0m" 404 -
+14.191.162.130 - - [05/Oct/2026 03:34:20] "[33mGET /favicon.ico HTTP/1.1[0m" 404 -
+14.191.162.130 - - [05/Oct/2026 03:34:20] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [05/Oct/2026 03:34:21] "GET /admin/feedback?q=&status=all&page=1&page_size=20 HTTP/1.1" 200 -
+14.191.162.130 - - [05/Oct/2026 03:34:23] "GET /admin/faq?q=&status=all&warning=all&page=1&page_size=20 HTTP/1.1" 200 -
+14.191.162.130 - - [05/Oct/2026 03:34:24] "[33mGET /admin/active-jobs HTTP/1.1[0m" 404 -
+14.191.162.130 - - [05/Oct/2026 03:34:24] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [05/Oct/2026 03:34:25] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -
+14.191.162.130 - - [05/Oct/2026 03:40:03] "GET / HTTP/1.1" 200 -
+14.191.162.130 - - [05/Oct/2026 03:40:03] "[36mGET /css/common.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [05/Oct/2026 03:40:03] "[36mGET /css/admin.css HTTP/1.1[0m" 304 -
+14.191.162.130 - - [05/Oct/2026 03:40:03] "[33mGET /admin/active-jobs HTTP/1.1[0m" 404 -
+14.191.162.130 - - [05/Oct/2026 03:40:03] "GET /admin/files HTTP/1.1" 200 -
+14.191.162.130 - - [05/Oct/2026 03:40:05] "GET /admin/pending-cross-conflicts HTTP/1.1" 200 -

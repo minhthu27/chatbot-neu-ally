@@ -1,0 +1,35 @@
+3
+11. Chuẩn đầu ra là yêu cầu cần đạt về phẩm chất và năng lực của người học sau khi
+hoàn thành một chương trình đào tạo, gồm cả yêu cầu tối thiều về kiến thức, kỹ năng, mức
+độ tự chủ và trách nhiệm của người học khi tốt nghiệp.
+12, Chuẩn đầu vào (hay yêu cầu đầu vào) của một chương trình đảo tạo là những yêu
+cầu tối thiều về trình độ, năng lực, kinh nghiệm mà người học cần có để theo học chương
+trình đào tạo
+13. Chương trình đào tạo chuyên sâu đặc thù trình độ bậc 7 là chương trình đào tạo của
+một số ngành chuyên sâu đặc thù theo quy định của Chính phủ với yêu cầu người tốt nghiệp
+đạt trình độ tương ứng bậc 7 theo Khung trình độ quốc gia Việt Nam, chương trình đào tạo
+chuyên sâu đặc thù trình độ bậc 8 là chương trình đào tạo của một số ngành chuyên sâu đặc thù
+theo quy định của Chính phủ với yêu cầu người tốt nghiệp đạt trình độ tương ứng bậc 8 theo
+Khung trình độ quốc gia Việt Nam
+14. Chương trình đào tạo định hướng nghiên cứu có mục tiêu và nội dung theo
+hướng chuyên sâu về nguyên lý, lý thuyết cơ bản trong các lĩnh vực khoa học, phát triển
+các công nghệ nguồn làm nền tảng để phát triển các lĩnh vực khoa học ứng dụng và công
+nghệ.
+15. Chương trình đào tạo định hướng ứng dụng có mục tiêu và nội dung theo hướng
+phát triển kết quả nghiên cứu cơ bản, ứng dụng các công nghệ nguồn thành các giải pháp
+công nghệ, quy trình quản lý, thiết kế các công cụ hoàn chỉnh phục vụ nhu cầu đa dạng của
+con người.
+16. Chương trình đảo tạo định hướng nghề nghiệp có mục tiêu và nội dung theo
+hướng trang bị những kiến thức và kỹ năng chuyên sâu, phát triển năng lực làm việc găn
+với một nhóm chức danh nghề nghiệp cụ thể
+17. Môn học, học phần (sau đây gọi chung là học phần) là một tập hợp hoạt động
+giảng dạy và học tập được thiết kế nhằm thực hiện một số mục tiêu học tập cụ thể, trang bị
+cho người học những kiến thức, kỹ năng thuộc một phạm vi chuyên môn hẹp trong chương
+trình đào tạo, Một học phần thông thường được tổ chức giảng dạy, học tập trong một học
+kỳ.
+18. Thành phần của một chương trình đảo tạo là một nhóm học phần và các hoạt
+động học tập, nghiên cứu khác có đặc điểm chung về chuyên môn, có vai trò rõ nét trong
+thực hiện một nhóm mục tiêu và yêu câu đầu ra của chương trình đào tạo, Các thành phần
+được sử dụng để thiết kế cấu trúc tổng thể của chương trình đào tạo, như giáo dục đại
+cương, khoa học cơ bản, cơ sở và cốt lõi ngành, thực tập và trải nghiệm, nghiên cứu khoa
+học và các thành phần khác.

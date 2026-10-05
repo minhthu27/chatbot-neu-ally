@@ -1,0 +1,19 @@
+flask
+flask-cors
+python-dotenv
+pandas
+numpy
+langchain-core
+langchain-community
+langchain-ollama
+langchain-experimental
+faiss-cpu
+openai
+python-docx
+pdf2image
+tabulate
+openpyxl
+pytesseract  # CHỈ cần nếu dùng OCR_BACKEND=tesseract trong .env (pipeline_pdf.py) -
+             # còn cần cài binary hệ thống riêng (không cài được qua pip):
+             #   Ubuntu/Debian: sudo apt install tesseract-ocr tesseract-ocr-vie
+             #   Windows: github.com/UB-Mannheim/tesseract/wiki (tick chọn Vietnamese)

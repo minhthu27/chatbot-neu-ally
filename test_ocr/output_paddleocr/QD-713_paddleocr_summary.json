@@ -1,0 +1,22 @@
+{
+  "backend": "PaddleOCR_PP-StructureV3",
+  "input_file": "/home/thaop06/chatbot/test_ocr/QD-713.pdf",
+  "pages": 8,
+  "total_chars": 17809,
+  "init_time_s": 25.96,
+  "predict_time_s": 97.91,
+  "total_time_s": 123.87,
+  "avg_time_per_page_s": 12.24,
+  "key_fields_check": {
+    "so_hieu": true,
+    "ngay_ban_hanh": false,
+    "ten_nguoi_ky": false,
+    "ngay_sinh_nv_a": false,
+    "cccd": false,
+    "nganh": false,
+    "ma_bh": false
+  },
+  "key_fields_ok": 1,
+  "key_fields_total": 7,
+  "output_md": "/home/thaop06/chatbot/test_ocr/output_paddleocr/QD-713_paddleocr.md"
+}

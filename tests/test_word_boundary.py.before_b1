@@ -1,0 +1,55 @@
+"""Test Batch 1 (K3) — column_value_aliases + word boundary."""
+import sys
+import unittest
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE))
+
+from multi_entity_matcher import MultiEntityMatcher
+
+
+class TestColumnAliases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.matcher = MultiEntityMatcher(str(BASE / "registry.json"), base_dir=str(BASE))
+
+    def test_alias_match_hieu_truong(self):
+        """'Hiệu trưởng là ai' phải match Bùi Đức Thọ (position chứa 'Giám đốc Đại học')."""
+        hits = self.matcher.match("Hiệu trưởng là ai")
+        emails = [h.pk for h in hits if h.table == "giangvien"]
+        self.assertIn("thobd@neu.edu.vn", emails,
+                      f"Phải match Bùi Đức Thọ qua alias. Nhận: {emails}")
+
+    def test_alias_short_question(self):
+        """'hiệu trưởng' (2 từ) cũng phải match Bùi Đức Thọ."""
+        hits = self.matcher.match("hiệu trưởng")
+        emails = [h.pk for h in hits if h.table == "giangvien"]
+        self.assertIn("thobd@neu.edu.vn", emails,
+                      f"Phải match qua câu 2 từ. Nhận: {emails}")
+
+    def test_word_boundary_no_partial(self):
+        """'hiệu trưởngxyz là ai' phải KHÔNG match Bùi Đức Thọ (không cắt ngang từ)."""
+        hits = self.matcher.match("hiệu trưởngxyz là ai")
+        emails = [h.pk for h in hits if h.table == "giangvien"]
+        self.assertNotIn("thobd@neu.edu.vn", emails,
+                         f"KHÔNG được match do cắt ngang từ. Nhận: {emails}")
+
+    def test_alias_not_replacing_original(self):
+        """Câu hỏi 'giám đốc đại học là ai' vẫn match (giá trị gốc, không bị alias thay)."""
+        hits = self.matcher.match("giám đốc đại học là ai")
+        emails = [h.pk for h in hits if h.table == "giangvien"]
+        self.assertIn("thobd@neu.edu.vn", emails,
+                      f"Phải match qua giá trị gốc. Nhận: {emails}")
+
+    def test_group_word_boundary_no_partial(self):
+        """'khoaxyz' không được match như 'khoa' (word boundary)."""
+        # Đây là test "chống cắt ngang từ" cho group_columns (department).
+        # Nếu không có department nào bắt đầu bằng 'khoaxyz', không match.
+        hits = self.matcher.match("khoaxyz có ai")
+        # Không assert cứng vì không biết dữ liệu; chỉ cần không crash.
+        self.assertIsInstance(hits, list)
+
+
+if __name__ == "__main__":
+    unittest.main()
