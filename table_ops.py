@@ -1,0 +1,574 @@
+"""[GĐ-B5] Phép tính TỔNG QUÁT trên bảng bằng CODE (không LLM) cho câu đếm/so sánh/
+cao nhất-thấp nhất/trung bình — trước khi giao pandas agent (agent không ổn định:
+cùng câu ra kết quả khác nhau, trộn điểm nhân hệ số, in Series thô).
+
+Chống overfit: KHÔNG có tên bảng/cột cụ thể. Mọi thứ lấy từ registry:
+  - column_labels, name_columns, primary_key, entity_nouns;
+  - comparison_defaults (tùy chọn, theo bảng):
+      group_column        cột "phương thức": chỉ so sánh trong CÙNG giá trị
+      default_group_value giá trị mặc định khi câu hỏi không nêu (vd "Chuẩn")
+      default_group_note  câu ghi chú kèm khi dùng mặc định
+      group_aliases       {cụm từ: giá trị | "TIỀN_TỐ*"} (vd "xét tuyển kết hợp": "XTKH*")
+      cross_entity_exclude_nonnull  [cột]: khi so GIỮA các thực thể, bỏ dòng có giá
+                          trị ở cột này (vd điểm đã nhân hệ số môn)
+      cross_entity_exclude_note     câu ghi chú khi đã bỏ các dòng đó
+KHÔNG chắc cách hiểu câu hỏi -> trả None để caller giao agent như cũ.
+
+Module thuần (pandas + normalize_vn) để unit test không cần Ollama/FAISS.
+"""
+from __future__ import annotations
+
+import re
+from typing import Optional
+
+import pandas as pd
+
+import patterns
+from multi_entity_matcher import normalize_vn, _contains_word, DEFAULT_WEAK_KEY_STOPWORDS
+from direct_answer import requested_columns, _label_phrases, _fmt, _is_empty
+
+YEAR_COL_DEFAULT = "Nam"
+MAX_KW = ("cao nhat", "lon nhat", "nhieu nhat", "dung dau")
+MIN_KW = ("thap nhat", "nho nhat", "it nhat")
+CMP_KW = ("cao hon", "thap hon", "nhieu hon", "it hon", "lon hon", "nho hon",
+          "so sanh", "chenh lech")
+AVG_KW = ("trung binh",)
+# "nhiều nhóm XTKH nhất": tính từ và "nhất" tách rời (tối đa 4 từ ở giữa)
+_MAX_SPLIT_RE = re.compile(r"\b(?:cao|lon|nhieu)\b(?:\s+\w+){1,4}?\s+nhat\b")
+_MIN_SPLIT_RE = re.compile(r"\b(?:thap|nho|it)\b(?:\s+\w+){1,4}?\s+nhat\b")
+_COUNT_RE = re.compile(r"\b(?:co\s+)?(?:bao nhieu|may)\s+(\w+(?:\s+\w+)?)")
+_THRESH_RE = re.compile(
+    r"\b(tren|duoi|tu|lon hon|nho hon|cao hon|thap hon|it nhat|toi thieu|khong qua)\s+"
+    r"(\d+(?:[.,]\d+)?)\s*(?:diem\s*)?(tro len|tro xuong)?")
+# Từ ngữ pháp/hỏi được phép còn lại trong câu (ngoài từ vựng bảng). Bổ sung qua
+# general_config.json: matcher.table_ops_stopwords.
+_OPS_STOPWORDS = set(DEFAULT_WEAK_KEY_STOPWORDS) | set(
+    "nao co cao thap nhat hon lon nho nhieu it so sanh chenh lech trung binh bao may "
+    "theo trong nhom phuong thuc xet tuyen ket hop tat ca cac truong dai hoc neu ktqd "
+    "giua hai 2 ca deu dat tren duoi tu tro len xuong diem muc thi thpt chuan "
+    "nguoi bang khi luc dung dau toi thieu khong qua tong so luong dem tuyen sinh".split())
+
+
+def _norm_q(question: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", normalize_vn(question))).strip()
+
+
+def _has_any(q: str, kws) -> bool:
+    return any(_contains_word(q, k) for k in kws)
+
+
+def _label(labels: dict, c: str) -> str:
+    return labels.get(c, c)
+
+
+def _strip_phrases(q: str, phrases) -> str:
+    for p in sorted({p for p in phrases if p}, key=len, reverse=True):
+        q = re.sub(r"\b" + re.escape(p) + r"\b", " ", q)
+    return re.sub(r"\s+", " ", q).strip()
+
+
+def detect_group_values(question: str, df: pd.DataFrame, cfg: dict) -> Optional[list]:
+    """Giá trị của group_column mà câu hỏi nêu (vd ['XTKH1'], mọi XTKH*, ['Chuẩn']),
+    None nếu không nêu. Bỏ nhãn cột khỏi câu trước khi dò (để 'điểm chuẩn' không bị
+    hiểu là phương thức 'Chuẩn')."""
+    comp = cfg.get("comparison_defaults") or {}
+    gcol = comp.get("group_column")
+    if not gcol or gcol not in df.columns:
+        return None
+    labels = cfg.get("column_labels") or {}
+    label_phrases = [p for c in labels for p in _label_phrases(labels[c])]
+    q = " " + _strip_phrases(_norm_q(question), label_phrases) + " "
+    values = [str(v) for v in df[gcol].dropna().unique()]
+
+    def expand(spec: str) -> list:
+        if spec.endswith("*"):
+            pre = normalize_vn(spec[:-1])
+            return [v for v in values if normalize_vn(v).startswith(pre)]
+        return [v for v in values if normalize_vn(v) == normalize_vn(spec)]
+
+    found: list = []
+    for alias, spec in sorted((comp.get("group_aliases") or {}).items(), key=lambda x: -len(x[0])):
+        a = normalize_vn(alias)
+        if a and _contains_word(q, a):
+            found += [v for v in expand(spec) if v not in found]
+            q = q.replace(f" {a} ", " ")
+    for v in sorted(values, key=len, reverse=True):
+        nv = normalize_vn(v)
+        if nv and _contains_word(q, nv) and v not in found:
+            found.append(v)
+    # tiền tố chung của >= 2 giá trị (vd "xtkh" -> XTKH1..XTKH6)
+    for w in q.split():
+        if len(w) >= 3 and not any(_contains_word(normalize_vn(f), w) for f in found):
+            pref = [v for v in values if normalize_vn(v).startswith(w) and normalize_vn(v) != w]
+            if len(pref) >= 2:
+                found += [v for v in pref if v not in found]
+    return sorted(found, key=lambda v: (len(v), v)) or None
+
+
+def _target_column(q: str, df: pd.DataFrame, cfg: dict, year_col: str) -> Optional[str]:
+    """Cột đối tượng của câu "X nào" (vd "ngành nào" -> tên ngành, "năm nào" -> năm)."""
+    labels = cfg.get("column_labels") or {}
+    name_cols = [c for c in (cfg.get("name_columns") or []) if c in df.columns]
+    nouns = [normalize_vn(n) for n in (cfg.get("entity_nouns") or [])]
+    comp = cfg.get("comparison_defaults") or {}
+    gcol = comp.get("group_column") if comp.get("group_column") in df.columns else None
+    gnouns = [normalize_vn(n) for n in (comp.get("group_nouns") or [])]
+    for m in re.finditer(r"\b(\w+(?:\s+\w+)?)\s+nao\b", q):
+        phrase = m.group(1)
+        last = phrase.split()[-1]
+        for n in sorted(nouns, key=len, reverse=True):
+            if phrase.endswith(n) and name_cols:
+                return name_cols[0]
+        for n in sorted(gnouns, key=len, reverse=True):     # "nhóm nào" -> cột phương thức
+            if gcol and (phrase == n or phrase.endswith(" " + n)):
+                return gcol
+        for c in df.columns:
+            for p in _label_phrases(labels.get(c, c)):
+                if p and (phrase.endswith(p) or last == p):
+                    return c
+        if last == normalize_vn(year_col):
+            return year_col
+    return None
+
+
+def _leftover_ok(q: str, cfg: dict, vocab: set, extra_ok: set, extra_stop=None) -> bool:
+    """Mọi token nội dung còn lại đều thuộc từ vựng bảng/từ hỏi -> hiểu được câu hỏi.
+    Còn token lạ (vd 'học phí', 'việc làm') -> tiêu chí ngoài bảng -> không tự tính."""
+    stop = _OPS_STOPWORDS | {normalize_vn(w) for w in (extra_stop or []) if isinstance(w, str)}
+    for w in q.split():
+        if w.isdigit() or w in stop or w in vocab or w in extra_ok:
+            continue
+        return False
+    return True
+
+
+def _single_word_measure(q: str, numeric: list, labels: dict) -> list:
+    """[GĐ-B8 A1] Từ ĐẦU của nhãn cột số (>= 4 ký tự, vd "điểm" của "Điểm chuẩn") được nhận
+    là cột đó KHI chỉ khớp đúng 1 cột số. Mơ hồ (khớp >= 2 cột) -> [] (không đoán)."""
+    hits = []
+    for c in numeric:
+        words = normalize_vn(labels.get(c, c)).split()
+        if words and len(words[0]) >= 4 and _contains_word(q, words[0]):
+            hits.append(c)
+    return hits if len(hits) == 1 else []
+
+
+_bigram_cache: dict = {}
+
+
+def _table_bigrams(df: pd.DataFrame, cfg: dict) -> set:
+    """Cặp từ liền nhau (đã normalize) có trong tên cột, nhãn, giá trị danh mục, danh từ
+    thực thể, alias nhóm của bảng."""
+    key = (id(df), len(df), id(cfg))
+    if key in _bigram_cache:
+        return _bigram_cache[key]
+    texts = list(df.columns) + list((cfg.get("column_labels") or {}).values())
+    texts += list(cfg.get("entity_nouns") or [])
+    texts += list(((cfg.get("comparison_defaults") or {}).get("group_aliases") or {}).keys())
+    for c in df.columns:
+        try:
+            if df[c].nunique(dropna=True) <= 300:
+                texts += [str(v) for v in df[c].dropna().unique()]
+        except Exception:
+            pass
+    out = set()
+    for t in texts:
+        w = _norm_q(str(t)).split()
+        out |= {f"{a} {b}" for a, b in zip(w, w[1:])}
+    _bigram_cache[key] = out
+    return out
+
+
+def _has_unknown_phrase(q: str, df: pd.DataFrame, cfg: dict, extra_stop=None) -> bool:
+    """[GĐ-B8] Có cụm 2 từ (liền nhau, không phải từ hỏi) KHÔNG thuộc từ vựng bảng -> câu hỏi
+    nói về thứ bảng không có (vd "học phí", "tỷ lệ việc làm") -> không dùng cột mặc định.
+    Kiểm theo CẶP từ vì từng từ lẻ ("học", "phí") hay trùng tên ngành."""
+    # tên trường bỏ theo CỤM (không coi "học" là từ hỏi — "học phí" phải giữ nguyên cặp)
+    for org in ("truong dai hoc kinh te quoc dan", "dai hoc kinh te quoc dan", "truong dai hoc",
+                "dai hoc", "kinh te quoc dan"):
+        q = re.sub(r"\b" + org + r"\b", " . ", q)
+    stop = (_OPS_STOPWORDS - {"truong", "dai", "hoc"}) | {
+        normalize_vn(w) for w in (extra_stop or []) if isinstance(w, str)}
+    # danh từ thực thể ("ngành") là chỗ ngắt THEO CỤM: "ngành Kinh tế" không tạo cặp "ngành
+    # kinh"; nhưng "học" (của "ngành học") không được tách lẻ ra khỏi "học phí"
+    for n in sorted((_norm_q(x) for x in (cfg.get("entity_nouns") or [])), key=len, reverse=True):
+        if n:
+            q = re.sub(r"\b" + re.escape(n) + r"\b", " . ", q)
+    bigrams = _table_bigrams(df, cfg)
+    run: list = []
+    for w in q.split() + ["."]:
+        if w.isdigit() or w in stop or w == ".":
+            if any(f"{a} {b}" not in bigrams for a, b in zip(run, run[1:])):
+                return True
+            run = []
+        else:
+            run.append(w)
+    return False
+
+
+def _default_measure(comp: dict, numeric: list) -> Optional[str]:
+    dm = (comp or {}).get("default_measure")
+    return dm if dm in numeric else None
+
+
+def _fmt_list(xs: list) -> str:
+    xs = [str(x) for x in xs]
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " và " + xs[-1]
+
+
+def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
+               vocab: Optional[set] = None, year_col: str = YEAR_COL_DEFAULT,
+               extra_stopwords=None, max_rows: int = 20) -> Optional[dict]:
+    """Trả {"op": ..., "text": markdown} hoặc None (giao agent như cũ)."""
+    if df_full is None or df_full.empty:
+        return None
+    q = _norm_q(question)
+    labels = cfg.get("column_labels") or {}
+    pk = cfg.get("primary_key")
+    name_cols = [c for c in (cfg.get("name_columns") or []) if c in df_full.columns]
+    if not name_cols or pk not in df_full.columns:
+        return None
+    name_col = name_cols[0]
+    comp = cfg.get("comparison_defaults") or {}
+    gcol = comp.get("group_column") if comp.get("group_column") in df_full.columns else None
+
+    # Năm: số dạng năm mà bộ nhận diện không bắt được (vd 2030) -> không đoán.
+    if re.findall(r"\b(?:19|20)\d{2}\b", question) and not patterns.extract_years(question):
+        return None
+    years = [int(y) for y in patterns.extract_years(question)]
+    has_year = year_col in df_full.columns
+    if years and (not has_year or not set(years) & set(df_full[year_col].dropna().astype(int))):
+        return None
+
+    numeric = [c for c in df_full.columns
+               if c not in (year_col, pk) and pd.api.types.is_numeric_dtype(df_full[c])]
+    measures = requested_columns(question, numeric, labels)
+    if not measures:
+        measures = _single_word_measure(q, numeric, labels)      # [GĐ-B8 A1] "điểm" -> Điểm chuẩn
+    default_measure_used = False
+    is_max = _has_any(q, MAX_KW) or bool(_MAX_SPLIT_RE.search(q))
+    is_min = _has_any(q, MIN_KW) or bool(_MIN_SPLIT_RE.search(q))
+    is_cmp, is_avg = _has_any(q, CMP_KW), _has_any(q, AVG_KW)
+    count_m = _COUNT_RE.search(q)
+
+    # Câu hiểu được? (token lạ -> agent)
+    ent_tokens = set()
+    entity_pks = [str(p) for p in (entity_pks or [])]
+    ents = df_full[df_full[pk].astype(str).isin(entity_pks)] if entity_pks else df_full.iloc[0:0]
+    for v in ents[name_cols].astype(str).values.ravel().tolist() + entity_pks:
+        ent_tokens |= set(_norm_q(v).split())
+    label_tokens = {w for c in df_full.columns for w in _norm_q(labels.get(c, c)).split()}
+    noun_tokens = {w for n in (cfg.get("entity_nouns") or []) for w in _norm_q(n).split()}
+    alias_tokens = {w for a in (comp.get("group_aliases") or {}) for w in _norm_q(a).split()}
+    if gcol:   # tiền tố chung của giá trị nhóm (vd "xtkh" của XTKH1..6)
+        gnorm = [normalize_vn(str(v)) for v in df_full[gcol].dropna().unique()]
+        alias_tokens |= {w for w in q.split() if len(w) >= 3 and any(g.startswith(w) for g in gnorm)}
+    if not _leftover_ok(q, cfg, vocab or set(), ent_tokens | label_tokens | noun_tokens | alias_tokens,
+                        extra_stopwords):
+        return None
+
+    group_vals = detect_group_values(question, df_full, cfg)
+    notes: list = []
+    excluded: list = []      # các dòng bị loại (để nêu rõ khi ít)
+
+    def base_rows(cross_entity: bool, restrict_entities: bool = True,
+                  apply_default_group: bool = True) -> pd.DataFrame:
+        """cross_entity=True: các dòng sẽ được SO VỚI NHAU (giữa ngành hoặc giữa năm)
+        -> bỏ dòng loại trừ (vd điểm nhân hệ số) và ghi chú."""
+        d = df_full
+        if restrict_entities and entity_pks:
+            d = d[d[pk].astype(str).isin(entity_pks)]
+        if years and has_year:
+            d = d[d[year_col].astype("Int64").isin(years)]
+        if gcol:
+            if group_vals:
+                d = d[d[gcol].astype(str).isin(group_vals)]
+            elif apply_default_group and comp.get("default_group_value") is not None:
+                d = d[d[gcol].astype(str) == str(comp["default_group_value"])]
+                if comp.get("default_group_note"):
+                    notes.append(comp["default_group_note"])
+        if cross_entity:
+            excl_cols = [c for c in (comp.get("cross_entity_exclude_nonnull") or []) if c in d.columns]
+            # Câu hỏi nhắc đích danh cột đó (vd "hệ số") -> người dùng muốn xem, không bỏ
+            asked_excl = [c for c in excl_cols
+                          if any(_contains_word(q, p) for p in _label_phrases(labels.get(c, c)))]
+            for c in excl_cols:
+                if c in asked_excl:
+                    continue
+                mask = d[c].map(_is_empty)
+                if (~mask).any():
+                    excluded.append((c, d[~mask]))
+                    d = d[mask]
+                    if comp.get("cross_entity_exclude_note"):
+                        notes.append(comp["cross_entity_exclude_note"])
+        return d
+
+    def finish(op: str, text: str) -> dict:
+        uniq = []
+        for n in notes:
+            if n not in uniq:
+                uniq.append(n)
+        if uniq:
+            text += "\n\n" + "\n".join(f"*Ghi chú: {n}*" for n in uniq)
+        return {"op": op, "text": text}
+
+    target = _target_column(q, df_full, cfg, year_col)
+    if target is None:
+        target = year_col if (len(entity_pks) == 1 and has_year) else name_col
+
+    # ---------------- (1) So sánh 2 thực thể ----------------
+    if len(set(entity_pks)) == 2 and is_cmp and not (is_max or is_min):
+        if (not measures and _default_measure(comp, numeric)
+                and not _has_unknown_phrase(q, df_full, cfg, extra_stopwords)):
+            measures = [_default_measure(comp, numeric)]
+            notes.append(f"Tính theo {_label(labels, measures[0]).lower()}.")
+        if len(measures) != 1:
+            return None
+        meas = measures[0]
+        return _compare_two(df_full, cfg, q, entity_pks, meas, years, group_vals, comp,
+                            name_col, pk, gcol, year_col, labels, notes, finish, max_rows)
+
+    # ---------------- (2) Cao nhất / thấp nhất ----------------
+    if (is_max or is_min) and not (is_max and is_min):
+        cross = target in (name_col, pk)
+        if target == gcol and not group_vals:
+            return None                # so giữa các phương thức (thang điểm khác nhau) -> agent
+        if target == year_col and len(years) == 1:
+            return None                # "năm nào" nhưng chỉ nêu 1 năm -> không hiểu được
+        if cross and entity_pks:
+            return None                # "ngành nào" nhưng đã nêu tên ngành -> mơ hồ
+        if cross and not years:
+            return None                # "ngành nào cao nhất" không nêu năm -> để agent
+        d = base_rows(cross_entity=bool(measures))
+        if d.empty:
+            return None
+        if measures:
+            if len(measures) != 1:
+                return None
+            meas = measures[0]
+            return _extreme(d, cfg, meas, target, is_max, years, gcol, group_vals, name_col,
+                            year_col, labels, entity_pks, finish, value_mode="value")
+        # Không nêu cột số: "nhiều nhóm XTKH nhất" -> đếm số giá trị của cột nhóm
+        if gcol and group_vals and (is_max or is_min) and target != gcol:
+            return _extreme(d, cfg, gcol, target, is_max, years, gcol, group_vals, name_col,
+                            year_col, labels, entity_pks, finish, value_mode="count_distinct")
+        # [GĐ-B8 A2] "ngành nào cao nhất" (không nêu cột) -> cột mặc định của registry, nói rõ
+        dm = _default_measure(comp, numeric)
+        if dm and not _has_unknown_phrase(q, df_full, cfg, extra_stopwords):
+            notes.insert(0, f"Tính theo {_label(labels, dm).lower()}.")
+            d = base_rows(cross_entity=True)
+            if d.empty:
+                return None
+            return _extreme(d, cfg, dm, target, is_max, years, gcol, group_vals, name_col,
+                            year_col, labels, entity_pks, finish, value_mode="value")
+        return None
+
+    # ---------------- (3) Đếm số thực thể ----------------
+    if count_m and not is_cmp:
+        noun = count_m.group(1)
+        nouns = [normalize_vn(n) for n in (cfg.get("entity_nouns") or [])]
+        if not any(noun == n or noun.startswith(n + " ") or noun.split()[0] == n for n in nouns):
+            return None
+        if entity_pks:
+            return None
+        d = base_rows(cross_entity=False, apply_default_group=False)
+        th = _THRESH_RE.search(q)
+        if th:
+            if len(measures) != 1:
+                return None
+            meas = measures[0]
+            d = base_rows(cross_entity=True)
+            val = float(th.group(2).replace(",", "."))
+            kw, tail = th.group(1), th.group(3) or ""
+            if kw in ("tren", "lon hon", "cao hon"):
+                d, cond = d[d[meas] > val], f"{_label(labels, meas).lower()} trên {_fmt(val)}"
+            elif kw in ("duoi", "nho hon", "thap hon"):
+                d, cond = d[d[meas] < val], f"{_label(labels, meas).lower()} dưới {_fmt(val)}"
+            elif kw in ("tu", "it nhat", "toi thieu") and tail != "tro xuong":
+                d, cond = d[d[meas] >= val], f"{_label(labels, meas).lower()} từ {_fmt(val)} trở lên"
+            elif kw == "khong qua" or tail == "tro xuong":
+                d, cond = d[d[meas] <= val], f"{_label(labels, meas).lower()} không quá {_fmt(val)}"
+            else:
+                return None
+        elif measures or re.search(r"\d", re.sub(r"\b(?:19|20)\d{2}\b", "", q)):
+            return None                # có tiêu chí số mà không hiểu -> agent
+        else:
+            cond = ""
+        names = sorted(d[name_col].dropna().astype(str).unique())
+        scope = []
+        if years:
+            scope.append(f"năm {_fmt_list(years)}")
+        if gcol and (group_vals or (th and comp.get("default_group_value"))):
+            scope.append(f"{_label(labels, gcol).lower()} {_fmt_list(group_vals or [comp['default_group_value']])}")
+        head = (f"Có **{len(names)}** {(cfg.get('entity_nouns') or ['mục'])[0]}"
+                + (f" có {cond}" if cond else "")
+                + (f" ({'; '.join(scope)})" if scope else "") + ".")
+        if 0 < len(names) <= max_rows:
+            head += "\n\n" + "\n".join(f"- {n}" for n in names)
+        return finish("count", head)
+
+    # ---------------- (4) Trung bình ----------------
+    if is_avg and len(measures) == 1 and not (is_max or is_min or is_cmp):
+        meas = measures[0]
+        d = base_rows(cross_entity=True)
+        vals = d[meas].dropna()
+        if vals.empty:
+            return None
+        who = (_fmt_list(sorted(d[name_col].dropna().astype(str).unique()))
+               if entity_pks else f"các {(cfg.get('entity_nouns') or ['mục'])[0]}")
+        scope = f" năm {_fmt_list(years)}" if years else (
+            f" các năm {_fmt_list(sorted(d[year_col].dropna().astype(int).unique()))}" if has_year else "")
+        grp = ""
+        if gcol:
+            gv = sorted(d[gcol].dropna().astype(str).unique())
+            if len(gv) > 1:
+                return None            # trung bình trộn nhiều phương thức -> vô nghĩa
+            grp = f" ({_label(labels, gcol).lower()} {gv[0]})" if gv else ""
+        text = (f"{_label(labels, meas)} trung bình của {who}{scope}{grp} là "
+                f"**{_fmt(round(float(vals.mean()), 2))}** (tính trên {len(vals)} giá trị).")
+        if entity_pks and has_year and len(d) <= max_rows:
+            used = d.dropna(subset=[meas])
+            text += "\n\nGiá trị đã dùng: " + "; ".join(
+                f"{_fmt(r[year_col])}: {_fmt(r[meas])}" for _, r in used.iterrows()) + "."
+            ex = [f"{_fmt(r[year_col])}: {_fmt(r[meas])} ({r[c]})"
+                  for c, xd in excluded for _, r in xd.iterrows() if not _is_empty(r[meas])]
+            if ex and len(ex) <= max_rows:
+                text += "\nKhông tính: " + "; ".join(ex) + "."
+        return finish("avg", text)
+    return None
+
+
+def _extreme(d, cfg, meas, target, is_max, years, gcol, group_vals, name_col, year_col,
+             labels, entity_pks, finish, value_mode):
+    """Cao nhất/thấp nhất theo `target` (vd ngành / năm), TÁCH theo nhóm (phương thức)
+    khi có nhiều nhóm — điểm các phương thức khác nhau không so trực tiếp."""
+    word = ("cao nhất" if is_max else "thấp nhất") if value_mode == "value" else (
+        "nhiều nhất" if is_max else "ít nhất")
+    split_cols = []
+    if gcol and value_mode == "value" and target != gcol and d[gcol].astype(str).nunique() > 1:
+        split_cols.append(gcol)
+    if years and len(years) > 1 and target != year_col and year_col in d.columns:
+        split_cols.append(year_col)
+    parts = []
+    groups = [((), d)] if not split_cols else list(d.groupby(split_cols, sort=True))
+    ent_name = ""
+    if entity_pks:
+        nm = d[name_col].dropna().astype(str).unique()
+        ent_name = nm[0] if len(nm) == 1 else ""
+    for key, g in groups:
+        key = key if isinstance(key, tuple) else (key,)
+        if value_mode == "value":
+            agg = g.groupby(target)[meas].max() if is_max else g.groupby(target)[meas].min()
+        else:
+            agg = g.groupby(target)[meas].nunique()
+        agg = agg.dropna()
+        if agg.empty:
+            continue
+        best = agg.max() if is_max else agg.min()
+        winners = [w for w, v in agg.items() if v == best]
+        ctx = []
+        for c, k in zip(split_cols, key):
+            ctx.append(f"{_label(labels, c).lower()} {_fmt(k)}")
+        if years and year_col not in split_cols and target != year_col:
+            ctx.append(f"năm {_fmt_list(years)}")
+        if value_mode == "value":
+            if gcol and gcol not in split_cols and g[gcol].astype(str).nunique() == 1:
+                ctx.append(f"{_label(labels, gcol).lower()} {g[gcol].astype(str).iloc[0]}")
+            nouns = cfg.get("entity_nouns") or []
+            subj = (nouns[0][:1].upper() + nouns[0][1:]) if (target == name_col and nouns) \
+                else _label(labels, target)
+            who = f" của **{ent_name}**" if ent_name and target != name_col else ""
+            line = (f"{subj} có {_label(labels, meas).lower()}{who} {word}"
+                    + (f" ({'; '.join(ctx)})" if ctx else "")
+                    + f": **{_fmt_list([_fmt(w) for w in winners])}** — {_fmt(best)}")
+            if target in (name_col, gcol) and len(agg) > 1:
+                top = agg.sort_values(ascending=not is_max).head(5)
+                line += "\n" + "\n".join(f"  - {_fmt(k)}: {_fmt(v)}" for k, v in top.items())
+        else:
+            vals = sorted(g[g[target].isin(winners)][meas].dropna().astype(str).unique())
+            who = f", **{ent_name}**" if ent_name else ""
+            more = "nhiều" if is_max else "ít"
+            line = (f"{_label(labels, target)} {_fmt_list([f'**{_fmt(w)}**' for w in winners])}{who} có "
+                    f"{more} {_label(labels, meas).lower()} nhất"
+                    + (f" ({'; '.join(ctx)})" if ctx else "")
+                    + f": **{int(best)}** ({_fmt_list(vals)}).")
+            if len(agg) > 1:
+                line += "\n" + "\n".join(f"  - {_fmt(k)}: {int(v)}" for k, v in agg.sort_index().items())
+        parts.append(line)
+    if not parts:
+        return None
+    text = parts[0] if len(parts) == 1 else "\n".join(f"- {p}" for p in parts)
+    return finish("max" if is_max else "min", text)
+
+
+def _compare_two(df_full, cfg, q, entity_pks, meas, years, group_vals, comp, name_col, pk,
+                 gcol, year_col, labels, notes, finish, max_rows):
+    """So sánh 2 thực thể: ghép cặp CÙNG năm, CÙNG nhóm (phương thức); bỏ dòng loại trừ
+    (vd nhân hệ số) và nói rõ cặp nào không so được."""
+    d = df_full[df_full[pk].astype(str).isin(entity_pks)]
+    if years and year_col in d.columns:
+        d = d[d[year_col].astype("Int64").isin(years)]
+    if gcol and group_vals:
+        d = d[d[gcol].astype(str).isin(group_vals)]
+    if d.empty:
+        return None
+    names = {}
+    for p in entity_pks:
+        nm = d[d[pk].astype(str) == p][name_col].dropna().astype(str)
+        names[p] = nm.iloc[0] if len(nm) else p
+    keys = [c for c in (year_col, gcol) if c and c in d.columns]
+    excl_cols = [c for c in (comp.get("cross_entity_exclude_nonnull") or []) if c in d.columns
+                 and not any(_contains_word(q, p) for p in _label_phrases(labels.get(c, c)))]
+    lines, wins, skipped = [], {p: 0 for p in entity_pks}, False
+    pairs = list(d.groupby(keys, sort=True)) if keys else [((), d)]
+    if len(pairs) > max_rows:
+        return None
+    for key, g in pairs:
+        key = key if isinstance(key, tuple) else (key,)
+        ctx = " · ".join(_fmt(k) for k in key)
+        vals, reasons = {}, {}
+        for p in entity_pks:
+            rows = g[g[pk].astype(str) == p]
+            ok = rows
+            for c in excl_cols:
+                ok = ok[ok[c].map(_is_empty)]
+            if not ok[meas].dropna().empty:
+                vals[p] = float(ok[meas].dropna().iloc[0])
+            elif not rows[meas].dropna().empty:
+                r = rows.dropna(subset=[meas]).iloc[0]
+                why = "; ".join(str(r[c]) for c in excl_cols if not _is_empty(r[c]))
+                reasons[p] = f"{_fmt(r[meas])} ({why})" if why else _fmt(r[meas])
+        if len(vals) == 2:
+            a, b = entity_pks
+            if vals[a] == vals[b]:
+                verdict = "bằng nhau"
+            else:
+                hi = a if vals[a] > vals[b] else b
+                wins[hi] += 1
+                verdict = (f"**{names[hi]}** cao hơn "
+                           f"{_fmt(round(abs(vals[a] - vals[b]), 2))}")
+            lines.append(f"- {ctx}: {names[a]} {_fmt(vals[a])} — {names[b]} {_fmt(vals[b])} → {verdict}")
+        elif reasons and (vals or len(reasons) == 2):
+            skipped = True
+            parts = [f"{names[p]} {_fmt(vals[p])}" for p in entity_pks if p in vals]
+            parts += [f"{names[p]} {reasons[p]}" for p in entity_pks if p in reasons]
+            lines.append(f"- {ctx}: {' — '.join(parts)} → không so trực tiếp (điểm đã nhân hệ số)")
+        elif len(vals) == 1:
+            p = next(iter(vals))
+            other = [x for x in entity_pks if x != p][0]
+            lines.append(f"- {ctx}: {names[p]} {_fmt(vals[p])} — {names[other]} không có dữ liệu")
+    if not lines:
+        return None
+    a, b = entity_pks
+    if wins[a] and not wins[b]:
+        head = f"**{names[a]}** có {_label(labels, meas).lower()} cao hơn **{names[b]}** ở mọi cặp so được"
+    elif wins[b] and not wins[a]:
+        head = f"**{names[b]}** có {_label(labels, meas).lower()} cao hơn **{names[a]}** ở mọi cặp so được"
+    elif wins[a] or wins[b]:
+        head = f"Kết quả so sánh {_label(labels, meas).lower()} khác nhau theo từng cặp"
+    else:
+        head = f"Không có cặp nào so sánh trực tiếp được {_label(labels, meas).lower()}"
+    head += " (ghép cặp cùng " + " và ".join(_label(labels, k).lower() for k in keys) + "):"
+    if skipped and comp.get("cross_entity_exclude_note"):
+        notes.append(comp["cross_entity_exclude_note"])
+    return finish("compare", head + "\n\n" + "\n".join(lines))

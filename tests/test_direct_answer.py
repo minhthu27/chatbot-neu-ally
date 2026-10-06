@@ -46,15 +46,15 @@ class TestDirectAnswer(unittest.TestCase):
         q = "Điểm chuẩn Ngành Công nghệ thông tin 2025"
         out = da.render_direct(self._rows(q), self.cfg, q)
         self.assertIn(self._truth("Công nghệ thông tin", "2025"), out)
-        self.assertIn("Năm: 2025", out)
-        self.assertIn("Phương thức xét tuyển: Chuẩn", out)
+        self.assertIn("năm 2025", out)   # [GĐ-B6] câu mẫu tự nhiên
+        self.assertIn("phương thức xét tuyển Chuẩn", out)
         # [06/10] Bỏ cột ThangDiem (thang các năm cũ không xác minh được)
         self.assertNotIn("Thang điểm", out)
 
     def test_constant_value_not_repeated(self):
         q = "Mã ngành của Công nghệ thông tin là gì?"
         out = da.render_direct(self._rows(q), self.cfg, q)
-        self.assertIn("Mã ngành: 7480201", out)
+        self.assertIn("**7480201**", out)
         self.assertEqual(out.count("7480201"), 1)
 
     def test_multi_method_table_keeps_coefficient_note(self):
@@ -91,7 +91,8 @@ class TestDirectAnswer(unittest.TestCase):
     def test_context_column_can_be_asked(self):
         q = "Năm 2018 ngành Ngôn ngữ Anh xét tuyển theo phương thức nào?"
         out = da.render_direct(self._rows(q), self.cfg, q)
-        self.assertIn("- Phương thức xét tuyển: Chuẩn", out)
+        self.assertIn("Phương thức xét tuyển của", out)
+        self.assertIn("**Chuẩn**", out)
         self.assertNotIn("Tổ hợp môn", out)
 
     def test_unrecognized_year_falls_back(self):

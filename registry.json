@@ -44,7 +44,33 @@
     },
     "has_related_text_corpus": false,
     "description": "Danh sách ngành đào tạo, điểm chuẩn và chỉ tiêu theo năm (2015-2025).",
-    "extra_instructions": "Cột LoaiXetTuyen có các giá trị: 'Chuẩn' (thi THPT) và 'XTKH1'...'XTKH6' (các nhóm xét tuyển kết hợp). Khi người dùng nói 'XTKH'/'xét tuyển kết hợp' chung (không nêu số nhóm) PHẢI lọc df['LoaiXetTuyen'].str.startswith('XTKH'), KHÔNG dùng == 'XTKH' (không có giá trị đó). Khi so sánh/tìm max hoặc min điểm chuẩn giữa các ngành: dòng có GhiChuHeSo (vd 'môn Toán hệ số 2', 'môn tiếng Anh hệ số 2') là điểm đã nhân hệ số môn nên cao hơn bình thường — MẶC ĐỊNH chỉ so sánh các dòng df['GhiChuHeSo'].isna() (trừ khi người dùng hỏi rõ về nhóm nhân hệ số); nếu có nhắc tới dòng nhân hệ số thì ghi rõ GhiChuHeSo. Không so sánh trực tiếp điểm có nhân hệ số với điểm không nhân hệ số."
+    "extra_instructions": "Cột LoaiXetTuyen có các giá trị: 'Chuẩn' (thi THPT) và 'XTKH1'...'XTKH6' (các nhóm xét tuyển kết hợp). Khi người dùng nói 'XTKH'/'xét tuyển kết hợp' chung (không nêu số nhóm) PHẢI lọc df['LoaiXetTuyen'].str.startswith('XTKH'), KHÔNG dùng == 'XTKH' (không có giá trị đó). Khi so sánh/tìm max hoặc min điểm chuẩn giữa các ngành: dòng có GhiChuHeSo (vd 'môn Toán hệ số 2', 'môn tiếng Anh hệ số 2') là điểm đã nhân hệ số môn nên cao hơn bình thường — MẶC ĐỊNH chỉ so sánh các dòng df['GhiChuHeSo'].isna() (trừ khi người dùng hỏi rõ về nhóm nhân hệ số); nếu có nhắc tới dòng nhân hệ số thì ghi rõ GhiChuHeSo. Không so sánh trực tiếp điểm có nhân hệ số với điểm không nhân hệ số.",
+    "entity_nouns": [
+      "ngành",
+      "chuyên ngành",
+      "ngành học"
+    ],
+    "comparison_defaults": {
+      "group_column": "LoaiXetTuyen",
+      "default_group_value": "Chuẩn",
+      "default_group_note": "Kết quả tính theo phương thức Chuẩn (thi THPT). Các phương thức xét tuyển kết hợp (XTKH) có điểm riêng — bạn có thể hỏi cụ thể.",
+      "group_aliases": {
+        "xét tuyển kết hợp": "XTKH*",
+        "thi thpt": "Chuẩn",
+        "điểm thi": "Chuẩn",
+        "thpt": "Chuẩn"
+      },
+      "cross_entity_exclude_nonnull": [
+        "GhiChuHeSo"
+      ],
+      "cross_entity_exclude_note": "Không tính các dòng điểm đã nhân hệ số môn (cột Ghi chú hệ số, vd môn tiếng Anh hệ số 2) vì không so trực tiếp được với điểm thường.",
+      "group_nouns": [
+        "nhóm",
+        "phương thức",
+        "nhóm xét tuyển"
+      ],
+      "default_measure": "Diemchuan"
+    }
   },
   "giangvien": {
     "path": "data/processed/tables/giangvien.csv",

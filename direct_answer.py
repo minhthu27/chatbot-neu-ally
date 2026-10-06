@@ -169,21 +169,51 @@ def render_direct(df: pd.DataFrame, cfg: dict, question: str,
     def label(c):
         return labels.get(c, c)
 
-    ctx_parts = [f"{label(c)}: {_fmt(view[c].iloc[0])}" for c in const_cols
-                 if not _is_empty(view[c].iloc[0])]
+    # [GĐ-B6] Câu mẫu tự nhiên (không LLM): "Điểm chuẩn của ngành **X** năm 2020
+    # (phương thức xét tuyển Chuẩn) là **35.6**." — số liệu giữ nguyên văn.
+    year_val = ""
+    ctx_parts = []
+    for c in const_cols:
+        v = view[c].iloc[0]
+        if _is_empty(v):
+            continue
+        if c == year_col:
+            year_val = _fmt(v)
+        else:
+            ctx_parts.append(f"{label(c)[:1].lower() + label(c)[1:]} {_fmt(v)}")
     body_cols = [c for c in view.columns if c not in const_cols]
-    head = f"Dữ liệu về **{entity_name}**" if entity_name else "Dữ liệu tra cứu được"
-    if ctx_parts:
-        head += " (" + "; ".join(ctx_parts) + ")"
-    head += ":"
+    nouns = cfg.get("entity_nouns") or []
+    if entity_name:
+        who = f"{nouns[0]} **{entity_name}**" if nouns else f"**{entity_name}**"
+    else:
+        who = ""
+    scope = (f" năm {year_val}" if year_val else "") + (f" ({'; '.join(ctx_parts)})" if ctx_parts else "")
 
     if len(view) == 1:
         row = view.iloc[0]
-        lines = [f"- {label(c)}: {_fmt(row[c])}" for c in body_cols if not _is_empty(row[c])]
-        if not lines:
+        cols = [c for c in body_cols if not _is_empty(row[c])]
+        if not cols:
             return None
-        return head + "\n" + "\n".join(lines)
+        if len(cols) == 1:
+            c = cols[0]
+            w = who
+            if nouns and entity_name and _contains_word(normalize_vn(label(c)), normalize_vn(nouns[0])):
+                w = f"**{entity_name}**"          # "Mã ngành của ngành X" -> "Mã ngành của X"
+            subj = f"{label(c)} của {w}" if w else label(c)
+            return f"{subj}{scope} là **{_fmt(row[c])}**."
+        head = (f"Thông tin của {who}{scope}:" if who else f"Dữ liệu tra cứu được{scope}:")
+        return head + "\n" + "\n".join(f"- {label(c)}: **{_fmt(row[c])}**" for c in cols)
 
+    asked_shown = [c for c in asked if c in body_cols]
+    by_cols = [c for c in body_cols if c not in asked_shown and c not in name_cols
+               and not view[c].map(_is_empty).any()]      # cột ghi chú (có ô trống) không phải "theo từng"
+    what = ", ".join(label(c)[:1].lower() + label(c)[1:] for c in asked_shown) or "dữ liệu"
+    what = what[:1].upper() + what[1:]
+    head = f"{what} của {who}{scope}" if who else f"{what}{scope}"
+    if by_cols:
+        names = [label(c).lower() for c in by_cols]
+        head += " theo từng " + (names[0] if len(names) == 1 else ", ".join(names[:-1]) + " và " + names[-1])
+    head += ":"
     header = "| " + " | ".join(label(c) for c in body_cols) + " |"
     sep = "|" + "|".join("---" for _ in body_cols) + "|"
     rows = ["| " + " | ".join("" if _is_empty(r[c]) else _fmt(r[c]) for c in body_cols) + " |"

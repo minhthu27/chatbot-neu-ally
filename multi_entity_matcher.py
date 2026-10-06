@@ -114,6 +114,23 @@ def _contains_word(s: str, sub: str) -> bool:
         return False
     return re.search(r"\b" + re.escape(sub) + r"\b", s) is not None
 
+
+# [GĐ-B4] Khóa tên "yếu": 1 từ thuần chữ (vd ngành "Luật", "Marketing") dễ trùng một
+# âm tiết trong từ ghép ("kỷ luật", "pháp luật", "chiến lược marketing"). Khóa yếu chỉ
+# được tính khi có ĐIỂM NEO trong câu hỏi:
+#   (1) đứng ngay sau danh từ loại thực thể của bảng (registry "entity_nouns", vd "ngành");
+#   (2) đứng ngay sau NHÃN CỘT của bảng (column_labels, vd "điểm chuẩn", "chỉ tiêu");
+#   (3) là toàn bộ phần nội dung của câu (phần còn lại chỉ là nhãn cột/danh từ loại/
+#       năm/số/từ hỏi), vd "Luật 2024", "Luật điểm chuẩn bao nhiêu".
+# Từ hỏi/từ đệm cho (3) — bổ sung qua general_config.json: matcher.weak_key_stopwords.
+DEFAULT_WEAK_KEY_STOPWORDS = (
+    "la bao nhieu nam nao the nhu gi cua co khong cho minh toi em hoi xem nhe a vay ve "
+    "va voi hay hoac duoc bi o tai trong cac nhung mot may nhat thong tin tra cuu biet "
+    "hien nay hien tai ra sao"
+).split()
+_WEAK_KEY_RE = re.compile(r"[a-z]+")
+_ANCHOR_SKIP_WORDS = {"cua", "ve", "cho"}   # "điểm chuẩn CỦA luật" vẫn tính là ngay sau
+
 # Sau đoạn def clean_cell(v) và trước @dataclass TableMatch, thêm:
 
 _PANDAS_DTYPE = {"string": "string", "int": "Int64",
@@ -268,11 +285,60 @@ class MultiEntityMatcher:
                         self._group_lookup.setdefault(key, []).append((table_name, pk_val))
 
         self._keys_sorted = sorted(self._lookup.keys(), key=len, reverse=True)
+        self._build_weak_keys()
         # role keys giữ nguyên thứ tự - ở đây ta kiểm tra "candidate NGẮN từ
         # câu hỏi có nằm TRONG value DÀI hay không", không phụ thuộc thứ tự.
         self._role_keys = list(self._role_lookup.keys())
         self._group_keys = list(self._group_lookup.keys())
         self._alias_keys = sorted(self._alias_lookup.keys(), key=len, reverse=True)
+
+    # ------------------------------------------------------------------
+    def _build_weak_keys(self):
+        """[GĐ-B4] Khóa yếu = khóa từ name_columns, 1 từ thuần chữ, không đồng thời là
+        khóa chính (mã ngành/email luôn là khóa mạnh). Kèm neo theo từng bảng."""
+        pk_keys = set()
+        for table_name, cfg in self.registry.items():
+            df = self._tables.get(table_name)
+            if df is None or cfg.get("primary_key") not in df.columns:
+                continue
+            pk_keys |= {normalize_vn(clean_cell(v)) for v in df[cfg["primary_key"]].dropna()}
+        self._weak_keys: set = {k for k in self._lookup
+                                if _WEAK_KEY_RE.fullmatch(k) and k not in pk_keys}
+        self._anchor_phrases: dict = {}
+        for table_name, cfg in self.registry.items():
+            nouns = cfg.get("entity_nouns") or cfg.get("subject_nouns") or []
+            labels = list((cfg.get("column_labels") or {}).values())
+            phrases = {normalize_vn(str(x)) for x in list(nouns) + labels if str(x).strip()}
+            self._anchor_phrases[table_name] = sorted((p for p in phrases if p),
+                                                      key=len, reverse=True)
+            weak_here = [k for k in self._weak_keys
+                         if any(t == table_name for t, _ in self._lookup[k])]
+            if weak_here and not nouns:
+                print(f"⚠️  [matcher] bảng '{table_name}' có khóa tên 1 từ {weak_here[:5]} nhưng "
+                      f"registry thiếu 'entity_nouns' -> câu 'ngành X' chỉ khớp nhờ nhãn cột",
+                      file=sys.stderr)
+
+    def _weak_key_anchored(self, q_norm: str, span: tuple, tables: set) -> bool:
+        if not _matcher_cfg().get("weak_key_anchor", True):
+            return True
+        phrases = sorted({p for t in tables for p in self._anchor_phrases.get(t, [])},
+                         key=len, reverse=True)
+        # (1)(2) ngay sau danh từ loại / nhãn cột (bỏ qua "của", "về")
+        before = q_norm[:span[0]].split()
+        while before and before[-1] in _ANCHOR_SKIP_WORDS:
+            before.pop()
+        before_s = " ".join(before)
+        for p in phrases:
+            if before_s == p or before_s.endswith(" " + p):
+                return True
+        # (3) toàn bộ phần nội dung
+        rest = " " + q_norm[:span[0]] + " " + q_norm[span[1]:] + " "
+        for p in phrases:
+            rest = re.sub(r"\b" + re.escape(p) + r"\b", " ", rest)
+        stop = set(DEFAULT_WEAK_KEY_STOPWORDS) | {
+            normalize_vn(str(w)) for w in (_matcher_cfg().get("weak_key_stopwords") or [])}
+        content = [w for w in rest.split() if not w.isdigit() and w not in stop]
+        return not content
 
     # ------------------------------------------------------------------
     def rows_by_pk(self, table: str, pk_val: str) -> pd.DataFrame:
@@ -303,9 +369,23 @@ class MultiEntityMatcher:
         hits: list[TableMatch] = []
         seen = set()
 
+        taken_spans: list = []   # [GĐ-B4] vùng đã khớp bởi khóa DÀI hơn
         for key in self._keys_sorted:
             if len(key) < 4 or not _contains_word(q_norm, key):
                 continue
+            spans = [mm.span() for mm in re.finditer(r"\b" + re.escape(key) + r"\b", q_norm)]
+            # Khóa ngắn nằm TRỌN trong khóa dài đã khớp ("luat" trong "luat kinh te") -> bỏ
+            spans = [sp for sp in spans
+                     if not any(a <= sp[0] and sp[1] <= b for a, b in taken_spans)]
+            if not spans:
+                continue
+            if key in self._weak_keys:
+                tables = {t for t, _ in self._lookup[key]}
+                spans = [sp for sp in spans if self._weak_key_anchored(q_norm, sp, tables)]
+                if not spans:
+                    print(f"[matcher] khóa yếu '{key}' không có điểm neo -> bỏ")
+                    continue
+            taken_spans.extend(spans)
             for table, pk_val in self._lookup[key]:
                 sig = (table, pk_val)
                 if sig in seen:
