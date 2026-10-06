@@ -13,7 +13,6 @@
       "Nam",
       "LoaiXetTuyen",
       "Diemchuan",
-      "ThangDiem",
       "GhiChuHeSo",
       "Chitieu"
     ],
@@ -23,14 +22,13 @@
       "Nam": "Năm",
       "LoaiXetTuyen": "Phương thức xét tuyển",
       "Diemchuan": "Điểm chuẩn",
-      "ThangDiem": "Thang điểm",
       "GhiChuHeSo": "Ghi chú hệ số",
       "Chitieu": "Chỉ tiêu",
       "Tohopmonxettuyen": "Tổ hợp môn xét tuyển"
     },
     "disambiguating_columns": [
       "LoaiXetTuyen",
-      "ThangDiem"
+      "GhiChuHeSo"
     ],
     "categorical_filters": {
       "LoaiXetTuyen": {
@@ -46,7 +44,7 @@
     },
     "has_related_text_corpus": false,
     "description": "Danh sách ngành đào tạo, điểm chuẩn và chỉ tiêu theo năm (2015-2025).",
-    "extra_instructions": "Khi so sánh/tìm max hoặc min điểm chuẩn, MẶC ĐỊNH chỉ so sánh các dòng có ThangDiem == 30 (trừ khi người dùng hỏi rõ về nhóm nhân hệ số môn). Không so sánh trực tiếp điểm thang 30 với thang 40 vì không cùng đơn vị."
+    "extra_instructions": "Cột LoaiXetTuyen có các giá trị: 'Chuẩn' (thi THPT) và 'XTKH1'...'XTKH6' (các nhóm xét tuyển kết hợp). Khi người dùng nói 'XTKH'/'xét tuyển kết hợp' chung (không nêu số nhóm) PHẢI lọc df['LoaiXetTuyen'].str.startswith('XTKH'), KHÔNG dùng == 'XTKH' (không có giá trị đó). Khi so sánh/tìm max hoặc min điểm chuẩn giữa các ngành: dòng có GhiChuHeSo (vd 'môn Toán hệ số 2', 'môn tiếng Anh hệ số 2') là điểm đã nhân hệ số môn nên cao hơn bình thường — MẶC ĐỊNH chỉ so sánh các dòng df['GhiChuHeSo'].isna() (trừ khi người dùng hỏi rõ về nhóm nhân hệ số); nếu có nhắc tới dòng nhân hệ số thì ghi rõ GhiChuHeSo. Không so sánh trực tiếp điểm có nhân hệ số với điểm không nhân hệ số."
   },
   "giangvien": {
     "path": "data/processed/tables/giangvien.csv",

@@ -1648,3 +1648,30 @@ html[data-theme="light"] .modal table th.col-pii {
   background: var(--warning-soft) !important;
   box-shadow: inset 3px 0 0 var(--warning);
 }
+
+/* [A2] Khung "Câu trả lời đã duyệt" ở tab FAQ */
+.k2-panel {
+  border: 1px solid var(--adm-border);
+  border-radius: 6px;
+  background: var(--adm-panel);
+  margin-bottom: 14px;
+}
+.k2-panel > summary { cursor: pointer; padding: 10px 14px; user-select: none; }
+.k2-panel-body { padding: 0 14px 12px; }
+.k2-table-wrap { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+.k2-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.k2-table th {
+  text-align: left; font-weight: 600; padding: 6px 8px; position: sticky; top: 0;
+  background: var(--adm-panel2); border-bottom: 1px solid var(--adm-border);
+}
+.k2-table td { padding: 6px 8px; border-bottom: 1px solid var(--adm-border); vertical-align: top; }
+.k2-table .k2-q { min-width: 220px; }
+.k2-table tr.k2-row-can_duyet_lai td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+.k2-table tr.k2-row-da_huy { opacity: .6; }
+
+/* [A6] Trình sửa general_config.json */
+.gc-text {
+  width: 100%; min-height: 460px; padding: 10px; border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+  line-height: 1.5; tab-size: 2; white-space: pre;
+}

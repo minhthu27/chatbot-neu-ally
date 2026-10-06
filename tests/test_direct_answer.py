@@ -1,6 +1,7 @@
 """[N1.5] Trả lời trực tiếp từ bảng (direct_answer.py) — chạy trên dữ liệu thật,
 không cần Ollama. Giá trị kỳ vọng đọc từ CSV lúc chạy (không hardcode số) để
 test không vỡ khi admin cập nhật bảng."""
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -20,7 +21,9 @@ WL = {"30", "40"} | {str(y) for y in range(2015, 2030)}
 class TestDirectAnswer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.m = MultiEntityMatcher(str(BASE / "registry.json"), base_dir=str(BASE))
+        # TEST_REGISTRY: chạy trên registry/CSV thử (sandbox) trước khi thay dữ liệu thật.
+        reg = os.getenv("TEST_REGISTRY") or str(BASE / "registry.json")
+        cls.m = MultiEntityMatcher(reg, base_dir=str(BASE))
         cls.cfg = cls.m.registry["nganh"]
         cls.df = cls.m.dataframe_safe("nganh")
 
@@ -44,7 +47,9 @@ class TestDirectAnswer(unittest.TestCase):
         out = da.render_direct(self._rows(q), self.cfg, q)
         self.assertIn(self._truth("Công nghệ thông tin", "2025"), out)
         self.assertIn("Năm: 2025", out)
-        self.assertIn("Thang điểm", out)
+        self.assertIn("Phương thức xét tuyển: Chuẩn", out)
+        # [06/10] Bỏ cột ThangDiem (thang các năm cũ không xác minh được)
+        self.assertNotIn("Thang điểm", out)
 
     def test_constant_value_not_repeated(self):
         q = "Mã ngành của Công nghệ thông tin là gì?"
@@ -52,11 +57,12 @@ class TestDirectAnswer(unittest.TestCase):
         self.assertIn("Mã ngành: 7480201", out)
         self.assertEqual(out.count("7480201"), 1)
 
-    def test_multi_method_table_keeps_scale(self):
+    def test_multi_method_table_keeps_coefficient_note(self):
         q = "Điểm chuẩn ngành Công nghệ thông tin 2024"
         out = da.render_direct(self._rows(q), self.cfg, q)
         self.assertIn("| Phương thức xét tuyển |", out)
-        self.assertIn("Thang điểm", out)       # 30 vs 40 không được mất
+        # Ghi chú hệ số giải thích vì sao điểm Chuẩn (35.x) cao hơn XTKH — không được mất
+        self.assertIn("hệ số 2", out)
         self.assertIn(self._truth("Công nghệ thông tin", "2024"), out)
 
     def test_label_subphrase(self):

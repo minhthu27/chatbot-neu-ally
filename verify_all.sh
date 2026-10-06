@@ -1,11 +1,16 @@
 #!/bin/bash
 # verify_all.sh — Verify toàn bộ patch #0a → #8 trên production
 # Chạy: ./verify_all.sh   (không cần sudo, không thay đổi data)
-cd ~/chatbot
+#   Bản thử:   API_BASE=http://127.0.0.1:8923 ADM_BASE=http://127.0.0.1:8924 ./verify_all.sh
+#   Thêm test ghi /feedback (ghi rồi tự xóa khỏi feedback_log.json): VERIFY_WRITE=1 ./verify_all.sh
+# [A4] Trước đây "cd ~/chatbot" (thư mục CŨ) + python3 hệ thống (không có langchain)
+#   -> kiểm tra nhầm file và FAISS count luôn rỗng. Giờ chạy tại thư mục chứa script.
+cd "$(dirname "$(readlink -f "$0")")"
+PY=.venv/bin/python
 
 TOKEN=$(grep '^API_AUTH_TOKEN=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
-API="http://127.0.0.1:8018"
-ADM="http://127.0.0.1:8019"
+API="${API_BASE:-http://127.0.0.1:8018}"
+ADM="${ADM_BASE:-http://127.0.0.1:8019}"
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; YEL='\033[0;33m'; CYA='\033[0;36m'; NC='\033[0m'
 PASS=0; FAIL=0; WARN=0
@@ -23,22 +28,26 @@ echo "############################################"
 hdr "1. SERVERS ALIVE"
 # ============================================================
 if curl -s --max-time 5 "$API/metadata" | grep -q '"status":"active"'; then
-  ok "api8018 (port 8018) sống"
+  ok "chatbot ($API) sống"
 else
-  ko "api8018 (port 8018) KHÔNG phản hồi — cần: nohup python api8018.py > api8018.log 2>&1 &"
+  ko "chatbot ($API) KHÔNG phản hồi — cần: nohup python api8018.py > api8018.log 2>&1 &"
 fi
 
 if curl -s --max-time 5 -H "X-API-Key: $TOKEN" "$ADM/admin/files" | grep -q '"files"'; then
-  ok "admin_api (port 8019) sống"
+  ok "admin_api ($ADM) sống"
 else
-  ko "admin_api (port 8019) KHÔNG phản hồi"
+  ko "admin_api ($ADM) KHÔNG phản hồi"
 fi
 
 # ============================================================
 hdr "2. CODE PATCHES (kiểm tra file đã apply đúng)"
 # ============================================================
 # #0a
-if grep -A 30 "def rebuild_production_vectorstore" conflict_detection.py | grep -q "ensure_chunk_ids_and_status"; then
+# [A4] #0a đã được thay bằng [FIX auto-active]: rebuild CHỈ ĐỌC (không backfill, tránh
+# tự gán 'active' cho chunk chưa duyệt); metadata thiếu được kiểm ở mục 4.
+if grep -qF "[FIX auto-active] CHỈ ĐỌC" conflict_detection.py; then
+  ok "#0a: rebuild chỉ đọc trạng thái chunk (FIX auto-active) — metadata kiểm ở mục 4"
+elif grep -A 30 "def rebuild_production_vectorstore" conflict_detection.py | grep -q "ensure_chunk_ids_and_status"; then
   ok "#0a: rebuild_production_vectorstore có backfill metadata"
 else
   ko "#0a: chưa backfill — chunk save .md sẽ mất khỏi FAISS"
@@ -145,7 +154,7 @@ fi
 R=$(curl -s --max-time 15 -X POST "$API/admin/search-chunks" \
   -H "Content-Type: application/json" -H "X-API-Key: $TOKEN" \
   -d '{"mode":"keyword","query":"học phí","k":2}')
-N=$(echo "$R" | python3 -c "import json,sys; print(len(json.load(sys.stdin).get('chunks',[])))" 2>/dev/null || echo 0)
+N=$(echo "$R" | $PY -c "import json,sys; print(len(json.load(sys.stdin).get('chunks',[])))" 2>/dev/null || echo 0)
 if [ "$N" -gt 0 ]; then
   ok "#4a mode keyword OK ($N chunk có chứa 'học phí')"
 else
@@ -155,15 +164,15 @@ fi
 # #2 — citation có chunk_id
 R=$(curl -s --max-time 60 -X POST "$API/ask" \
   -H "Content-Type: application/json" -H "X-API-Key: $TOKEN" \
-  -d '{"prompt":"học phí k65 năm 2026"}')
-CIDS=$(echo "$R" | python3 -c "
+  -d '{"prompt":"học phí k65 năm 2026","eval":true}')
+CIDS=$(echo "$R" | $PY -c "
 import json,sys
 try:
     d=json.load(sys.stdin)
     print(sum(1 for c in d.get('citations',[]) if c.get('chunk_id')))
 except: print(0)
 " 2>/dev/null)
-TOTAL=$(echo "$R" | python3 -c "
+TOTAL=$(echo "$R" | $PY -c "
 import json,sys
 try: print(len(json.load(sys.stdin).get('citations',[])))
 except: print(0)
@@ -179,8 +188,8 @@ fi
 # #8 — multi-record format
 R=$(curl -s --max-time 60 -X POST "$API/ask" \
   -H "Content-Type: application/json" -H "X-API-Key: $TOKEN" \
-  -d '{"prompt":"giảng viên Nguyễn Quang Huy"}')
-MD=$(echo "$R" | python3 -c "import json,sys; print(json.load(sys.stdin).get('content_markdown',''))" 2>/dev/null)
+  -d '{"prompt":"giảng viên Nguyễn Quang Huy","eval":true}')
+MD=$(echo "$R" | $PY -c "import json,sys; print(json.load(sys.stdin).get('content_markdown',''))" 2>/dev/null)
 if echo "$MD" | grep -q 'Bản ghi 1'; then
   if echo "$MD" | grep -qF '**Bản ghi'; then
     if echo "$MD" | grep -qE '(Tiến sĩ|Thạc sĩ) \*\*Bản ghi'; then
@@ -196,15 +205,18 @@ else
 fi
 
 # #3d — feedback lưu citations (test + cleanup)
+if [ "${VERIFY_WRITE:-0}" != "1" ]; then
+  warn "#3d: bỏ qua test ghi /feedback (ghi vào log production) — bật bằng VERIFY_WRITE=1"
+else
 R=$(curl -s --max-time 10 -X POST "$API/feedback" \
   -H "Content-Type: application/json" -H "X-API-Key: $TOKEN" \
   -d '{"question":"__VERIFY_TEST__","answer":"__VERIFY_TEST__","reason":"__VERIFY_TEST__","citations":[{"source_file":"x","chunk_id":"y::0001"}],"user_name":"test","user_email":""}')
-FID=$(echo "$R" | python3 -c "import json,sys; print(json.load(sys.stdin).get('id',''))" 2>/dev/null)
+FID=$(echo "$R" | $PY -c "import json,sys; print(json.load(sys.stdin).get('id',''))" 2>/dev/null)
 if [ -n "$FID" ]; then
   # Đợi ghi file + check
   FOUND=0
   for i in 1 2 3 4 5; do
-    if python3 -c "
+    if $PY -c "
 import json
 items=json.load(open('data/processed/conflict/feedback_log.json'))
 for it in items:
@@ -224,7 +236,7 @@ exit(1)
     ko "#3d: log_feedback KHÔNG lưu citations"
   fi
   # Cleanup
-  python3 -c "
+  $PY -c "
 import json
 p='data/processed/conflict/feedback_log.json'
 items=json.load(open(p))
@@ -235,16 +247,17 @@ json.dump(items,open(p,'w'),ensure_ascii=False,indent=2)
 else
   ko "#3e: /feedback không trả về id — response: $(echo $R | head -c 200)"
 fi
+fi
 
 # ============================================================
 hdr "4. DATA INTEGRITY"
 # ============================================================
 
-MAN_CNT=$(python3 -c "import json; print(len(json.load(open('data/processed/conflict/manifest.json'))))" 2>/dev/null)
+MAN_CNT=$($PY -c "import json; print(len(json.load(open('data/processed/conflict/manifest.json'))))" 2>/dev/null)
 ok "Manifest có $MAN_CNT văn bản"
 
 # FAISS count vs active chunks
-FAISS_CNT=$(python3 -c "
+FAISS_CNT=$($PY -c "
 import warnings; warnings.filterwarnings('ignore')
 from langchain_community.vectorstores import FAISS
 from langchain_ollama import OllamaEmbeddings
@@ -255,7 +268,7 @@ vs=FAISS.load_local('data/processed/vectorstore',
 print(len(vs.docstore._dict))
 " 2>/dev/null)
 
-ACTIVE_CNT=$(python3 -c "
+ACTIVE_CNT=$($PY -c "
 import json,glob,re
 total=0
 for p in glob.glob('data/processed/chunks/*.json'):
@@ -272,7 +285,7 @@ else
   ko "FAISS count ($FAISS_CNT) != active chunks ($ACTIVE_CNT) — cần: python conflict_detection.py rebuild-index"
 fi
 
-MISSING=$(python3 -c "
+MISSING=$($PY -c "
 import json,glob,re
 n=0
 for p in glob.glob('data/processed/chunks/*.json'):

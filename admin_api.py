@@ -2343,6 +2343,163 @@ def k2_list():
                     "counts": {s: sum(1 for i in items if i["state"] == s) for s in order}})
 
 
+# ============================================================
+# [A6/V2.2] SỬA general_config.json TỪ ADMIN (viết tắt, follow-up, pii_keywords...)
+# Lưu file KHÔNG tự nạp vào chatbot: admin bấm "Áp dụng" riêng (gọi
+# /admin/reload-index của API8018_BASE_URL — production khi chạy 8019).
+# Mỗi lần lưu sao lưu general_config.bak_<ts>.json. Rollback: xóa khối này.
+# ============================================================
+GC_PATH = BASE / "general_config.json"
+GC_MAX_BYTES = 200_000
+_gc_lock = threading.Lock()
+
+
+def _gc_sha(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _gc_str_list(v, name, errors):
+    if not isinstance(v, list) or not all(isinstance(x, str) and x.strip() for x in v):
+        errors.append(f"'{name}' phải là danh sách chuỗi không rỗng")
+
+
+def _gc_check(cfg) -> list:
+    """Kiểm tra CHẶT (khác general_config._validate chỉ bổ sung key thiếu):
+    sai kiểu là từ chối lưu, để chatbot không nạp cấu hình hỏng."""
+    if not isinstance(cfg, dict):
+        return ["Nội dung phải là một object JSON {...}"]
+    errors = []
+    if not isinstance(cfg.get("version"), int):
+        errors.append("'version' phải là số nguyên")
+    fr = cfg.get("followup_rules")
+    if not isinstance(fr, dict):
+        errors.append("'followup_rules' phải là object có 'keywords' và 'pronouns'")
+    else:
+        for k in ("keywords", "pronouns"):
+            _gc_str_list(fr.get(k), f"followup_rules.{k}", errors)
+    _gc_str_list(cfg.get("pii_keywords"), "pii_keywords", errors)
+    th = cfg.get("thresholds")
+    if not isinstance(th, dict) or not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 for v in th.values()):
+        errors.append("'thresholds' phải là object, mỗi giá trị là số trong [0, 1]")
+    ab = cfg.get("abbreviations")
+    if not isinstance(ab, dict):
+        errors.append("'abbreviations' phải là object {\"viết tắt\": \"tên đầy đủ\"}")
+    else:
+        for k, v in ab.items():
+            if not (2 <= len(k) <= 15) or k != k.strip().lower() or " " in k:
+                errors.append(f"Viết tắt '{k}': phải viết thường, 2–15 ký tự, không có khoảng trắng")
+            if not isinstance(v, str) or not v.strip() or len(v) > 200:
+                errors.append(f"Viết tắt '{k}': tên đầy đủ phải là chuỗi 1–200 ký tự")
+    for k in ("matcher", "k1", "k2", "single_person"):
+        if k in cfg and not isinstance(cfg[k], dict):
+            errors.append(f"'{k}' phải là object")
+    return errors
+
+
+def _gc_warnings(old: dict, new: dict) -> list:
+    """Thay đổi hợp lệ nhưng có hệ quả — admin phải xác nhận."""
+    warns = []
+    removed = [k for k in old if k not in new]
+    if removed:
+        warns.append(f"Xóa nhóm cấu hình: {', '.join(removed)} — chatbot sẽ dùng giá trị mặc định.")
+    old_ab, new_ab = old.get("abbreviations") or {}, new.get("abbreviations") or {}
+    gone = [k for k in old_ab if k not in new_ab]
+    if gone:
+        warns.append(f"Bỏ viết tắt: {', '.join(gone[:15])}{'…' if len(gone) > 15 else ''}")
+    if old_ab != new_ab:
+        # Khóa K2 = câu hỏi đã mở rộng viết tắt -> đổi từ điển có thể làm câu đã duyệt hết khớp.
+        try:
+            data = read_json_safe(k2.APPROVED_PATH, dict)
+        except JsonCorruptError:
+            data = {}
+        hit = [r.get("question") or "" for r in data.values()
+               if not r.get("revoked") and r.get("question")
+               and k2.question_key(r["question"], new_ab) != r.get("key")]
+        if hit:
+            warns.append(f"{len(hit)} câu trả lời đã duyệt sẽ KHÔNG còn khớp vì đổi viết tắt "
+                         f"(cần duyệt lại): " + "; ".join(hit[:5]) + ("…" if len(hit) > 5 else ""))
+    return warns
+
+
+@app.route("/admin/general-config", methods=["GET"])
+def gc_get():
+    err = _check_auth()
+    if err: return err
+    try:
+        text = GC_PATH.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return jsonify({"error": "Chưa có general_config.json (chatbot tự tạo khi khởi động)"}), 404
+    return jsonify({"ok": True, "text": text, "sha": _gc_sha(text),
+                    "api_base": os.getenv("API8018_BASE_URL", "http://127.0.0.1:8018")})
+
+
+@app.route("/admin/general-config", methods=["POST"])
+def gc_save():
+    """Body: {text, base_sha, confirm}. Sai cú pháp/kiểu -> 400 (không ghi).
+    File đã bị người khác sửa (base_sha lệch) -> 409 conflict. Có hệ quả -> 409
+    need_confirm + warnings. KHÔNG nạp vào chatbot (xem /apply)."""
+    err = _check_auth()
+    if err: return err
+    body = request.get_json(silent=True) or {}
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"error": "Nội dung trống"}), 400
+    if len(text.encode("utf-8")) > GC_MAX_BYTES:
+        return jsonify({"error": f"Nội dung quá lớn (> {GC_MAX_BYTES // 1000} KB)"}), 400
+    try:
+        new = json.loads(text)
+    except json.JSONDecodeError as e:
+        return jsonify({"error": f"JSON sai cú pháp ở dòng {e.lineno}, cột {e.colno}: {e.msg}"}), 400
+    errors = _gc_check(new)
+    if errors:
+        return jsonify({"error": "Cấu hình không hợp lệ", "errors": errors}), 400
+    with _gc_lock:
+        cur_text = GC_PATH.read_text(encoding="utf-8") if GC_PATH.exists() else "{}"
+        if body.get("base_sha") != _gc_sha(cur_text):
+            return jsonify({"conflict": True, "error": "File đã bị thay đổi từ lúc bạn mở — "
+                            "tải lại rồi sửa lại."}), 409
+        try:
+            old = json.loads(cur_text)
+        except json.JSONDecodeError:
+            old = {}
+        warns = _gc_warnings(old if isinstance(old, dict) else {}, new)
+        if warns and body.get("confirm") is not True:
+            return jsonify({"need_confirm": True, "warnings": warns}), 409
+        backup = None
+        if GC_PATH.exists():
+            backup = GC_PATH.with_name(f"general_config.bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json")
+            shutil.copy2(GC_PATH, backup)
+        atomic_write_json(GC_PATH, new)
+        saved = GC_PATH.read_text(encoding="utf-8")
+    return jsonify({"ok": True, "sha": _gc_sha(saved), "text": saved,
+                    "backup": backup.name if backup else None, "applied": False})
+
+
+@app.route("/admin/general-config/apply", methods=["POST"])
+def gc_apply():
+    """Nạp lại cấu hình vào chatbot: /admin/reload-index (config -> matcher -> FAISS)."""
+    err = _check_auth()
+    if err: return err
+    import urllib.request, urllib.error
+    api_base = os.getenv("API8018_BASE_URL", "http://127.0.0.1:8018")
+    token = os.getenv("API_AUTH_TOKEN")
+    if not token:
+        return jsonify({"error": "Thiếu API_AUTH_TOKEN — không gọi được reload-index"}), 500
+    req = urllib.request.Request(f"{api_base}/admin/reload-index", method="POST",
+                                 headers={"X-API-Key": token})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            stats = json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:500]
+        return jsonify({"error": f"Chatbot từ chối nạp ({e.code}): {detail}", "api_base": api_base}), 502
+    except Exception as e:
+        return jsonify({"error": f"Không gọi được chatbot: {e}", "api_base": api_base}), 502
+    return jsonify({"ok": True, "api_base": api_base, "stats": stats})
+
+
 # [K2/minh bạch] "Bổ sung vào RAG" KHÔNG còn tự duyệt ngầm (--auto=safe đã từng
 # âm thầm chuyển chunk gốc sang 'thay_the' — sự cố 05/10). Giờ chỉ TẠO VĂN BẢN
 # NHÁP trong data/raw/md/ -> hiện ở tab Tài liệu như mọi văn bản khác; admin đi

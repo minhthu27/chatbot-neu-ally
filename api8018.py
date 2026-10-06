@@ -77,7 +77,8 @@ AGENT_MODEL = os.getenv("AGENT_MODEL", "qwen2.5:14b-instruct-ctx16k")  # pandas 
 EMBED_MODEL = os.getenv("EMBED_MODEL", "qwen3-embedding:8b-ctx16k")  # PHẢI khớp model đã dùng lúc build_vectorstore.py - nếu đổi tên/context, PHẢI build lại vectorstore
 
 VECTOR_DB_PATH = str(BASE / "data" / "processed" / "vectorstore")  
-REGISTRY_PATH = str(BASE / "registry.json")
+# REGISTRY_PATH (env): bản thử trỏ registry/CSV khác mà không đổi dữ liệu thật. Mặc định registry.json.
+REGISTRY_PATH = os.getenv("REGISTRY_PATH") or str(BASE / "registry.json")
 
 RAG_TOP_K = 8
 # NGƯỠNG khoảng cách L2 mặc định của FAISS (langchain) — CÀNG NHỎ CÀNG GIỐNG.
@@ -1371,10 +1372,10 @@ QUY TẮC BẮT BUỘC:
     xuất hiện 23 lần" - không được chỉ in "23".
 5d. NẾU câu hỏi có chữ "ĐIỂM CHUẨN" (hoặc "điểm"), câu trả lời in ra BẮT BUỘC
     phải chứa CỘT Diemchuan. TUYỆT ĐỐI KHÔNG in bảng chỉ có cột phân loại
-    (LoaiXetTuyen, ThangDiem, Tohopmonxettuyen...) mà thiếu cột Diemchuan -
+    (LoaiXetTuyen, GhiChuHeSo, Tohopmonxettuyen...) mà thiếu cột Diemchuan -
     người hỏi "điểm chuẩn" mà không thấy số điểm là trả lời vô nghĩa.
     Khi in bảng, in ĐẦY ĐỦ: Manganh, Tennganh, Nam, LoaiXetTuyen, Diemchuan,
-    ThangDiem.
+    GhiChuHeSo (nếu có).
 6. Nếu bảng có cột tên riêng (người/ngành/đơn vị...), LUÔN hiển thị đầy đủ TÊN kèm MÃ (nếu có)
    trong câu trả lời, không chỉ trả về mã.
 6b. {"LUÔN kèm theo giá trị các cột: " + ", ".join(cfg["disambiguating_columns"]) +

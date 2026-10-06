@@ -37,6 +37,10 @@
       <div class="t1"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 2-3 4"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Câu hỏi thường gặp</div>
       <div class="t2">Hỏi nhiều · đã phù hợp / chưa sửa</div>
     </div>
+    <div class="adm-nav-item" data-tab="gconfig">
+      <div class="t1"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>Cấu hình chatbot</div>
+      <div class="t2">Viết tắt · follow-up · từ khóa PII</div>
+    </div>
   </div>
   <div class="adm-sidebar-foot">
     <div>NEUAI Admin Panel · v1.0.0</div>
@@ -300,6 +304,24 @@
 <section id="tab-faq" class="tab-pane">
   <h2>Câu hỏi thường gặp</h2>
   <div class="hint" style="margin-bottom:14px">Theo dõi câu hỏi được hỏi nhiều và câu chatbot đã trả lời, để quyết định giữ / bổ sung tri thức RAG.</div>
+  <!-- [A2] Danh sách câu trả lời đã duyệt (K2) -->
+  <details id="k2-panel" class="k2-panel">
+    <summary><b>✅ Câu trả lời đã duyệt</b> <span id="k2-panel-counts" class="hint"></span></summary>
+    <div class="k2-panel-body">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+        <select id="k2-panel-filter">
+          <option value="active">Đang có hiệu lực + cần duyệt lại</option>
+          <option value="can_duyet_lai">⟳ Chỉ cần duyệt lại</option>
+          <option value="da_duyet">✓ Chỉ đã duyệt</option>
+          <option value="da_huy">Đã hủy duyệt</option>
+          <option value="all">Tất cả</option>
+        </select>
+        <button id="k2-panel-reload" style="font-size:12px;padding:5px 12px">Tải lại</button>
+        <span class="hint" style="font-size:11.5px">Chatbot chỉ dùng câu "Đã duyệt". Câu "Cần duyệt lại" đang bị tạm ngừng vì nguồn đã đổi.</span>
+      </div>
+      <div id="k2-panel-list"></div>
+    </div>
+  </details>
   <div class="split-toolbar">
     <input type="text" id="faq-search" placeholder="Tìm theo câu hỏi, người hỏi, email, câu trả lời...">
     <select id="faq-status-filter"><option value="all">Tất cả trạng thái</option><option value="chua_sua">Chưa sửa</option><option value="da_sua">Đã sửa</option><option value="da_phu_hop">Đã phù hợp</option></select>
@@ -323,6 +345,24 @@
     <div class="split-detail" id="faq-detail">
       <p class="hint">Chọn một câu hỏi để xem câu chatbot trả lời và cập nhật trạng thái.</p>
     </div>
+  </div>
+</section>
+
+<!-- [A6] Sửa general_config.json -->
+<section id="tab-gconfig" class="tab-pane">
+  <h2>Cấu hình chatbot</h2>
+  <div class="hint" style="margin-bottom:10px">
+    Sửa file <code>general_config.json</code>: <b>abbreviations</b> (viết tắt → tên đầy đủ, khóa viết thường),
+    <b>followup_rules</b> (từ nhận biết câu hỏi nối tiếp), <b>pii_keywords</b> (từ khóa thông tin cá nhân bị từ chối), …
+    Bước 1 <b>Lưu</b> chỉ ghi file (có sao lưu). Bước 2 <b>Áp dụng cho chatbot</b> mới nạp vào chatbot đang chạy.
+  </div>
+  <div id="gc-msg" style="margin-bottom:8px"></div>
+  <textarea id="gc-text" spellcheck="false" class="gc-text" placeholder="Đang tải..."></textarea>
+  <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">
+    <button class="btn-primary" id="gc-save">Lưu</button>
+    <button id="gc-apply">Áp dụng cho chatbot</button>
+    <button id="gc-reload">Tải lại từ file (bỏ thay đổi)</button>
+    <span class="hint" id="gc-target" style="font-size:11.5px"></span>
   </div>
 </section>
 
@@ -567,7 +607,8 @@ document.querySelectorAll('.adm-nav-item').forEach(btn => {
     }
     if(btn.dataset.tab === 'docs')     loadFiles();
     if(btn.dataset.tab === 'feedback') { fbState.page = 1; loadFeedback(); }
-    if(btn.dataset.tab === 'faq')      { faqState.page = 1; loadFaq(); }
+    if(btn.dataset.tab === 'faq')      { faqState.page = 1; loadFaq(); loadApprovedPanel(); }
+    if(btn.dataset.tab === 'gconfig')  loadGeneralConfig();
   };
 });
 
@@ -4206,6 +4247,17 @@ function selectFeedback(id, silent){
       Người hỏi: ${escHtml(it.asker_name)}${it.asker_email ? ' ('+escHtml(it.asker_email)+')' : ''} ·
       ${escHtml((it.created_at||'').slice(0,16).replace('T',' '))}
     </div>
+    <!-- [A3] HAI CÁCH SỬA câu bị dislike — bổ sung nhau, KHÔNG thay thế nhau:
+         Cách 1 (K2, tab FAQ): duyệt câu trả lời đúng -> có hiệu lực NGAY nhưng CHỈ cho câu này
+           (+ biến thể khai báo). Nguồn sai vẫn còn -> câu hỏi khác dùng cùng nguồn vẫn sai.
+         Cách 2 (khối bên dưới): tìm chunk đã dùng -> sửa chunk ở tab Tài liệu, hoặc tạo văn bản
+           nháp bổ sung RAG -> sửa TẬN GỐC cho mọi câu dùng nguồn đó (qua duyệt xung đột, chậm hơn).
+         Câu đi đường BẢNG không đọc RAG: sửa ô bảng (trình sửa bảng) thay vì Cách 2. -->
+    <div class="banner banner-info" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span style="flex:1;min-width:200px"><b>Cách 1 — Sửa nhanh câu này:</b> duyệt câu trả lời đúng ở tab FAQ.
+        Có hiệu lực ngay, nhưng chỉ cho câu hỏi này (và các cách hỏi khác bạn khai báo).</span>
+      <button class="btn-primary" id="fb-open-faq" style="font-size:12px;padding:5px 12px">Mở câu này trong FAQ để duyệt</button>
+    </div>
     ${(() => {
       const warns = it.answer_warnings || [];
       if(!warns.length) return '';
@@ -4228,7 +4280,8 @@ function selectFeedback(id, silent){
 
     <!-- [FIX #4] Khối trace nguồn: citations + 2 nút tìm chunk liên quan -->
     <div style="margin-bottom:14px;border:1px solid var(--adm-border);border-radius:6px;padding:10px 12px;background:var(--adm-panel2)">
-      <div style="font-weight:600;font-size:13px;margin-bottom:8px">🔍 Nguồn đã dùng để trả lời</div>
+      <div style="font-weight:600;font-size:13px;margin-bottom:4px">Cách 2 — Sửa tận gốc: 🔍 nguồn đã dùng để trả lời</div>
+      <div class="hint" style="font-size:11.5px;margin-bottom:8px">Tìm đoạn tài liệu sai → "Xem chunk" để sửa ở tab Tài liệu, hoặc bổ sung tài liệu mới (bên dưới). Mọi câu hỏi dùng nguồn này đều được sửa theo. Câu trả lời lấy từ bảng thì sửa ô trong trình sửa bảng.</div>
       ${renderFeedbackCitations(it)}
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
         <button onclick="searchChunksForFeedback('${escHtml(id).replace(/'/g,"\\'")}', 'semantic')" style="font-size:12px;padding:5px 12px">
@@ -4254,6 +4307,7 @@ function selectFeedback(id, silent){
     </div>
     ${it.pushed_base_name ? `<div class="hint" style="margin-top:8px">Văn bản bổ sung RAG đã tạo: <code>${escHtml(it.pushed_base_name)}</code> — <a href="#" onclick="openFileDetailFromSearch('${escHtml(it.pushed_base_name).replace(/'/g,"\\'")}');return false">mở ở tab Tài liệu</a></div>` : ''}
     <div id="fb-push-log" style="margin-top:10px"></div>`;
+  document.getElementById('fb-open-faq').addEventListener('click', () => openFaqFor(it.question));
   if(!silent) box.scrollIntoView({behavior:'smooth', block:'nearest'});
 }
 
@@ -4514,6 +4568,7 @@ async function k2Approve(key, confirmed){
     if(!r.ok){ msg.innerHTML = '<div class="banner banner-error">Lỗi: ' + escHtml(data.error||r.status) + '</div>'; return; }
     msg.innerHTML = '<div class="banner banner-ok">Đã duyệt — có hiệu lực ngay ở chatbot.</div>';
     loadFaq();
+    loadApprovedPanel();
   }catch(e){ msg.innerHTML = '<div class="banner banner-error">Lỗi: ' + escHtml(e.message) + '</div>'; }
 }
 async function k2Unapprove(key){
@@ -4527,8 +4582,174 @@ async function k2Unapprove(key){
     const data = await r.json();
     if(!r.ok){ alert('Lỗi: ' + (data.error||r.status)); return; }
     loadFaq();
+    loadApprovedPanel();
   }catch(e){ alert('Lỗi: ' + e.message); }
 }
+
+// ============ [A2] DANH SÁCH CÂU TRẢ LỜI ĐÃ DUYỆT ============
+let k2PanelItems = [];
+async function loadApprovedPanel(){
+  const c = getCfg();
+  const box = document.getElementById('k2-panel-list');
+  const counts = document.getElementById('k2-panel-counts');
+  try{
+    const r = await fetch(c.adminUrl + '/admin/approved-answers', {headers:{'X-API-Key': c.apiKey}});
+    const data = await r.json();
+    if(!r.ok){ box.innerHTML = '<p class="hint">Lỗi: ' + escHtml(data.error||r.status) + '</p>'; return; }
+    k2PanelItems = data.items || [];
+    const n = data.counts || {};
+    counts.innerHTML = `· ✓ ${n.da_duyet||0} đã duyệt` +
+      (n.can_duyet_lai ? ` · <b style="color:#f59e0b">⟳ ${n.can_duyet_lai} cần duyệt lại</b>` : '') +
+      (n.da_huy ? ` · ${n.da_huy} đã hủy` : '');
+    // Có câu cần duyệt lại -> tự mở khung để admin thấy ngay
+    if(n.can_duyet_lai) document.getElementById('k2-panel').open = true;
+    renderApprovedPanel();
+  }catch(e){ box.innerHTML = '<p class="hint">Lỗi: ' + escHtml(e.message) + '</p>'; }
+}
+function renderApprovedPanel(){
+  const f = document.getElementById('k2-panel-filter').value;
+  const box = document.getElementById('k2-panel-list');
+  const items = k2PanelItems.filter(it =>
+    f === 'all' ? true : f === 'active' ? it.state !== 'da_huy' : it.state === f);
+  if(!items.length){ box.innerHTML = '<p class="hint">Không có câu nào.</p>'; return; }
+  box.innerHTML = `<div class="k2-table-wrap"><table class="k2-table">
+    <thead><tr><th>Câu hỏi</th><th>Trạng thái</th><th>Lý do</th><th>Phiên bản</th><th>Người duyệt · lúc</th><th>Nguồn</th><th></th></tr></thead>
+    <tbody>${items.map((it, i) => `
+      <tr class="k2-row-${it.state}">
+        <td><div class="k2-q">${escHtml(it.question||it.key)}</div>
+            ${(it.variants||[]).length ? `<div class="hint" style="font-size:11px">+ ${it.variants.length} cách hỏi khác</div>` : ''}</td>
+        <td style="white-space:nowrap">${it.state === 'da_huy' ? '<span class="hint">Đã hủy duyệt</span>' : k2Badge(it)}</td>
+        <td class="hint" style="font-size:11.5px">${(it.reasons||[]).map(escHtml).join('<br>') || '—'}</td>
+        <td style="text-align:center">v${it.version||1}</td>
+        <td style="white-space:nowrap;font-size:12px">${escHtml(it.approved_by||'')}<br><span class="hint">${escHtml((it.approved_at||'').slice(0,16).replace('T',' '))}</span></td>
+        <td style="white-space:nowrap;font-size:12px">${it.n_tables} bảng · ${it.n_chunks} đoạn</td>
+        <td style="white-space:nowrap">
+          <button data-k2i="${i}" data-act="open" style="font-size:12px;padding:4px 10px">Mở trong FAQ</button>
+          ${it.state !== 'da_huy' ? `<button data-k2i="${i}" data-act="revoke" style="font-size:12px;padding:4px 10px">Hủy duyệt</button>` : ''}
+        </td>
+      </tr>`).join('')}</tbody></table></div>`;
+  box.querySelectorAll('button[data-k2i]').forEach(b => {
+    const it = items[+b.dataset.k2i];
+    b.addEventListener('click', () => b.dataset.act === 'open'
+      ? openFaqFor(it.question || '', it.faq_key)
+      : revokeFromPanel(it));
+  });
+}
+async function revokeFromPanel(it){
+  if(!confirm('Hủy duyệt câu:\n"' + (it.question||it.key) + '"?\n\nChatbot sẽ quay lại tự trả lời câu hỏi này.')) return;
+  const c = getCfg();
+  try{
+    const r = await fetch(c.adminUrl + '/admin/faq/unapprove', {
+      method:'POST', headers:{'Content-Type':'application/json', 'X-API-Key': c.apiKey},
+      body: JSON.stringify({k2_key: it.key, approved_by: c.approver})
+    });
+    const data = await r.json();
+    if(!r.ok){ alert('Lỗi: ' + (data.error||r.status)); return; }
+    loadApprovedPanel();
+    if(document.getElementById('tab-faq').classList.contains('active')) loadFaq();
+  }catch(e){ alert('Lỗi: ' + e.message); }
+}
+
+// [A2/A3] Chuyển sang tab FAQ, lọc theo câu hỏi và mở sẵn chi tiết.
+// faqKey = khóa FAQ log (_normalize_question_key: chữ thường + gộp khoảng trắng).
+function showMainTab(name){
+  document.querySelectorAll('.adm-nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+}
+async function openFaqFor(question, faqKey){
+  const key = faqKey || String(question||'').trim().toLowerCase().replace(/\s+/g, ' ');
+  if(!key){ alert('Không có câu hỏi để mở.'); return; }
+  showMainTab('faq');
+  document.getElementById('faq-search').value = key;
+  document.getElementById('faq-status-filter').value = 'all';
+  document.getElementById('faq-warning-filter').value = 'all';
+  faqState.page = 1;
+  faqState.selectedKey = key;
+  await loadFaq();
+  loadApprovedPanel();
+  if(!faqState.items.some(x => x.key === key)){
+    faqState.selectedKey = null;
+    document.getElementById('faq-detail').innerHTML =
+      `<div class="banner banner-warn">Câu <b>${escHtml(question||key)}</b> không có trong FAQ log — có thể đã bị xóa khỏi danh sách,
+       hoặc câu được hỏi ở chế độ kiểm thử (eval) nên không được ghi. Hỏi lại câu này trên chatbot để nó xuất hiện trong FAQ.</div>`;
+  }
+  document.getElementById('faq-detail').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+
+// ============ [A6] SỬA general_config.json ============
+let gcState = {sha: null, loadedText: null};
+function gcMsg(html, kind){
+  document.getElementById('gc-msg').innerHTML = html ? `<div class="banner banner-${kind||'ok'}">${html}</div>` : '';
+}
+async function loadGeneralConfig(){
+  const c = getCfg();
+  const ta = document.getElementById('gc-text');
+  if(gcState.loadedText !== null && ta.value !== gcState.loadedText &&
+     !confirm('Bỏ các thay đổi chưa lưu và tải lại từ file?')) return;
+  gcMsg('');
+  try{
+    const r = await fetch(c.adminUrl + '/admin/general-config', {headers:{'X-API-Key': c.apiKey}});
+    if(r.status === 404 || r.status === 405){
+      const d = await r.json().catch(() => ({}));
+      gcMsg(escHtml(d.error || 'Admin API chưa hỗ trợ chức năng này — cần khởi động lại admin_api bản mới.'), 'warn');
+      return;
+    }
+    const data = await r.json();
+    if(!r.ok){ gcMsg('Lỗi: ' + escHtml(data.error||r.status), 'error'); return; }
+    ta.value = data.text;
+    gcState = {sha: data.sha, loadedText: data.text};
+    document.getElementById('gc-target').textContent = 'Áp dụng sẽ nạp lại chatbot tại: ' + data.api_base;
+  }catch(e){ gcMsg('Lỗi: ' + escHtml(e.message), 'error'); }
+}
+async function saveGeneralConfig(confirmed){
+  const c = getCfg();
+  const text = document.getElementById('gc-text').value;
+  try{ JSON.parse(text); }catch(e){ gcMsg('JSON sai cú pháp: ' + escHtml(e.message), 'error'); return; }
+  try{
+    const r = await fetch(c.adminUrl + '/admin/general-config', {
+      method:'POST', headers:{'Content-Type':'application/json', 'X-API-Key': c.apiKey},
+      body: JSON.stringify({text, base_sha: gcState.sha, confirm: !!confirmed})
+    });
+    const data = await r.json();
+    if(r.status === 409 && data.need_confirm){
+      if(confirm('Lưu thay đổi này có hệ quả:\n\n- ' + data.warnings.join('\n- ') + '\n\nVẫn lưu?')) return saveGeneralConfig(true);
+      gcMsg('<b>Chưa lưu.</b><ul style="margin:4px 0 0 18px">' + data.warnings.map(w => `<li>${escHtml(w)}</li>`).join('') + '</ul>', 'warn');
+      return;
+    }
+    if(!r.ok){
+      gcMsg('<b>Không lưu:</b> ' + escHtml(data.error||r.status) +
+        (data.errors ? '<ul style="margin:4px 0 0 18px">' + data.errors.map(e => `<li>${escHtml(e)}</li>`).join('') + '</ul>' : ''), 'error');
+      return;
+    }
+    document.getElementById('gc-text').value = data.text;
+    gcState = {sha: data.sha, loadedText: data.text};
+    gcMsg(`Đã lưu file (bản cũ sao lưu: <code>${escHtml(data.backup||'—')}</code>).
+      <b>Chatbot CHƯA dùng cấu hình mới</b> — bấm "Áp dụng cho chatbot" khi sẵn sàng.`, 'warn');
+  }catch(e){ gcMsg('Lỗi: ' + escHtml(e.message), 'error'); }
+}
+async function applyGeneralConfig(){
+  const ta = document.getElementById('gc-text');
+  if(gcState.loadedText !== null && ta.value !== gcState.loadedText){
+    alert('Bạn có thay đổi chưa lưu. Bấm "Lưu" trước, rồi mới Áp dụng.'); return;
+  }
+  const target = document.getElementById('gc-target').textContent.replace('Áp dụng sẽ nạp lại chatbot tại: ', '');
+  if(!confirm('Nạp lại cấu hình vào chatbot đang chạy (' + target + ')?\n\n' +
+    'Chatbot nạp lại cấu hình + bảng + chỉ mục tài liệu (vài giây), người dùng không bị ngắt.')) return;
+  const c = getCfg();
+  gcMsg('<span class="spinner"></span>Đang nạp lại chatbot...', 'warn');
+  try{
+    const r = await fetch(c.adminUrl + '/admin/general-config/apply', {
+      method:'POST', headers:{'X-API-Key': c.apiKey}});
+    const data = await r.json();
+    if(!r.ok){ gcMsg('Lỗi: ' + escHtml(data.error||r.status), 'error'); return; }
+    gcMsg('Chatbot (' + escHtml(data.api_base) + ') đã nạp cấu hình mới.', 'ok');
+  }catch(e){ gcMsg('Lỗi: ' + escHtml(e.message), 'error'); }
+}
+document.getElementById('gc-save').addEventListener('click', () => saveGeneralConfig(false));
+document.getElementById('gc-apply').addEventListener('click', applyGeneralConfig);
+document.getElementById('gc-reload').addEventListener('click', loadGeneralConfig);
+document.getElementById('k2-panel-filter').addEventListener('change', renderApprovedPanel);
+document.getElementById('k2-panel-reload').addEventListener('click', loadApprovedPanel);
 
 // [N2-UI] Xóa 1 câu khỏi FAQ (audit ở faq_log_deleted.jsonl). Có bản duyệt -> xác nhận hủy duyệt.
 async function faqDelete(key, confirmed){
