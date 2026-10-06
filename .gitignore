@@ -6,3 +6,10 @@ data.tar.gz
 *.pkl
 *.faiss
 tools/
+__pycache__/
+*.pyc
+*.log
+*.bak*
+*.before_*
+*.corrupt.*
+*.lock
