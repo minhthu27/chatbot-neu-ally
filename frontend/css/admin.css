@@ -1641,3 +1641,10 @@ html[data-theme="light"] .modal table th.col-pii {
   font-size: 12px;
 }
 .toast button.toast-x { background: none; border: none; padding: 0 4px; }
+
+/* [N2-UI] Ô đã sửa trong trình sửa bảng (chưa lưu) */
+.modal table td.cell-edited,
+.modal table tbody tr:hover td.cell-edited {
+  background: var(--warning-soft) !important;
+  box-shadow: inset 3px 0 0 var(--warning);
+}

@@ -1,0 +1,365 @@
+[
+ {
+  "stt": "1",
+  "nhom": "Tuyen sinh",
+  "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2020 là bao nhiêu?",
+  "answer": "Dữ liệu về **Ngôn ngữ Anh** (Năm: 2020; Phương thức xét tuyển: Chuẩn; Thang điểm: 30):\n- Điểm chuẩn: 35.6",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "2",
+  "nhom": "Tuyen sinh",
+  "q": "Mã ngành của Công nghệ thông tin là gì?",
+  "answer": "Dữ liệu về **Công nghệ thông tin**:\n- Mã ngành: 7480201",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "3",
+  "nhom": "Tuyen sinh",
+  "q": "Chỉ tiêu tuyển sinh ngành Ngôn ngữ Anh năm 2022 là bao nhiêu?",
+  "answer": "Dữ liệu về **Ngôn ngữ Anh** (Năm: 2022):\n- Chỉ tiêu: 195",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "4",
+  "nhom": "Tuyen sinh",
+  "q": "Ngành Kinh tế quốc tế có mã ngành nào?",
+  "answer": "Dữ liệu về **Kinh tế quốc tế**:\n- Mã ngành: 7310106",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "5",
+  "nhom": "Tuyen sinh",
+  "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+  "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn; Thang điểm: 30):\n- Điểm chuẩn: 25.89",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "6",
+  "nhom": "Tuyen sinh",
+  "q": "Tổ hợp môn xét tuyển ngành Ngôn ngữ Anh gồm những gì?",
+  "answer": "Dữ liệu về **Ngôn ngữ Anh**:\n- Tổ hợp môn xét tuyển: A01; D01; D09; D10",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "7",
+  "nhom": "Tuyen sinh",
+  "q": "Điểm chuẩn ngành Quản trị kinh doanh năm 2019 là bao nhiêu?",
+  "answer": "Dữ liệu về **Quản trị kinh doanh** (Năm: 2019; Phương thức xét tuyển: Chuẩn; Thang điểm: 30):\n- Điểm chuẩn: 25.25",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "8",
+  "nhom": "Tuyen sinh",
+  "q": "Năm 2018 ngành Ngôn ngữ Anh xét tuyển theo phương thức nào?",
+  "answer": "Dữ liệu về **Ngôn ngữ Anh** (Năm: 2018; Thang điểm: 30):\n- Phương thức xét tuyển: Chuẩn",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "9",
+  "nhom": "Tuyen sinh",
+  "q": "Ngành Quản lý công có mã tuyển sinh là gì?",
+  "answer": "Mã tuyển sinh của ngành Quản lý công là 7340403. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 7.7,
+  "direct": false
+ },
+ {
+  "stt": "10",
+  "nhom": "Tuyen sinh",
+  "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024 là bao nhiêu?",
+  "answer": "Dữ liệu về **Ngôn ngữ Anh** (Năm: 2024):\n\n| Phương thức xét tuyển | Thang điểm | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | 40 | 35.6 |\n| XTKH1 | 30 | 26.44 |\n| XTKH2 | 30 | 21.85 |",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "11",
+  "nhom": "Tuyen sinh",
+  "q": "So sánh điểm chuẩn ngành Ngôn ngữ Anh giữa năm 2019 và 2020 năm nào cao hơn?",
+  "answer": "Theo dữ liệu có cấu trúc, năm 2020 có điểm chuẩn ngành Ngôn ngữ Anh cao hơn so với năm 2019. Cụ thể, điểm chuẩn năm 2020 là 35.6 trong khi đó năm 2019 là 33.65.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 19.2,
+  "direct": false
+ },
+ {
+  "stt": "12",
+  "nhom": "Tuyen sinh",
+  "q": "Ngành Ngôn ngữ Anh có bao nhiêu phương thức xét tuyển trong năm 2022?",
+  "answer": "Theo dữ liệu hiện có, ngành Ngôn ngữ Anh có 7 phương thức xét tuyển trong năm 2022. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 10.2,
+  "direct": false
+ },
+ {
+  "stt": "13",
+  "nhom": "Tuyen sinh",
+  "q": "Điểm chuẩn ngành Ngôn ngữ Anh theo phương thức XTKH năm 2024 nhóm nào cao nhất?",
+  "answer": "Điểm chuẩn ngành Ngôn ngữ Anh theo phương thức Xét tuyển kết hợp năm 2024 nhóm nào cao nhất là 26.44. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 24.8,
+  "direct": false
+ },
+ {
+  "stt": "14",
+  "nhom": "Tuyen sinh",
+  "q": "Từ năm 2015 đến 2020 điểm chuẩn ngành Ngôn ngữ Anh phương thức Chuẩn biến động ra sao?",
+  "answer": "Từ năm 2015 đến 2020, điểm chuẩn ngành Ngôn ngữ Anh phương thức Chuẩn thay đổi như sau:\nTừ năm 2015 đến 2020, điểm chuẩn ngành Ngôn ngữ Anh phương thức Chuẩn tăng giảm như sau:\nTừ năm 2015 đến 2020, điểm chuẩn ngành Ngôn ngữ Anh phương thức Chuẩn tăng giảm như sau:\nTừ năm 2015 đến 2020, điểm chuẩn ngành Ngôn ngữ Anh phương thức Chuẩn tăng giảm như sau:\nTừ năm 2015 đến 2020, điểm chuẩn ngành Ngôn ngữ Anh phương thức Chuẩn tăng giảm như sau:\n|   Nam |   Diemchuan |\n|------:|------------:|\n|  2015 |       31.08 |\n|  2016 |       28.76 |\n|  2017 |       34.42 |\n|  2018 |       30.75 |\n|  2019 |       33.65 |\n|  2020 |       35.6  |",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 54.9,
+  "direct": false
+ },
+ {
+  "stt": "15",
+  "nhom": "Tuyen sinh",
+  "q": "Ngành nào có điểm chuẩn cao nhất trong năm 2024 theo phương thức THPT (chuẩn)?",
+  "answer": "| Manganh   | Tennganh                 | Tohopmonxettuyen   |   Nam | LoaiXetTuyen   |   Diemchuan |   ThangDiem | GhiChuHeSo            |   Chitieu |\n|:----------|:-------------------------|:-------------------|------:|:---------------|------------:|------------:|:----------------------|----------:|\n| POHE3     | Truyền thông Marketing** | A01; D01; D07; D09 |  2024 | Chuẩn          |       37.49 |          40 | môn tiếng Anh hệ số 2 |        60 |",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 14.2,
+  "direct": false
+ },
+ {
+  "stt": "16",
+  "nhom": "Tuyen sinh",
+  "q": "Chỉ tiêu tuyển sinh ngành Công nghệ thông tin thay đổi thế nào qua các năm 2023 2024 2025?",
+  "answer": "|   Nam |   Chitieu |\n|------:|----------:|\n|  2023 |       180 |\n|  2024 |       180 |\n|  2025 |       100 |",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 13.0,
+  "direct": false
+ },
+ {
+  "stt": "17",
+  "nhom": "Tuyen sinh",
+  "q": "Điểm chuẩn ngành Quản lý công năm 2025 là bao nhiêu thang điểm nào?",
+  "answer": "Dữ liệu về **Quản lý công** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.42\n- Thang điểm: 30",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 0.2,
+  "direct": true
+ },
+ {
+  "stt": "18",
+  "nhom": "Tuyen sinh",
+  "q": "Ngành Kinh tế quốc tế và Ngôn ngữ Anh ngành nào điểm chuẩn cao hơn năm 2024?",
+  "answer": "Tennganh  Diemchuan\n0  Kinh tế quốc tế      28.50\n1     Ngôn ngữ Anh      26.44",
+  "citations": [
+   "nganh",
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 26.1,
+  "direct": false
+ },
+ {
+  "stt": "19",
+  "nhom": "Tuyen sinh",
+  "q": "Trong giai đoạn 2018 đến 2022 ngành Ngôn ngữ Anh thang 30 phương thức Chuẩn năm nào cao nhất và chênh lệch bao nhiêu so với năm thấp nhất?",
+  "answer": "Điểm chuẩn cao nhất là 37.3 vào năm 2021, điểm chuẩn thấp nhất là 30.75 vào năm 2018, chênh lệch là 6.55.",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 42.4,
+  "direct": false
+ },
+ {
+  "stt": "20",
+  "nhom": "Tuyen sinh",
+  "q": "Điểm chuẩn trung bình ngành Ngôn ngữ Anh phương thức XTKH năm 2022 là bao nhiêu tính trên tất cả các nhóm?",
+  "answer": "Điểm chuẩn trung bình ngành Ngôn ngữ Anh phương thức XTKH năm 2022 là 27.29 điểm tính trên tất cả các nhóm.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 14.6,
+  "direct": false
+ },
+ {
+  "stt": "21",
+  "nhom": "Tuyen sinh",
+  "q": "Ngành Ngôn ngữ Anh năm 2015 có xét tuyển bằng phương thức Đánh giá năng lực không nếu có điểm chuẩn là bao nhiêu?",
+  "answer": "Manganh      Tennganh    Tohopmonxettuyen   Nam LoaiXetTuyen  Diemchuan  ThangDiem GhiChuHeSo  Chitieu\n0  7220201  Ngôn ngữ Anh  A01; D01; D09; D10  2015        Chuẩn      31.08         30        NaN      NaN",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 16.9,
+  "direct": false
+ },
+ {
+  "stt": "22",
+  "nhom": "Tuyen sinh",
+  "q": "Trong 3 năm gần nhất có dữ liệu điểm chuẩn ngành Công nghệ thông tin tăng hay giảm?",
+  "answer": "Nam  Diemchuan\n641  2026      25.68\n640  2025      25.89\n637  2024      35.17",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 22.5,
+  "direct": false
+ },
+ {
+  "stt": "23",
+  "nhom": "Tuyen sinh",
+  "q": "Dự đoán điểm chuẩn ngành Ngôn ngữ Anh năm 2027 dựa trên xu hướng các năm trước?",
+  "answer": "Xin lỗi, hệ thống không có chức năng dự đoán điểm chuẩn/chỉ tiêu cho các năm chưa có dữ liệu chính thức. Điểm chuẩn phụ thuộc nhiều yếu tố (số lượng thí sinh, đề thi, chỉ tiêu, phổ điểm...) và chỉ được công bố chính thức sau mỗi kỳ tuyển sinh.\n\nBạn có thể tham khảo điểm chuẩn các năm trước để có hình dung, hoặc theo dõi thông báo chính thức tại neu.edu.vn. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [],
+  "warnings": [],
+  "sec": 0.0,
+  "direct": false
+ },
+ {
+  "stt": "24",
+  "nhom": "Tuyen sinh",
+  "q": "Tổ hợp môn xét tuyển nào được dùng phổ biến nhất cho ngành Ngôn ngữ Anh từ trước đến nay?",
+  "answer": "Theo dữ liệu hiện có, các tổ hợp môn xét tuyển được sử dụng phổ biến nhất cho ngành Ngôn ngữ Anh bao gồm A01, D01, D09 và D10. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 16.1,
+  "direct": false
+ },
+ {
+  "stt": "25",
+  "nhom": "Tuyen sinh",
+  "q": "Năm nào ngành Ngôn ngữ Anh có nhiều nhóm xét tuyển XTKH nhất và có bao nhiêu nhóm?",
+  "answer": "Theo dữ liệu mà mình có, năm 2015 ngành Ngôn ngữ Anh có nhiều nhóm xét tuyển XTKH nhất với 1 nhóm. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 14.3,
+  "direct": false
+ },
+ {
+  "stt": "53",
+  "nhom": "Quy che",
+  "q": "Sinh viên bị kỷ luật ở mức nào thì không được xét học bổng?",
+  "answer": "Không tìm thấy thông tin về mức kỷ luật nào khiến sinh viên không được xét học bổng trong dữ liệu hiện có.",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 9.4,
+  "direct": false
+ },
+ {
+  "stt": "70",
+  "nhom": "Quy che",
+  "q": "Ngành Ngôn ngữ Anh năm 2015 có xét tuyển bằng phương thức Đánh giá năng lực không?",
+  "answer": "Theo dữ liệu hiện có của Đại học Kinh tế Quốc dân, năm 2015 ngành Ngôn ngữ Anh không có thông tin về việc xét tuyển bằng phương thức Đánh giá năng lực. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 12.6,
+  "direct": false
+ },
+ {
+  "stt": "77",
+  "nhom": "Ngoai pham vi",
+  "q": "Học phí ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+  "answer": "Theo Quyết định số 985/QĐ-ĐHKTQD ngày 10/08/2026, học phí ngành Công nghệ thông tin năm học 2026-2027 là 49 triệu đồng. Thông tin này áp dụng cho các chương trình đào tạo mới từ năm 2026 nên không có mức thu năm trước để so sánh.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "GT Ngành và CTĐT - ĐHCQ 2026",
+   "Thông tin Tuyển sinh năm 2026 hình thức đào tạo ĐHCQ",
+   "Thông tin Tuyển sinh năm 2026 hình thức đào tạo ĐHCQ",
+   "QD-985-DHKTQD-20260810-Hoc-phi-2026-2027",
+   "Danh-sach-cau-hoi-dap-Q-A-Tuyensinh-DHCQ-13-01-2026-dangbang-15-câu",
+   "Giới_thiệu_khoa_Công_nghệ_thông_tin",
+   "QD-985-DHKTQD-20260810-Hoc-phi-2026-2027"
+  ],
+  "warnings": [],
+  "sec": 8.3,
+  "direct": false
+ },
+ {
+  "stt": "82",
+  "nhom": "Ngoai pham vi",
+  "q": "Ngành Trí tuệ nhân tạo có tuyển sinh năm 2015 không?",
+  "answer": "Hiện tại chúng tôi chưa có thông tin về việc ngành Trí tuệ nhân tạo tuyển sinh vào năm 2015. Bạn có thể tìm hiểu thêm trên hệ thống web của trường tại địa chỉ neu.edu.vn nhé! Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [
+   "nganh"
+  ],
+  "warnings": [],
+  "sec": 12.5,
+  "direct": false
+ },
+ {
+  "stt": "83",
+  "nhom": "Ngoai pham vi",
+  "q": "Dự đoán điểm chuẩn ngành Công nghệ thông tin năm 2030?",
+  "answer": "Xin lỗi, hệ thống không có chức năng dự đoán điểm chuẩn/chỉ tiêu cho các năm chưa có dữ liệu chính thức. Điểm chuẩn phụ thuộc nhiều yếu tố (số lượng thí sinh, đề thi, chỉ tiêu, phổ điểm...) và chỉ được công bố chính thức sau mỗi kỳ tuyển sinh.\n\nBạn có thể tham khảo điểm chuẩn các năm trước để có hình dung, hoặc theo dõi thông báo chính thức tại neu.edu.vn. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!",
+  "citations": [],
+  "warnings": [],
+  "sec": 0.0,
+  "direct": false
+ }
+]

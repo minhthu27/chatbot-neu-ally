@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 echo "=== Unit tests (không cần Ollama) ==="
-python -m unittest discover -s tests -p "test_*.py" -v
+python -m unittest discover -s tests -t . -p "test_*.py" -v
 echo ""
 echo "✅ Tất cả unit tests PASS"
 echo ""

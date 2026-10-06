@@ -41,3 +41,30 @@ def extract_manganh_codes(text: str) -> list[str]:
 
 def extract_emails(text: str) -> list[str]:
     return EMAIL.findall(text)
+
+
+# [N1/V3.2] Mở rộng viết tắt (CNTT -> Công nghệ thông tin) TRƯỚC khi matcher/
+# router/RAG xử lý. Từ điển do admin khai báo trong general_config.json khóa
+# "abbreviations" — 1 chỗ dùng chung cho MỌI bảng + RAG. KHÔNG tự sinh viết tắt
+# từ chữ đầu (KT = Kinh tế/Kế toán/Kiểm toán -> khớp sai).
+ABBR_MIN_LEN = 3
+
+
+def expand_abbreviations(text: str, abbr_map) -> str:
+    """Thay viết tắt (đúng ranh giới từ, không phân biệt hoa thường) bằng
+    "Tên đầy đủ (VIẾT_TẮT)" — giữ lại viết tắt để BM25/acronym-boost của RAG
+    vẫn dùng được. Bỏ qua nếu câu đã có tên đầy đủ, hoặc khóa < 3 ký tự."""
+    from multi_entity_matcher import normalize_vn, _contains_word
+    if not text or not isinstance(abbr_map, dict) or not abbr_map:
+        return text
+    items = [(a.strip(), f.strip()) for a, f in abbr_map.items()
+             if isinstance(a, str) and isinstance(f, str) and a.strip() and f.strip()]
+    items.sort(key=lambda x: len(x[0]), reverse=True)   # HTTTQL trước HTTT
+    for abbr, full in items:
+        if len(normalize_vn(abbr)) < ABBR_MIN_LEN:
+            continue
+        if _contains_word(normalize_vn(text), normalize_vn(full)):
+            continue
+        pattern = re.compile(r"(?<!\w)" + re.escape(abbr) + r"(?!\w)", re.IGNORECASE)
+        text = pattern.sub(lambda m: f"{full} ({m.group(0)})", text)
+    return text

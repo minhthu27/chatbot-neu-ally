@@ -207,10 +207,17 @@ const ICONS = {
 };
 
 // ============ CẤU HÌNH / DANH TÍNH ============
+// [N1] URL mặc định suy ra từ host đang mở trang (máy ngoài mạng không gọi nhầm
+// 127.0.0.1 của chính họ). Mở bằng file:// thì rơi về 127.0.0.1.
+function defaultUrl(port){
+  const h = location.hostname;
+  if(!h) return 'http://127.0.0.1:' + port;
+  return (location.protocol === 'https:' ? 'https:' : 'http:') + '//' + h + ':' + port;
+}
 function getCfg(){
   return {
-    chatUrl:  (localStorage.getItem('chatUrl')  || 'http://127.0.0.1:8018').replace(/\/$/,''),
-    adminUrl: (localStorage.getItem('adminUrl') || 'http://127.0.0.1:8019').replace(/\/$/,''),
+    chatUrl:  (localStorage.getItem('chatUrl')  || defaultUrl(8018)).replace(/\/$/,''),
+    adminUrl: (localStorage.getItem('adminUrl') || defaultUrl(8019)).replace(/\/$/,''),
     apiKey:   localStorage.getItem('apiKey') || '',
     userName: localStorage.getItem('userName') || '',
     userEmail: localStorage.getItem('userEmail') || '',
@@ -488,8 +495,15 @@ const rawHtml = window.marked ? marked.parse(md) : escHtml(md).replace(/\n/g, '<
 const html = safeHtml(rawHtml);   // ← sanitize ngay sau khi parse
     let citeHtml = '';
     if(data.citations && data.citations.length){
-      citeHtml = '<div class="citations">Nguồn: ' + data.citations.map(ct =>
-        escHtml([ct.loai_van_ban, ct.so_hieu, ct.source_file].filter(Boolean).join(' - '))).join(' · ') + '</div>';
+      // Citation bảng không có loai_van_ban/so_hieu -> hiện tên bảng (trước đây ra "Nguồn: " rỗng)
+      const labels = [...new Set(data.citations.map(ct => ct.kind === 'table'
+        ? 'Bảng dữ liệu ' + (ct.table || '')
+        : [ct.loai_van_ban, ct.so_hieu, ct.source_file].filter(Boolean).join(' - ')).filter(Boolean))];
+      if(labels.length) citeHtml = '<div class="citations">Nguồn: ' + labels.map(escHtml).join(' · ') + '</div>';
+    }
+    // [K2] Câu trả lời do admin duyệt -> gắn nhãn
+    if(data.meta && data.meta.source === 'approved'){
+      citeHtml = '<div class="citations" style="color:#16a34a">✓ Câu trả lời đã được cán bộ nhà trường duyệt</div>' + citeHtml;
     }
     const msgId = 'm_' + Date.now();
     thinkingWrap.remove();

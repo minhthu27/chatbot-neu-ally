@@ -1,0 +1,28 @@
+nohup: ignoring input
+/home/thaop06/chatbot_test/api8923.py:46: DeprecationWarning: `langchain-community` is being sunset and is no longer actively maintained. See https://github.com/langchain-ai/langchain-community/issues/674 for details and migration guidance toward standalone integration packages.
+  from langchain_community.vectorstores import FAISS
+/home/thaop06/chatbot_test/api8923.py:49: DeprecationWarning: `langchain-experimental` is being sunset and is no longer actively maintained. See https://github.com/langchain-ai/langchain-experimental/issues/87 for details.
+  from langchain_experimental.agents import create_pandas_dataframe_agent
+2026-10-06 03:26:33,101 [INFO] faiss.loader: Loading faiss with AVX512 support.
+2026-10-06 03:26:33,101 [INFO] faiss.loader: Could not load library with AVX512 support due to:
+ModuleNotFoundError("No module named 'faiss.swigfaiss_avx512'")
+2026-10-06 03:26:33,101 [INFO] faiss.loader: Loading faiss with AVX2 support.
+2026-10-06 03:26:33,101 [INFO] faiss.loader: Could not load library with AVX2 support due to:
+ModuleNotFoundError("No module named 'faiss.swigfaiss_avx2'")
+2026-10-06 03:26:33,101 [INFO] faiss.loader: Loading faiss.
+2026-10-06 03:26:33,124 [INFO] faiss.loader: Successfully loaded faiss.
+-> Đã (re)load FAISS index tại /home/thaop06/chatbot_test/data/processed/vectorstore: {'loaded': True, 'chunks': 4636, 'loai_van_ban': 10, 'so_hieu': 24, 'entities': 304}
+ * Serving Flask app 'api8923'
+ * Debug mode: off
+2026-10-06 03:26:33,552 [INFO] werkzeug: [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:8923
+ * Running on http://10.2.13.53:8923
+2026-10-06 03:26:33,552 [INFO] werkzeug: [33mPress CTRL+C to quit[0m
+2026-10-06 03:26:44,015 [INFO] werkzeug: 127.0.0.1 - - [06/Oct/2026 03:26:44] "GET /metadata HTTP/1.1" 200 -
+2026-10-06 03:27:02,614 [INFO] werkzeug: 127.0.0.1 - - [06/Oct/2026 03:27:02] "OPTIONS /ask HTTP/1.1" 200 -
+2026-10-06 03:27:02,841 [INFO] api8923: [TRACE] {"question_len": 41, "eval_requested": false, "eval_effective": false, "path": "table", "entities": [["nganh", "7480201"]], "direct_answer": true, "reused_session_context": false, "index_version": "6f4d3ac3b445", "top_k_chunks": [], "response_time_ms": 167.04463958740234}
+2026-10-06 03:27:02,841 [INFO] werkzeug: 127.0.0.1 - - [06/Oct/2026 03:27:02] "POST /ask HTTP/1.1" 200 -
+2026-10-06 03:27:55,668 [INFO] werkzeug: 127.0.0.1 - - [06/Oct/2026 03:27:55] "OPTIONS /ask HTTP/1.1" 200 -
+2026-10-06 03:27:55,954 [INFO] api8923: [TRACE] {"question_len": 41, "eval_requested": false, "eval_effective": false, "path": "table", "k2_key": "diem chuan cong nghe thong tin 2025", "k2_stale": ["Dữ liệu bảng nganh đã thay đổi"], "entities": [["nganh", "7480201"]], "direct_answer": true, "reused_session_context": false, "index_version": "6f4d3ac3b445", "top_k_chunks": [], "response_time_ms": 220.28231620788574}
+2026-10-06 03:27:55,955 [INFO] werkzeug: 127.0.0.1 - - [06/Oct/2026 03:27:55] "POST /ask HTTP/1.1" 200 -

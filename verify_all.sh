@@ -59,7 +59,7 @@ else
 fi
 
 # #3d
-if grep -qF 'citations: list = None' api8018.py; then
+if grep -qE 'def log_feedback\(.*' api8018.py && grep -qF 'citations=None, answer_warnings=None' api8018.py; then
   ok "#3d: log_feedback nhận citations"
 else
   ko "#3d: chưa apply"

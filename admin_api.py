@@ -21,6 +21,7 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from json_store import update_json, read_json_safe, atomic_write_json, JsonCorruptError
 import source_checksum   # [GĐ2-B2/K1] checksum nguồn dùng chung với api8018
+import approved_answers as k2   # [K2] câu trả lời đã duyệt
 from chunk_status import TRANG_THAI_CHO_DUYET, TRANG_THAI_HOP_LE, update_chunk_file
 
 load_dotenv()
@@ -1838,6 +1839,16 @@ def list_faq():
     total = len(items)
     start = (page - 1) * page_size
     page_items = items[start:start + page_size]
+    # [K2] Gắn trạng thái duyệt (chỉ cho trang hiện tại — tính checksum sống).
+    if any(it.get("k2_key") for it in page_items):
+        try:
+            k2_data = read_json_safe(k2.APPROVED_PATH, dict)
+            tbl_fn, chunk_fn, fp = _k2_table_checksum_fn(), k2.chunk_sha_lookup(), k2.read_index_fingerprint()
+            for it in page_items:
+                if it.get("k2_key"):
+                    it["k2"] = _k2_state(k2_data.get(it["k2_key"]), tbl_fn, chunk_fn, fp)
+        except Exception as e:
+            print(f"[K2] không gắn được trạng thái duyệt: {e}", file=sys.stderr)
     return jsonify({
         "items": page_items, "total": total, "page": page, "page_size": page_size,
         "total_all": len(data), "total_chua_sua": total_chua_sua,
@@ -1877,6 +1888,67 @@ def update_faq_status():
     except JsonCorruptError as e:
         return jsonify({"error": f"FAQ log hỏng: {e}"}), 500
     return jsonify({"ok": True, "key": key, "item": data[key]})
+
+FAQ_DELETED_LOG_PATH = PROCESSED / "conflict" / "faq_log_deleted.jsonl"
+
+
+@app.route("/admin/faq/delete", methods=["POST"])
+def delete_faq_item():
+    """Xóa 1 câu khỏi danh sách FAQ (vd câu trả lời sai đã được sửa, không muốn
+    hiện nữa). Bản ghi bị xóa được lưu nguyên vào faq_log_deleted.jsonl (audit,
+    khôi phục tay được). Nếu câu hỏi được hỏi lại, nó xuất hiện lại như mục mới.
+    Câu đang có câu trả lời ĐÃ DUYỆT (K2) còn hiệu lực -> 409 need_confirm; gửi
+    lại confirm=true thì HỦY DUYỆT rồi mới xóa (tránh bản duyệt mồ côi, không
+    còn chỗ quản lý trên UI)."""
+    err = _check_auth()
+    if err: return err
+    body = request.get_json(silent=True) or {}
+    key = (body.get("key") or "").strip()
+    by = _k1_str(body.get("approved_by"), 100) or "admin"
+    if not key:
+        return jsonify({"error": "Thiếu key"}), 400
+    try:
+        entry = _read_faq().get(key)
+    except JsonCorruptError as e:
+        return jsonify({"error": f"FAQ log hỏng: {e}"}), 500
+    if not entry:
+        return jsonify({"error": "Không tìm thấy câu hỏi này"}), 404
+
+    k2_key = entry.get("k2_key")
+    k2_active = False
+    if k2_key:
+        try:
+            rec = read_json_safe(k2.APPROVED_PATH, dict).get(k2_key)
+            k2_active = bool(rec and not rec.get("revoked"))
+        except JsonCorruptError as e:
+            return jsonify({"error": f"approved_answers.json hỏng: {e}"}), 500
+    if k2_active and body.get("confirm") is not True:
+        return jsonify({"need_confirm": True,
+                        "warnings": ["Câu này đang có câu trả lời ĐÃ DUYỆT — xóa sẽ HỦY DUYỆT luôn "
+                                     "(chatbot quay lại tự trả lời câu hỏi này)."]}), 409
+    if k2_active:
+        try:
+            k2.revoke(k2_key, by, lock=_k2_lock)
+        except JsonCorruptError as e:
+            return jsonify({"error": f"approved_answers.json hỏng: {e}"}), 500
+
+    removed = {}
+
+    def _apply(data):
+        if key in data:
+            removed["entry"] = data.pop(key)
+        return data
+    try:
+        _update_faq(_apply)
+    except JsonCorruptError as e:
+        return jsonify({"error": f"FAQ log hỏng: {e}"}), 500
+    if "entry" in removed:
+        with open(FAQ_DELETED_LOG_PATH, "a", encoding="utf-8") as fp:
+            fp.write(json.dumps({"key": key, "deleted_at": datetime.now(timezone.utc).isoformat(),
+                                 "deleted_by": by, "k2_revoked": k2_active,
+                                 "entry": removed["entry"]}, ensure_ascii=False) + "\n")
+    return jsonify({"ok": True, "key": key, "k2_revoked": k2_active})
+
 
 # ============================================================
 # [GĐ2-B2 / K1] NGUỒN ĐÃ DUYỆT (đọc-only) — approvals.json
@@ -2084,88 +2156,259 @@ def k1_approve_source():
                     "approval": _k1_public_approval(record)})
 
 
-@app.route("/admin/faq/push-to-rag", methods=["POST"])
-def push_faq_to_rag():
-    """Admin sửa câu trả lời → đưa nội dung đã chỉnh vào RAG để lần sau
-    chatbot không sai lại. Dùng CÙNG cơ chế với /admin/feedback/push-to-rag
-    (tạo file .md tạm → check-file → chunk hóa → rebuild FAISS).
-    """
+# ============================================================
+# [K2] DUYỆT CÂU TRẢ LỜI — có hiệu lực ngay ở api8018 (đọc file theo mtime),
+# tự ngừng dùng khi nguồn (dòng bảng / chunk / index RAG) thay đổi.
+# Rollback: xóa khối này + approved_answers.json (chat không phụ thuộc).
+# ============================================================
+_k2_lock = threading.Lock()
+
+
+def _k2_abbr() -> dict:
+    """Đọc trực tiếp general_config.json (admin_api không có reload-index)."""
+    try:
+        cfg = json.loads((BASE / "general_config.json").read_text(encoding="utf-8"))
+        a = cfg.get("abbreviations")
+        return a if isinstance(a, dict) else {}
+    except Exception:
+        return {}
+
+
+def _k2_table_checksum_fn():
+    registry, cache = _k1_registry(), {}
+
+    def fn(table, pk_ref, scope):
+        cfg, df = _k1_table(registry, table, cache)
+        if cfg is None or df is None:
+            return None
+        if scope == "table" or not pk_ref:
+            return source_checksum.table_checksum(table, cfg, df)["checksum"]
+        real_pk = source_checksum.resolve_pk_ref(df, cfg, pk_ref)
+        if real_pk is None:
+            return None
+        return source_checksum.rows_checksum(table, cfg, df, real_pk)["checksum"]
+    return fn
+
+
+def _k2_state(rec, tbl_fn=None, chunk_fn=None, index_fp=None) -> dict:
+    if not rec:
+        return None
+    if rec.get("revoked"):
+        state, reasons = k2.STATE_REVOKED, []
+    else:
+        reasons = k2.stale_reasons(rec, tbl_fn or _k2_table_checksum_fn(),
+                                   chunk_fn or k2.chunk_sha_lookup(),
+                                   index_fp if index_fp is not None else k2.read_index_fingerprint())
+        state = k2.STATE_STALE if reasons else k2.STATE_OK
+    src = rec.get("sources") or {}
+    return {"key": rec.get("key"), "state": state, "reasons": reasons,
+            "version": rec.get("version"), "approved_at": rec.get("approved_at"),
+            "approved_by": rec.get("approved_by"), "answer": rec.get("answer"),
+            "variants": rec.get("variants") or [], "question": rec.get("question"),
+            "faq_key": rec.get("faq_key"), "n_tables": len(src.get("tables") or []),
+            "n_chunks": len(src.get("chunks") or [])}
+
+
+@app.route("/admin/faq/approve", methods=["POST"])
+def k2_approve():
+    """Body: {key (FAQ), answer, variants[], approved_by, note, confirm}.
+    Cảnh báo (nội dung dài/nhiều email-SĐT, dữ liệu nguồn đã đổi so với lúc
+    chatbot trả lời, đoạn tài liệu không còn, không có nguồn) -> 409 kèm
+    warnings; admin xem rồi gửi lại với confirm=true. Không bao giờ duyệt ngầm."""
     err = _check_auth()
     if err: return err
-    _cleanup_old_jobs()
+    body = request.get_json(silent=True) or {}
+    faq_key = (body.get("key") or "").strip()
+    answer = (body.get("answer") or "").strip()
+    if not faq_key or not answer:
+        return jsonify({"error": "Thiếu key hoặc nội dung câu trả lời"}), 400
+    if len(answer) > k2.MAX_ANSWER_CHARS * 2:
+        return jsonify({"error": f"Nội dung quá dài ({len(answer)} ký tự)."}), 400
+    variants = [v.strip() for v in (body.get("variants") or []) if isinstance(v, str) and v.strip()]
+    variants = variants[:k2.MAX_VARIANTS]
+    approved_by = _k1_str(body.get("approved_by"), 100) or "admin"
+    note = body.get("note").strip()[:1000] if isinstance(body.get("note"), str) else ""
+    try:
+        entry = _read_faq().get(faq_key)
+    except JsonCorruptError as e:
+        return jsonify({"error": f"FAQ log hỏng: {e}"}), 500
+    if not entry:
+        return jsonify({"error": "Không tìm thấy câu hỏi này trong FAQ log"}), 404
+
+    abbr = _k2_abbr()
+    question = entry.get("question_display") or faq_key
+    qkey = k2.question_key(question, abbr)
+    warnings = list(k2.content_warnings(answer))
+
+    # Nguồn = citation của lần trả lời gần nhất; checksum lấy THEO DỮ LIỆU HIỆN TẠI
+    # (admin duyệt trên dữ liệu hiện tại — tab FAQ hiển thị giá trị sống qua K1).
+    tbl_fn, chunk_fn = _k2_table_checksum_fn(), k2.chunk_sha_lookup()
+    tables, chunks = [], []
+    for c in entry.get("citations") or []:
+        if not isinstance(c, dict):
+            continue
+        if c.get("kind") == "table":
+            scope = "table" if (c.get("scope") == "table" or not c.get("pk")) else "rows"
+            cur = tbl_fn(c.get("table"), c.get("pk"), scope)
+            if cur is None:
+                warnings.append(f"Bản ghi nguồn {c.get('table')}/{c.get('pk')} không còn trong bảng.")
+                continue
+            if c.get("checksum") and c.get("checksum") != cur:
+                warnings.append(f"Dữ liệu bảng {c.get('table')} đã đổi kể từ lúc chatbot trả lời — "
+                                f"kiểm tra lại nội dung với giá trị hiện tại.")
+            tables.append({"table": c.get("table"), "pk": c.get("pk"), "scope": scope, "checksum": cur})
+        elif c.get("chunk_id"):
+            sha = chunk_fn(c["chunk_id"])
+            if sha is None:
+                warnings.append(f"Đoạn tài liệu {c['chunk_id']} không còn trong kho.")
+                continue
+            chunks.append({"chunk_id": c["chunk_id"], "source_file": c.get("source_file"), "sha": sha})
+    if not tables and not chunks:
+        warnings.append("Câu trả lời không gắn với nguồn nào — hệ thống KHÔNG tự phát hiện được "
+                        "khi thông tin này lỗi thời, cần tự rà soát định kỳ.")
+
+    if warnings and body.get("confirm") is not True:
+        return jsonify({"need_confirm": True, "warnings": warnings, "question_key": qkey}), 409
+
+    record = {
+        "key": qkey, "faq_key": faq_key, "question": question,
+        "variants": variants, "variant_keys": [k2.question_key(v, abbr) for v in variants],
+        "answer": answer, "citations": entry.get("citations") or [],
+        "sources": {"tables": tables, "chunks": chunks},
+        "index_fp": k2.read_index_fingerprint(),
+        "approved_by": approved_by, "approved_at": datetime.now(timezone.utc).isoformat(),
+        "note": note, "warnings_at_approval": warnings,
+    }
+    try:
+        saved = k2.save_approval(record, lock=_k2_lock)
+    except JsonCorruptError as e:
+        return jsonify({"error": f"approved_answers.json hỏng, KHÔNG ghi đè: {e}"}), 500
+
+    edited = answer.strip() != (entry.get("last_answer") or "").strip()
+
+    def _apply(data):
+        it = data.get(faq_key)
+        if it:
+            it["k2_key"] = qkey
+            it["status"] = "da_sua" if edited else "da_phu_hop"
+            it["warning_resolved_at"] = datetime.now(timezone.utc).isoformat()
+            stamp = datetime.now().strftime('%Y-%m-%d %H:%M')
+            it["note"] = ((it.get("note") or "").strip() +
+                          f"\n[AUTO {stamp}] Đã duyệt câu trả lời (v{saved.get('version')}) "
+                          f"bởi {approved_by}").strip()
+        return data
+    try:
+        _update_faq(_apply)
+    except JsonCorruptError:
+        pass
+    return jsonify({"ok": True, "approval": _k2_state(saved, tbl_fn, chunk_fn)})
+
+
+@app.route("/admin/faq/unapprove", methods=["POST"])
+def k2_unapprove():
+    err = _check_auth()
+    if err: return err
+    body = request.get_json(silent=True) or {}
+    key = (body.get("k2_key") or "").strip()
+    if not key and body.get("key"):
+        try:
+            key = (_read_faq().get(body["key"]) or {}).get("k2_key") or ""
+        except JsonCorruptError as e:
+            return jsonify({"error": f"FAQ log hỏng: {e}"}), 500
+    if not key:
+        return jsonify({"error": "Câu hỏi này chưa được duyệt"}), 404
+    by = _k1_str(body.get("approved_by"), 100) or "admin"
+    try:
+        ok = k2.revoke(key, by, lock=_k2_lock)
+    except JsonCorruptError as e:
+        return jsonify({"error": f"approved_answers.json hỏng: {e}"}), 500
+    if not ok:
+        return jsonify({"error": "Không tìm thấy bản duyệt còn hiệu lực"}), 404
+    return jsonify({"ok": True, "k2_key": key, "state": k2.STATE_REVOKED})
+
+
+@app.route("/admin/approved-answers", methods=["GET"])
+def k2_list():
+    err = _check_auth()
+    if err: return err
+    try:
+        data = read_json_safe(k2.APPROVED_PATH, dict)
+    except JsonCorruptError as e:
+        return jsonify({"error": f"approved_answers.json hỏng: {e}"}), 500
+    tbl_fn, chunk_fn, fp = _k2_table_checksum_fn(), k2.chunk_sha_lookup(), k2.read_index_fingerprint()
+    items = [_k2_state(r, tbl_fn, chunk_fn, fp) for r in data.values()]
+    order = {k2.STATE_STALE: 0, k2.STATE_OK: 1, k2.STATE_REVOKED: 2}
+    items.sort(key=lambda x: (order.get(x["state"], 3), x.get("approved_at") or ""))
+    return jsonify({"ok": True, "items": items,
+                    "counts": {s: sum(1 for i in items if i["state"] == s) for s in order}})
+
+
+# [K2/minh bạch] "Bổ sung vào RAG" KHÔNG còn tự duyệt ngầm (--auto=safe đã từng
+# âm thầm chuyển chunk gốc sang 'thay_the' — sự cố 05/10). Giờ chỉ TẠO VĂN BẢN
+# NHÁP trong data/raw/md/ -> hiện ở tab Tài liệu như mọi văn bản khác; admin đi
+# qua đúng luồng Prepare -> Generate -> Finalize -> Kiểm tra xung đột (xem & quyết
+# từng thay đổi) -> Đưa vào RAG.
+RAG_DRAFT_MAX_CHARS = 20000
+
+
+def _create_rag_draft(title: str, content: str, origin: str):
+    """Trả (base_name, None) hoặc (None, (http_status, error))."""
+    if len(content) > RAG_DRAFT_MAX_CHARS:
+        return None, (400, f"Nội dung dài {len(content)} ký tự — tài liệu bổ sung tối đa "
+                           f"{RAG_DRAFT_MAX_CHARS} ký tự. Rút gọn, không dán danh sách dài.")
+    base_name = re.sub(r"[/\\\"'<>:|?*]", "", title)
+    base_name = re.sub(r"\s+", " ", base_name).strip()[:150]
+    if not base_name:
+        return None, (400, "Tiêu đề không hợp lệ")
+    if base_name in _get_manifest() or any(
+            (folder / f"{base_name}{ext}").exists()
+            for folder in RAW_FOLDERS.values() for ext in (".md", ".pdf", ".docx", ".doc", ".txt")):
+        return None, (409, f"Đã có văn bản tên '{base_name}' — đổi tiêu đề khác.")
+    body = content if content.lstrip().startswith("#") else f"# {title}\n\n{content}"
+    # Không chèn chú thích nguồn vào file (pipeline có thể đưa vào nội dung chunk);
+    # nguồn gốc ghi ở note của mục FAQ/Phản hồi + log server.
+    (RAW_FOLDERS["md"] / f"{base_name}.md").write_text(body + "\n", encoding="utf-8")
+    print(f"[RAG draft] tạo '{base_name}.md' từ {origin}", file=sys.stderr)
+    return base_name, None
+
+
+@app.route("/admin/faq/push-to-rag", methods=["POST"])
+def push_faq_to_rag():
+    """Tạo văn bản nháp từ nội dung admin sửa ở tab FAQ (xem _create_rag_draft)."""
+    err = _check_auth()
+    if err: return err
     body = request.get_json(silent=True) or {}
     faq_key = (body.get("key") or "").strip()
     title   = (body.get("title") or "").strip()
     content = (body.get("content") or "").strip()
     if not faq_key or not title or not content:
         return jsonify({"error": "Thiếu key, title hoặc content"}), 400
-
-    # Xác nhận entry FAQ tồn tại
-    faq_data = _load_faq()
+    try:
+        faq_data = _read_faq()
+    except JsonCorruptError as e:
+        return jsonify({"error": f"FAQ log hỏng: {e}"}), 500
     if faq_key not in faq_data:
         return jsonify({"error": "Không tìm thấy câu hỏi này trong FAQ log"}), 404
+    base_name, error = _create_rag_draft(title, content, f"FAQ: {faq_key}")
+    if error:
+        return jsonify({"error": error[1]}), error[0]
 
-    base_name = re.sub(r"[/\\\"']", "", title)
-    base_name = re.sub(r"\s+", " ", base_name).strip()
-    tmp_dir = RAW_FOLDERS["md"] / "_faq_tmp"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    tmp_md = tmp_dir / f"{base_name}.md"
-    tmp_md.write_text(content, encoding="utf-8")
+    def _apply(data):
+        it = data.get(faq_key)
+        if it:
+            it["pushed_base_name"] = base_name
+            it["edited_title"] = title
+            it["edited_content"] = content
+            stamp = datetime.now().strftime('%Y-%m-%d %H:%M')
+            it["note"] = ((it.get("note") or "").strip() +
+                          f"\n[AUTO {stamp}] Đã tạo văn bản nháp '{base_name}' — xử lý tiếp ở tab Tài liệu").strip()
+        return data
+    try:
+        _update_faq(_apply)
+    except JsonCorruptError:
+        pass
+    return jsonify({"ok": True, "draft": True, "base_name": base_name})
 
-    job_id = str(uuid.uuid4())
-    with _jobs_lock:
-        _jobs[job_id] = {
-            "status": "queued", "log": [], "ok": None, "returncode": None,
-            "base_name": base_name, "step": "push-faq-to-rag",
-            "started_at": time.time(), "result": None,
-        }
-
-    def worker():
-        with _jobs_lock:
-            _jobs[job_id]["log"].append(
-                f"▶ Đưa nội dung đã sửa từ FAQ '{faq_key}' vào RAG, "
-                f"tên văn bản: '{base_name}'...")
-            _jobs[job_id]["status"] = "running"
-        cmd = [sys.executable, "conflict_detection.py",
-               "check-file", str(tmp_md), base_name, "--auto=safe"]
-        env = os.environ.copy()
-        env["PYTHONUNBUFFERED"] = "1"; env["PYTHONIOENCODING"] = "utf-8"
-        proc = subprocess.Popen(cmd, cwd=str(BASE), stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                text=True, encoding="utf-8", errors="replace",
-                                bufsize=1, env=env)
-        for line in iter(proc.stdout.readline, ""):
-            with _jobs_lock: _jobs[job_id]["log"].append(line.rstrip("\n"))
-        proc.wait(timeout=1800)
-        ok = proc.returncode == 0
-
-        # Sau khi đẩy vào RAG thành công → cập nhật FAQ entry:
-        #   - đánh dấu đã sửa + clear warnings + ghi mốc
-        if ok:
-            def _apply(data):
-                if faq_key not in data:
-                    return data
-                item = data[faq_key]
-                item["status"] = "da_sua"
-                item["warning_resolved_at"] = datetime.now(timezone.utc).isoformat()
-                item["pushed_base_name"] = base_name
-                item["edited_title"] = title
-                item["edited_content"] = content
-                man = (f"[AUTO {datetime.now().strftime('%Y-%m-%d %H:%M')}] "
-                        f"Đã đưa vào RAG: '{base_name}'")
-                item["note"] = ((item.get("note") or "").strip() + "\n" + man).strip()
-                return data
-            try:
-                _update_faq(_apply)
-            except JsonCorruptError:
-                pass  # đã log trong json_store; job vẫn thành công (RAG đã rebuild)
-        with _jobs_lock:
-            _jobs[job_id]["ok"] = ok
-            _jobs[job_id]["status"] = "done"
-            _jobs[job_id]["returncode"] = proc.returncode
-
-    threading.Thread(target=worker, daemon=True).start()
-    return jsonify({"ok": True, "job_id": job_id, "base_name": base_name})
 
 @app.route("/admin/feedback", methods=["GET"])
 def list_feedback():
@@ -2237,75 +2480,38 @@ def update_feedback_status():
 
 @app.route("/admin/feedback/push-to-rag", methods=["POST"])
 def push_feedback_to_rag():
+    """Tạo văn bản nháp từ nội dung admin sửa ở tab Phản hồi (xem _create_rag_draft)."""
     err = _check_auth()
     if err: return err
-    _cleanup_old_jobs()
     body = request.get_json(silent=True) or {}
     fid = body.get("id")
     title = (body.get("title") or "").strip()
     content = (body.get("content") or "").strip()
     if not fid or not title or not content:
         return jsonify({"error": "Thiếu id, title hoặc content"}), 400
-    items = _load_feedback()
-    item = next((it for it in items if it.get("id") == fid), None)
-    if not item:
+    try:
+        items = _read_feedback()
+    except JsonCorruptError as e:
+        return jsonify({"error": f"Feedback log hỏng: {e}"}), 500
+    if not next((it for it in items if it.get("id") == fid), None):
         return jsonify({"error": "Không tìm thấy phản hồi này"}), 404
+    base_name, error = _create_rag_draft(title, content, f"Phản hồi: {fid}")
+    if error:
+        return jsonify({"error": error[1]}), error[0]
 
-    base_name = re.sub(r"[/\\\"']", "", title)
-    base_name = re.sub(r"\s+", " ", base_name).strip()
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    tmp_dir = RAW_FOLDERS["md"] / "_feedback_tmp"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    tmp_md = tmp_dir / f"{base_name}.md"
-    tmp_md.write_text(content, encoding="utf-8")
-
-    job_id = str(uuid.uuid4())
-    with _jobs_lock:
-        _jobs[job_id] = {"status": "queued", "log": [], "ok": None, "returncode": None,
-                          "base_name": base_name, "step": "push-feedback-to-rag",
-                          "started_at": time.time(), "result": None}
-
-    def worker():
-        with _jobs_lock:
-            _jobs[job_id]["log"].append(f"▶ Đưa nội dung đã sửa từ phản hồi '{fid}' vào RAG, tên văn bản: "
-                                          f"'{base_name}'...")
-            _jobs[job_id]["status"] = "running"
-        cmd = [sys.executable, "conflict_detection.py", "check-file", str(tmp_md), base_name, "--auto=safe"]
-        env = os.environ.copy()
-        env["PYTHONUNBUFFERED"] = "1"; env["PYTHONIOENCODING"] = "utf-8"
-        proc = subprocess.Popen(cmd, cwd=str(BASE), stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                text=True, encoding="utf-8", errors="replace",
-                                bufsize=1, env=env)
-        for line in iter(proc.stdout.readline, ""):
-            with _jobs_lock: _jobs[job_id]["log"].append(line.rstrip("\n"))
-        proc.wait(timeout=1800)
-        ok = proc.returncode == 0
-        if ok:
-            def _apply(items):
-                for it in items:
-                    if it.get("id") == fid:
-                        it["status"] = "da_xu_ly"
-                        it["edited_title"] = title
-                        it["edited_content"] = content
-                        it["pushed_base_name"] = base_name
-                        break
-                return items
-            try:
-                _update_feedback(_apply)
-            except JsonCorruptError as e:
-                with _jobs_lock:
-                    _jobs[job_id]["log"].append(
-                        f"[CẢNH BÁO] Đã đẩy vào RAG thành công nhưng KHÔNG ghi được "
-                        f"trạng thái 'da_xu_ly' vào feedback log: {e}"
-                    )
-        with _jobs_lock:
-            _jobs[job_id]["ok"] = ok
-            _jobs[job_id]["status"] = "done"
-            _jobs[job_id]["returncode"] = proc.returncode
-
-    threading.Thread(target=worker, daemon=True).start()
-    return jsonify({"ok": True, "job_id": job_id, "base_name": base_name})
+    def _apply(items):
+        for it in items:
+            if it.get("id") == fid:
+                it["edited_title"] = title
+                it["edited_content"] = content
+                it["pushed_base_name"] = base_name
+                break
+        return items
+    try:
+        _update_feedback(_apply)
+    except JsonCorruptError:
+        pass
+    return jsonify({"ok": True, "draft": True, "base_name": base_name})
 
 
 @app.route("/admin/pending-cross-conflicts", methods=["GET"])

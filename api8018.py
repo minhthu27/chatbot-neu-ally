@@ -53,6 +53,8 @@ import patterns
 from json_store import update_json, JsonCorruptError
 from general_config import get_config, reload_config
 import source_checksum   # [GĐ2-B2/K1] checksum + che PII dùng chung với admin_api
+import direct_answer     # [N1.5] trả lời trực tiếp từ bảng, không qua LLM
+import approved_answers as k2   # [K2] câu trả lời đã duyệt
 
 load_dotenv()
 # [GĐ0] Bật INFO để `app.logger.info("[TRACE] ...")` trong ask() visible
@@ -84,8 +86,17 @@ RAG_SIMILARITY_THRESHOLD = float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.55"))
 API_AUTH_TOKEN = os.getenv("API_AUTH_TOKEN")           # bắt buộc set, không hardcode
 ALLOWED_ORIGIN = os.getenv("ALLOWED_ORIGIN", "")       # để trống = chặn CORS trình duyệt khác domain
 
-RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "60"))
+# [N1] Mặc định 15/phút/IP: mỗi /ask tốn 5-30s GPU, 60/phút đủ để 1 IP chiếm hết GPU.
+RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "15"))
 RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+FEEDBACK_RATE_LIMIT_MAX = int(os.getenv("FEEDBACK_RATE_LIMIT_MAX", "10"))
+
+# [N1] Giới hạn độ dài input công khai (/ask, /feedback) — chặn payload lớn
+# đẩy thẳng vào LLM/log.
+MAX_QUESTION_CHARS = int(os.getenv("MAX_QUESTION_CHARS", "1000"))
+MAX_FEEDBACK_ANSWER_CHARS = 20000
+MAX_FEEDBACK_REASON_CHARS = 2000
+MAX_USER_FIELD_CHARS = 200
 
 SESSION_MAX_HISTORY = 3
 SESSION_TTL_SECONDS = 1800  # 30 phút không hỏi tiếp thì coi như hết phiên
@@ -158,16 +169,34 @@ def require_auth(f):
     return wrapper
 
 
-_rate_limit_store = defaultdict(deque)  # ip -> deque[timestamp]
+def require_admin_auth(f):
+    """[N1] Auth THẬT cho /admin/* của api8018 (reload-index, search-chunks).
+    /ask và /feedback vẫn công khai (require_auth no-op ở trên) — KHÔNG bắt
+    chat.html giữ token vì token này cũng mở được admin_api.
+    Chưa set API_AUTH_TOKEN -> từ chối hết (fail-closed)."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if not API_AUTH_TOKEN:
+            return jsonify({"error": "API_AUTH_TOKEN chưa được set — endpoint admin bị khóa."}), 503
+        if request.headers.get("X-API-Key") != API_AUTH_TOKEN:
+            return jsonify({"error": "Unauthorized"}), 401
+        return f(*args, **kwargs)
+    return wrapper
 
 
-def check_rate_limit(ip: str) -> tuple[bool, int]:
+_rate_limit_store = defaultdict(deque)  # (bucket, ip) -> deque[timestamp]
+
+
+def check_rate_limit(ip: str, bucket: str = "ask",
+                     max_requests: int = None) -> tuple[bool, int]:
     """Trả về (được phép?, số giây nên đợi trước khi thử lại)."""
+    if max_requests is None:
+        max_requests = RATE_LIMIT_MAX_REQUESTS
     now = time.time()
-    dq = _rate_limit_store[ip]
+    dq = _rate_limit_store[(bucket, ip)]
     while dq and now - dq[0] > RATE_LIMIT_WINDOW_SECONDS:
         dq.popleft()
-    if len(dq) >= RATE_LIMIT_MAX_REQUESTS:
+    if len(dq) >= max_requests:
         retry_after = max(1, int(RATE_LIMIT_WINDOW_SECONDS - (now - dq[0])) + 1)
         return False, retry_after
     dq.append(now)
@@ -330,14 +359,24 @@ def _sanitize_table_citation(c: dict):
 @app.route("/feedback", methods=["POST"])
 @require_auth
 def submit_feedback():
+    allowed, retry_after = check_rate_limit(request.remote_addr, "feedback",
+                                            FEEDBACK_RATE_LIMIT_MAX)
+    if not allowed:
+        resp = jsonify({"error": "Quá nhiều phản hồi, vui lòng thử lại sau.",
+                        "retry_after_seconds": retry_after})
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
     body = request.get_json(silent=True) or {}
-    question = (body.get("question") or "").strip()
-    answer = (body.get("answer") or "").strip()
+    question = str(body.get("question") or "").strip()
+    answer = str(body.get("answer") or "").strip()
     if not question or not answer:
         return jsonify({"error": "Thiếu question hoặc answer"}), 400
-    reason = body.get("reason") or ""
-    user_name = (body.get("user_name") or "").strip() or "Khách"
-    user_email = (body.get("user_email") or "").strip()
+    if len(question) > MAX_QUESTION_CHARS or len(answer) > MAX_FEEDBACK_ANSWER_CHARS:
+        return jsonify({"error": "Nội dung phản hồi quá dài"}), 400
+    reason = str(body.get("reason") or "")[:MAX_FEEDBACK_REASON_CHARS]
+    user_name = str(body.get("user_name") or "").strip()[:MAX_USER_FIELD_CHARS] or "Khách"
+    user_email = str(body.get("user_email") or "").strip()[:MAX_USER_FIELD_CHARS]
 
     raw_citations = body.get("citations")
     citations = []
@@ -2151,12 +2190,21 @@ def finalize_answer(structured_answer: str, rag_hits: list, question: str) -> st
             # GUARD 3: số bịa -> fallback
             if _phat_hien_so_bia(answer_text, cleaned):
                 return cleaned
+            # [N1.5] GUARD 4: LLM đánh rơi số liệu (vd "không có thông tin") -> dữ liệu gốc
+            if direct_answer.numbers_dropped(answer_text, cleaned, _WHITELIST_NUMBERS):
+                print(f"[N1.5 GUARD 4] LLM bỏ mất số liệu {cleaned!r} -> trả dữ liệu gốc")
+                return f"Kết quả tra cứu: {cleaned}"
             return _guard_synthesized_answer(answer_text, cleaned, [], question)
         return cleaned
 
     answer_text = synthesize_answer(structured_answer, rag_hits, question)
     # GUARD 3: số bịa trong câu trả lời có RAG
     if structured_answer and _phat_hien_so_bia(answer_text, structured_answer):
+        return clean_structured_for_display(structured_answer)
+    # [N1.5] GUARD 4: dữ liệu bảng có số liệu mà câu LLM không còn số nào -> dữ liệu gốc
+    if structured_answer and direct_answer.numbers_dropped(
+            answer_text, clean_structured_for_display(structured_answer), _WHITELIST_NUMBERS):
+        print("[N1.5 GUARD 4] LLM bỏ mất số liệu của bảng -> trả dữ liệu gốc")
         return clean_structured_for_display(structured_answer)
     return _guard_synthesized_answer(answer_text, structured_answer, rag_hits, question)
 
@@ -2211,6 +2259,43 @@ def _build_ask_response(session_id, answer_text, citations, response_time_ms,
             "reused_context_from_previous_turn": reused,
         },
     }
+
+# ============================================================
+# [K2] CÂU TRẢ LỜI ĐÃ DUYỆT — xem approved_answers.py
+# ============================================================
+def _k2_table_checksum(table: str, pk_ref: str, scope: str):
+    """Checksum HIỆN TẠI của nguồn bảng (cùng công thức với citation/K1)."""
+    cfg = matcher.registry.get(table)
+    if not cfg:
+        return None
+    df_raw = matcher.dataframe(table)
+    if scope == "table" or not pk_ref:
+        return source_checksum.table_checksum(table, cfg, df_raw)["checksum"]
+    real_pk = source_checksum.resolve_pk_ref(df_raw, cfg, pk_ref)
+    if real_pk is None:
+        return None
+    return source_checksum.rows_checksum(table, cfg, df_raw, real_pk)["checksum"]
+
+
+def _k2_lookup(question: str):
+    """(record, stale_reasons) nếu câu hỏi khớp 1 câu đã duyệt, ngược lại (None, [])."""
+    k2cfg = get_config().get("k2") or {}
+    if k2cfg.get("enabled", True) is False:
+        return None, []
+    try:
+        cache = k2.load()
+    except Exception as e:
+        print(f"⚠️  [K2] không đọc được approved_answers.json (bỏ qua K2): {e}")
+        return None, []
+    if not cache["index"]:
+        return None, []
+    rec = k2.find(k2.question_key(question, get_config().get("abbreviations")), cache)
+    if not rec:
+        return None, []
+    reasons = k2.stale_reasons(rec, _k2_table_checksum, k2.chunk_sha_lookup(),
+                               k2.read_index_fingerprint())
+    return rec, reasons
+
 
 # ============================================================
 # ENDPOINT CHÍNH
@@ -2817,7 +2902,11 @@ def _expand_group_match(matches: list, table: str, cfg: dict,
     return all_people
 
 def _ask_impl():
-    allowed, retry_after = check_rate_limit(request.remote_addr)
+    # [N1] Request eval từ IP nội bộ (test tự động) không tính rate limit.
+    if _get_trace().get("eval_effective"):
+        allowed, retry_after = True, 0
+    else:
+        allowed, retry_after = check_rate_limit(request.remote_addr)
     _reset_warnings()   
     _set_trace(path="unknown")            
     if not allowed:
@@ -2845,6 +2934,14 @@ def _ask_impl():
 
     if not question:
         return jsonify({"error": "Thiếu 'prompt'"}), 400
+    if len(question) > MAX_QUESTION_CHARS:
+        return jsonify({"error": f"Câu hỏi quá dài (tối đa {MAX_QUESTION_CHARS} ký tự)."}), 400
+    # [N1/V3.2] Mở rộng viết tắt (CNTT -> Công nghệ thông tin (CNTT)) cho matcher/
+    # router/RAG. FAQ log vẫn ghi câu GỐC (ask() giữ biến question riêng).
+    expanded = patterns.expand_abbreviations(question, get_config().get("abbreviations"))
+    if expanded != question:
+        _set_trace(abbr_expanded=True)
+        question = expanded
 
     session = get_session(session_id, user_id_req)
     session["ts"] = time.time()
@@ -2879,6 +2976,30 @@ def _ask_impl():
             (time.time() - start_time) * 1000,
             reused=False, model_id=model_id_req,
         ))
+
+    # [K2] Câu đã được admin duyệt và nguồn KHÔNG đổi -> trả ngay, không LLM.
+    # Câu nối tiếp ("ngành đó thì sao") phụ thuộc ngữ cảnh -> không dùng K2.
+    if not has_followup_signal(question):
+        try:
+            k2_rec, k2_stale = _k2_lookup(question)
+        except Exception as e:
+            print(f"⚠️  [K2] lỗi kiểm tra (bỏ qua K2, chạy pipeline): {e}")
+            k2_rec, k2_stale = None, []
+        if k2_rec and k2_stale:
+            _set_trace(k2_key=k2_rec.get("key"), k2_stale=k2_stale)
+            print(f"[K2] '{k2_rec.get('key')}' cần duyệt lại -> chạy pipeline: {k2_stale}")
+        elif k2_rec:
+            _set_trace(path="approved", k2_key=k2_rec.get("key"),
+                       k2_version=k2_rec.get("version"))
+            answer_text = k2_rec["answer"]
+            session["history"] = (session["history"] + [(question, answer_text)])[-SESSION_MAX_HISTORY:]
+            resp = _build_ask_response(
+                session_id, answer_text, k2_rec.get("citations") or [],
+                (time.time() - start_time) * 1000, reused=False, model_id=model_id_req)
+            resp["meta"]["source"] = "approved"
+            resp["meta"]["approved_version"] = k2_rec.get("version")
+            resp["meta"]["approved_at"] = k2_rec.get("approved_at")
+            return jsonify(resp)
 
     try:
         hits = matcher.match(question)
@@ -3079,19 +3200,40 @@ def _ask_impl():
                         if len(matches) > 1 else m.rows
                     )
                     years = patterns.extract_years(question)
+                    years_missing = False
                     if years and "Nam" in agent_df.columns:
                         filtered = agent_df[agent_df["Nam"].astype(str).isin(years)]
                         if not filtered.empty:
                             agent_df = filtered
+                        else:
+                            years_missing = True   # năm được hỏi không có dữ liệu
                     agent_df, matched_categories = apply_categorical_filters(agent_df, cfg, question)
                     entity_ids = [mm.pk for mm in matches]
                     print(f"[table branch] entity={entity_ids} years_filter={years} "
                           f"categorical_filter={matched_categories} "
                           f"-> {len(agent_df)} dòng đưa vào agent, "
                           f"các năm thực tế: {sorted(agent_df['Nam'].unique().tolist()) if 'Nam' in agent_df.columns else 'N/A'}")  
-                    agent = build_pandas_agent(agent_df)
-                    result, captured = run_agent_captured(agent, build_table_instruction(cfg) + question)
-                    structured_parts.append(f"[{table}]\n" + extract_grounded_answer(result, captured))
+                    # [N1.5] Câu tra cứu đơn giản (không tính toán, ít dòng) -> trả
+                    # TRỰC TIẾP từ dữ liệu, không qua agent/LLM (agent hay trả giá trị
+                    # trần "25.89" -> LLM diễn đạt lại thành "không có thông tin").
+                    direct = None
+                    if (_cfg_flag("enable_direct_table_answer", True) and not years_missing
+                            and not direct_answer.has_compute_intent(
+                                question, (get_config().get("matcher") or {}).get("compute_intent_keywords"))):
+                        try:
+                            direct = direct_answer.render_direct(
+                                agent_df, cfg, question,
+                                max_rows=_cfg_int("max_direct_rows", direct_answer.DEFAULT_MAX_DIRECT_ROWS))
+                        except Exception as e:
+                            print(f"⚠️  [N1.5] render_direct lỗi, dùng agent như cũ: {e}")
+                            direct = None
+                    if direct:
+                        _set_trace(direct_answer=True)
+                        structured_parts.append(f"[{table}]\n{direct}")
+                    else:
+                        agent = build_pandas_agent(agent_df)
+                        result, captured = run_agent_captured(agent, build_table_instruction(cfg) + question)
+                        structured_parts.append(f"[{table}]\n" + extract_grounded_answer(result, captured))
                     if cfg.get("has_related_text_corpus"):
                         try:
                             rag_hits_all += probe_rag(question)
@@ -3179,7 +3321,7 @@ def _ask_impl():
 
 
 @app.route("/admin/reload-index", methods=["POST"])
-@require_auth
+@require_admin_auth
 def reload_index():
     """[GĐ1-B1] Thứ tự bắt buộc: config → matcher → FAISS. Config lỗi →
     dừng ngay, KHÔNG nạp matcher/FAISS (tránh dùng config cũ lẫn lộn với
@@ -3196,7 +3338,7 @@ def reload_index():
     return jsonify({**stats_config, **stats_matcher, **stats_faiss})
 
 @app.route("/admin/search-chunks", methods=["POST"])
-@require_auth
+@require_admin_auth
 def admin_search_chunks():
     """[FIX #4] Tìm chunk trong production - dùng cho workflow admin fix
     câu trả lời sai. 3 mode:
@@ -3357,4 +3499,6 @@ def get_metadata():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8018)
+    # API_PORT: chạy bản thử nghiệm song song (vd API_PORT=8923) mà không đụng
+    # bản production 8018 đang phục vụ. Mặc định 8018 như cũ.
+    app.run(host="0.0.0.0", port=int(os.getenv("API_PORT", "8018")))

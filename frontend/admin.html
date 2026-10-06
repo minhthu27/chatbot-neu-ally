@@ -424,10 +424,17 @@ const ICON = {
 };
 
 // ============ CONFIG MODAL ============
+// [N1] URL mặc định suy ra từ host đang mở trang (máy ngoài mạng không gọi nhầm
+// 127.0.0.1 của chính họ). Mở bằng file:// thì rơi về 127.0.0.1.
+function defaultUrl(port){
+  const h = location.hostname;
+  if(!h) return 'http://127.0.0.1:' + port;
+  return (location.protocol === 'https:' ? 'https:' : 'http:') + '//' + h + ':' + port;
+}
 function getCfg(){
   return {
-    chatUrl:  (localStorage.getItem('chatUrl')  || 'http://127.0.0.1:8018').replace(/\/$/,''),
-    adminUrl: (localStorage.getItem('adminUrl') || 'http://127.0.0.1:8019').replace(/\/$/,''),
+    chatUrl:  (localStorage.getItem('chatUrl')  || defaultUrl(8018)).replace(/\/$/,''),
+    adminUrl: (localStorage.getItem('adminUrl') || defaultUrl(8019)).replace(/\/$/,''),
     apiKey:   localStorage.getItem('apiKey') || '',
     approver: (localStorage.getItem('approverName') || '').trim() || 'admin'   // [GĐ2-B2/K1]
   };
@@ -2324,11 +2331,19 @@ async function loadTables(){
   }catch(e){ box.innerHTML = '<p class="hint">Lỗi: ' + escHtml(e.message) + '</p>'; }
 }
 
-async function openTableEditor(name, showAll){
+// [N2-UI] Bảng <= TABLE_AUTO_ALL_MAX dòng: tải HẾT ngay (tìm kiếm + Lưu dùng được luôn).
+const TABLE_AUTO_ALL_MAX = 3000;
+async function openTableEditor(name, showAll, initialQuery){
   const c = getCfg();
-  const url = `${c.adminUrl}/admin/table-preview?name=${encodeURIComponent(name)}`
+  let url = `${c.adminUrl}/admin/table-preview?name=${encodeURIComponent(name)}`
               + (showAll ? '&all=1' : '');
-  const r = await fetch(url, {headers:{'X-API-Key': c.apiKey}});
+  let r = await fetch(url, {headers:{'X-API-Key': c.apiKey}});
+  if(!showAll && r.ok){
+    const peek = await r.clone().json().catch(() => null);
+    if(peek && !peek.showing_all && (peek.n_total||0) > (peek.n_loaded||0) && peek.n_total <= TABLE_AUTO_ALL_MAX){
+      return openTableEditor(name, true, initialQuery);
+    }
+  }
 
   let data;
   try { data = await r.json(); }
@@ -2395,7 +2410,12 @@ async function openTableEditor(name, showAll){
     meta: `${data.path} — ${n_total} dòng${showing_all ? ' (đang xem tất cả)' : ' (hiện 300 dòng đầu)'}`,
     bodyHtml: `${legend}
       ${viewBanner}
-      <div class="banner banner-warn">Sửa ô trực tiếp → Lưu bảng. Tự backup + reload api8018.</div>
+      <div class="banner banner-warn">Bấm vào ô để sửa trực tiếp (ô đã sửa tô vàng) → <b>Lưu</b>. Tự backup + reload chatbot.</div>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+        <input id="tbl-search" type="search" placeholder="🔍 Tìm trong bảng (mã, tên, năm…) — gõ nhiều từ để lọc chính xác hơn"
+               style="flex:1;padding:8px 10px;border-radius:6px">
+        <span id="tbl-search-count" class="hint" style="white-space:nowrap"></span>
+      </div>
       <div id="tbl-backups-panel" style="display:none;margin-bottom:10px"></div>
       <div id="tbl-config-panel"  style="display:none;margin-bottom:10px"></div>
       <div class="table-wrap"><table><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`,
@@ -2407,6 +2427,11 @@ async function openTableEditor(name, showAll){
       <button class="btn-close-foot">Hủy</button>
       <button class="btn-primary" id="tbl-save">${ICON.save} Lưu</button>`
   });
+
+  // [N2-UI] openModal chạy HTML qua DOMPurify (ALLOWED_ATTR không có contenteditable)
+  // -> mọi <td contenteditable> bị gỡ thuộc tính, ô không sửa được. Gắn lại bằng JS
+  // CHỈ cho ô dữ liệu của bảng (không nới bộ lọc bảo mật chung).
+  modal.querySelectorAll('.table-wrap tbody td[data-r][data-c]').forEach(td => td.setAttribute('contenteditable', 'true'));
 
   modal.querySelector('.btn-close-foot').onclick = () => modal.remove();
   modal.querySelector('#tbl-backups-btn').onclick = () => loadTableBackups(modal, name);
@@ -2423,16 +2448,48 @@ async function openTableEditor(name, showAll){
         `Vẫn tải tất cả?`
       )) return;
       modal.remove();
-      openTableEditor(name, true);   // mở lại với all=1 → tải HẾT, KHÔNG cắt
+      openTableEditor(name, true, modal.querySelector('#tbl-search').value);   // mở lại với all=1 → tải HẾT
     };
   }
+  const isFullyLoaded = showing_all || (n_loaded === n_total);
+  // ── [N2-UI] Tìm kiếm: ẩn dòng không khớp (dòng ẩn VẪN được gửi khi Lưu) ──
+  const normTxt = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+                        .replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase();
+  const trs = Array.from(modal.querySelectorAll('.table-wrap tbody tr'));
+  const searchEl = modal.querySelector('#tbl-search');
+  const countEl = modal.querySelector('#tbl-search-count');
+  const applySearch = () => {
+    const terms = normTxt(searchEl.value).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    trs.forEach(tr => {
+      const txt = normTxt(tr.textContent);
+      const ok = terms.every(t => txt.includes(t));
+      tr.style.display = ok ? '' : 'none';
+      if(ok) shown++;
+    });
+    countEl.textContent = terms.length ? `khớp ${shown}/${trs.length} dòng` : `${trs.length} dòng`;
+  };
+  searchEl.addEventListener('input', debounce(applySearch, 200));
+  if(initialQuery){ searchEl.value = initialQuery; }
+  applySearch();
+  // ── [N2-UI] Đánh dấu ô đã sửa + đếm ──
+  const original = new Map();
+  modal.querySelectorAll('td[contenteditable]').forEach(td => original.set(td, td.textContent));
+  modal.querySelector('.table-wrap').addEventListener('input', e => {
+    const td = e.target.closest('td[contenteditable]');
+    if(!td) return;
+    td.classList.toggle('cell-edited', td.textContent !== original.get(td));
+    const n = modal.querySelectorAll('td.cell-edited').length;
+    const st = modal.querySelector('#tbl-status');
+    if(st && isFullyLoaded){ st.style.color = ''; st.textContent = n ? `Đã sửa ${n} ô — bấm Lưu để ghi.` : ''; }
+  });
+
   // ── [FIX] Chỉ cho Lưu khi ĐÃ THẤY TOÀN BỘ bảng ──
   // Server ghi đè TOÀN BỘ FILE bằng rows gửi lên. Nếu user chỉ thấy 1 phần
   // (mặc định 300 dòng đầu) mà bấm Lưu → các dòng còn lại SẼ BỊ XOÁ.
   // Điều kiện đủ để bật Lưu:
   //   (a) showing_all=true (đã bấm "Xem tất cả"), HOẶC
   //   (b) bảng nhỏ, số dòng đã tải == tổng số dòng (không có gì bị bỏ sót)
-  const isFullyLoaded = showing_all || (n_loaded === n_total);
   const saveBtn = modal.querySelector('#tbl-save');
   if(!isFullyLoaded){
     saveBtn.disabled = true;
@@ -2471,7 +2528,10 @@ async function openTableEditor(name, showAll){
       body: JSON.stringify({name, columns: cols, rows: newRows})
     });
     const dd = await rr.json();
-    if(rr.ok){ st.textContent = `Đã lưu ${dd.n_rows} dòng. Reload: ${dd.reload}`; st.style.color='var(--adm-ok)'; }
+    if(rr.ok){
+      st.textContent = `Đã lưu ${dd.n_rows} dòng. Reload: ${dd.reload}`; st.style.color='var(--adm-ok)';
+      modal.querySelectorAll('td.cell-edited').forEach(td => { td.classList.remove('cell-edited'); original.set(td, td.textContent); });
+    }
     else { st.textContent = 'Lỗi: ' + (dd.error||rr.status); st.style.color='var(--adm-danger)'; }
   };
 }
@@ -3829,7 +3889,7 @@ function renderTableCitation(c){
         <span style="margin-left:auto;display:flex;gap:6px">
           ${scope === 'rows' ? `<button class="k1-approve" style="font-size:11px;padding:3px 10px;display:none"
               onclick="k1ApproveSource('${uid}')">Xác nhận nguồn</button>` : ''}
-          <button style="font-size:11px;padding:3px 10px" onclick="openTableEditor('${openArg}')">Mở bảng</button>
+          <button style="font-size:11px;padding:3px 10px" onclick="k1OpenTable('${uid}')" title="Mở trình sửa bảng, lọc sẵn bản ghi này">Mở bảng để sửa</button>
         </span>
       </div>
       <div class="k1-stale" style="display:none;margin-top:4px;font-size:11.5px;color:var(--adm-warn, #f59e0b)">
@@ -3852,7 +3912,17 @@ function k1RenderValues(item){
     ? `<div class="hint" style="font-size:11px;margin-top:3px">Hiển thị ${vals.length}/${item.rows_count} dòng (giới hạn k1.max_values_rows).</div>` : '';
   return `<div style="overflow-x:auto;max-width:100%"><table style="border-collapse:collapse;font-size:12px;width:100%">
     <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${more}
-    <div class="hint" style="font-size:11px;margin-top:3px">Giá trị hiện tại trong bảng (đã ẩn cột PII/cột ẩn).</div>`;
+    <div class="hint" style="font-size:11px;margin-top:3px">Giá trị hiện tại trong bảng (đã ẩn cột PII/cột ẩn) — <b>chỉ xem</b>; muốn sửa bấm "Mở bảng để sửa".</div>`;
+}
+
+// [N2-UI] Mở trình sửa bảng lọc sẵn theo mã (pk) hoặc tên hiển thị (pk đã băm, vd email).
+function k1OpenTable(uid){
+  const el = document.getElementById(uid);
+  if(!el) return;
+  const pk = el.dataset.pk || '';
+  const name = (el.querySelector('.k1-name') || {}).textContent || '';
+  const q = pk && !pk.startsWith('sha1:') ? pk : name.trim();
+  openTableEditor(el.dataset.table, false, q);
 }
 
 function k1FillBox(el, item){
@@ -4051,38 +4121,41 @@ function renderSearchChunkResults(chunks, boxId){
   `).join('');
 }
 
+// [K2/minh bạch] Bổ sung RAG giờ chỉ tạo VĂN BẢN NHÁP -> admin xử lý tiếp ở tab Tài liệu.
+function ragDraftBanner(baseName){
+  const bn = escHtml(baseName).replace(/'/g,"\\'");
+  return `<div class="banner banner-ok">Đã tạo văn bản nháp <b>${escHtml(baseName)}</b> trong tab Tài liệu.
+    Chưa có gì thay đổi trong kho RAG. Mở văn bản → chạy Prepare → Generate → Finalize →
+    <b>Kiểm tra xung đột</b> để xem và quyết định từng thay đổi → Đưa vào RAG.
+    <div style="margin-top:8px"><button onclick="openFileDetailFromSearch('${bn}')">Mở văn bản nháp</button></div></div>`;
+}
+async function pushDraft(url, payload, logEl, reload){
+  logEl.innerHTML = '<p class="hint"><span class="spinner"></span>Đang tạo văn bản nháp...</p>';
+  const c = getCfg();
+  try{
+    const r = await fetch(c.adminUrl + url, {
+      method:'POST', headers:{'Content-Type':'application/json', 'X-API-Key': c.apiKey},
+      body: JSON.stringify(payload)
+    });
+    const data = await r.json();
+    if(!r.ok){ logEl.innerHTML = '<div class="banner banner-error">Lỗi: ' + escHtml(data.error||r.status) + '</div>'; return; }
+    logEl.innerHTML = ragDraftBanner(data.base_name);
+    reload();
+  }catch(e){ logEl.innerHTML = '<div class="banner banner-error">Lỗi: ' + escHtml(e.message) + '</div>'; }
+}
+function ragDraftPrecheck(title, content){
+  if(!title || !content){ alert('Cần nhập tiêu đề và nội dung.'); return false; }
+  if(content.length > 5000){ alert(`Nội dung dài ${content.length} ký tự — tài liệu bổ sung nên ngắn gọn (tối đa 5000). Hãy rút gọn trước.`); return false; }
+  const nMail = new Set(content.match(/[\w.+-]+@[\w-]+\.[\w.-]*[\w-]/g) || []).size;
+  if(nMail > 3 && !confirm(`Nội dung chứa ${nMail} địa chỉ email — có phải danh sách cá nhân không? Vẫn tiếp tục?`)) return false;
+  return confirm(`Tạo văn bản nháp "${title}" để bổ sung vào kho tài liệu RAG?\n\nChưa có gì thay đổi trong kho cho tới khi bạn chạy Kiểm tra xung đột và duyệt ở tab Tài liệu. Lưu ý: việc này KHÔNG đảm bảo câu hỏi này trả lời đúng — dùng "Duyệt câu trả lời" cho mục đích đó.`);
+}
+
 async function pushFaqToRag(key){
   const title = document.getElementById('faq-edit-title').value.trim();
   const content = document.getElementById('faq-edit-content').value.trim();
-  if(!title || !content){ alert('Cần nhập tiêu đề và nội dung.'); return; }
-  if(!confirm(`Đưa nội dung này vào RAG với tên "${title}"?\n\nHệ thống sẽ tạo file .md, chunk hóa và rebuild FAISS. Lần sau chatbot sẽ trả lời đúng dựa trên nội dung này.`)) return;
-
-  const logEl = document.getElementById('faq-push-log');
-  logEl.innerHTML = '<p class="hint"><span class="spinner"></span>Đang xử lý...</p>';
-  const c = getCfg();
-  let jobId;
-  try{
-    const r = await fetch(c.adminUrl + '/admin/faq/push-to-rag', {
-      method: 'POST', headers: {'Content-Type':'application/json', 'X-API-Key': c.apiKey},
-      body: JSON.stringify({key, title, content})
-    });
-    const data = await r.json();
-    if(!r.ok || !data.job_id){
-      logEl.innerHTML = 'Lỗi: ' + escHtml(data.error||r.status);
-      return;
-    }
-    jobId = data.job_id;
-  }catch(e){ logEl.innerHTML = 'Lỗi: ' + escHtml(e.message); return; }
-
-  pollJobRaw(jobId, (jobData) => {
-    logEl.innerHTML = `<pre class="output-block" style="max-height:220px">${escHtml((jobData.log||[]).join('\n'))}</pre>`;
-    if(jobData.status === 'done'){
-      logEl.innerHTML += jobData.ok
-        ? '<div class="banner banner-ok">Đã đưa vào RAG. Chunk mới đã được index — lần sau chatbot sẽ trả lời đúng.</div>'
-        : '<div class="banner banner-error">Có lỗi, xem log trên.</div>';
-      if(jobData.ok) loadFaq();
-    }
-  });
+  if(!ragDraftPrecheck(title, content)) return;
+  pushDraft('/admin/faq/push-to-rag', {key, title, content}, document.getElementById('faq-push-log'), loadFaq);
 }
 
 async function saveFaqNote(key){
@@ -4174,12 +4247,12 @@ function selectFeedback(id, silent){
     <label class="hint" style="display:block;margin-bottom:4px">Nội dung đưa vào RAG (có thể sửa)</label>
     <textarea id="fb-edit-content" style="width:100%;min-height:160px;padding:10px;border-radius:6px;font-family:inherit">${escHtml(it.edited_content || it.answer)}</textarea>
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
-      <button class="btn-primary" onclick="pushFeedbackToRag('${escHtml(id).replace(/'/g,"\\'")}')">${ICON.check} Xác nhận và đưa vào RAG</button>
+      <button class="btn-primary" onclick="pushFeedbackToRag('${escHtml(id).replace(/'/g,"\\'")}')">${ICON.check} Bổ sung vào tài liệu (RAG)</button>
       <button onclick="setFeedbackStatus('${escHtml(id).replace(/'/g,"\\'")}', '${it.status === 'da_xu_ly' ? 'chua_xu_ly' : 'da_xu_ly'}')">
         ${it.status === 'da_xu_ly' ? 'Đánh dấu chưa xử lý' : 'Đánh dấu đã xử lý (không đưa vào RAG)'}
       </button>
     </div>
-    ${it.pushed_base_name ? `<div class="hint" style="margin-top:8px">Đã đưa vào RAG với tên văn bản: <code>${escHtml(it.pushed_base_name)}</code></div>` : ''}
+    ${it.pushed_base_name ? `<div class="hint" style="margin-top:8px">Văn bản bổ sung RAG đã tạo: <code>${escHtml(it.pushed_base_name)}</code> — <a href="#" onclick="openFileDetailFromSearch('${escHtml(it.pushed_base_name).replace(/'/g,"\\'")}');return false">mở ở tab Tài liệu</a></div>` : ''}
     <div id="fb-push-log" style="margin-top:10px"></div>`;
   if(!silent) box.scrollIntoView({behavior:'smooth', block:'nearest'});
 }
@@ -4200,30 +4273,8 @@ async function setFeedbackStatus(id, status){
 async function pushFeedbackToRag(id){
   const title = document.getElementById('fb-edit-title').value.trim();
   const content = document.getElementById('fb-edit-content').value.trim();
-  if(!title || !content){ alert('Cần nhập tiêu đề và nội dung.'); return; }
-  if(!confirm(`Đưa nội dung này vào RAG với tên văn bản "${title}"?`)) return;
-  const logEl = document.getElementById('fb-push-log');
-  logEl.innerHTML = '<p class="hint"><span class="spinner"></span>Đang xử lý...</p>';
-  const c = getCfg();
-  let jobId;
-  try{
-    const r = await fetch(c.adminUrl + '/admin/feedback/push-to-rag', {
-      method:'POST', headers:{'Content-Type':'application/json', 'X-API-Key': c.apiKey},
-      body: JSON.stringify({id, title, content})
-    });
-    const data = await r.json();
-    if(!r.ok || !data.job_id){ logEl.innerHTML = 'Lỗi: ' + escHtml(data.error||r.status); return; }
-    jobId = data.job_id;
-  }catch(e){ logEl.innerHTML = 'Lỗi: ' + escHtml(e.message); return; }
-  pollJobRaw(jobId, (jobData) => {
-    logEl.innerHTML = `<pre class="output-block" style="max-height:220px">${escHtml((jobData.log||[]).join('\n'))}</pre>`;
-    if(jobData.status === 'done'){
-      logEl.innerHTML += jobData.ok
-        ? '<div class="banner banner-ok">Đã đưa vào RAG.</div>'
-        : '<div class="banner banner-error">Có lỗi, xem log trên.</div>';
-      if(jobData.ok) loadFeedback();
-    }
-  });
+  if(!ragDraftPrecheck(title, content)) return;
+  pushDraft('/admin/feedback/push-to-rag', {id, title, content}, document.getElementById('fb-push-log'), loadFeedback);
 }
 
 // ============ CÂU HỎI THƯỜNG GẶP ============
@@ -4266,6 +4317,7 @@ async function loadFaq(){
             <div class="srow-sub">Bot: ${escHtml((it.last_answer||'').slice(0,60))}...</div>
             <div class="srow-meta">${escHtml(it.last_asker_name)} · ${escHtml((it.last_asked_at||'').slice(0,16).replace('T',' '))}</div>
             ${warnBadge ? `<div style="margin-top:4px">${warnBadge}</div>` : ''}
+            ${k2Badge(it.k2) ? `<div style="margin-top:4px">${k2Badge(it.k2)}</div>` : ''}
           </div>
           <div style="text-align:right;flex:none">
             <div class="hint" style="font-size:11px">${it.count} lần</div>
@@ -4344,24 +4396,29 @@ function selectFaq(key, silent){
     <div class="hint" style="margin-bottom:6px">Câu trả lời gần nhất của chatbot</div>
     <div class="answer-box" style="margin-bottom:14px">${escHtml(it.last_answer||'')}</div>
 
-    <!-- 📝 Form sửa + đưa vào RAG -->
+    ${k2Section(it)}
+
+    <!-- 📚 Bổ sung tài liệu vào RAG (nâng cao) -->
     <div style="border:1px solid var(--adm-border);border-radius:6px;padding:12px;margin-bottom:14px;background:var(--adm-panel)">
       <div style="font-weight:600;font-size:13px;margin-bottom:8px">
-        📝 Sửa câu trả lời &amp; đưa vào RAG
+        📚 Bổ sung vào tài liệu RAG (nâng cao)
       </div>
       <div class="hint" style="margin-bottom:8px">
-        Sửa nội dung cho đúng → bấm "Xác nhận và đưa vào RAG" → hệ thống tạo file .md mới,
-        chunk hóa, rebuild FAISS. Lần sau hỏi câu tương tự, LLM sẽ nhận chunk mới và trả lời đúng.
+        Dùng khi cần BỔ SUNG TRI THỨC MỚI cho nhiều câu hỏi khác nhau (không chỉ câu này).
+        Hệ thống tạo văn bản .md mới và đối chiếu với kho tài liệu — có thể thay thế đoạn cũ.
+        KHÔNG đảm bảo câu hỏi này trả lời đúng (câu đi qua bảng dữ liệu không đọc tài liệu RAG).
+        Muốn chắc chắn câu này trả lời đúng → dùng <b>Duyệt câu trả lời</b> ở trên.
+        Nội dung nên ngắn gọn, KHÔNG dán danh sách cá nhân (email/SĐT).
       </div>
       <label class="hint" style="display:block;margin-bottom:4px">Tiêu đề tài liệu (để đặt tên file RAG)</label>
       <input type="text" id="faq-edit-title"
              value="${escHtml(it.edited_title || ('Cập nhật từ FAQ - ' + it.question_display).slice(0,120))}"
              style="width:100%;padding:8px 10px;border-radius:6px;margin-bottom:10px">
-      <label class="hint" style="display:block;margin-bottom:4px">Nội dung đúng (sẽ được đưa vào RAG)</label>
+      <label class="hint" style="display:block;margin-bottom:4px">Nội dung tài liệu bổ sung (tạo văn bản nháp, chưa vào RAG ngay)</label>
       <textarea id="faq-edit-content" style="width:100%;min-height:160px;padding:10px;border-radius:6px;font-family:inherit">${escHtml(it.edited_content || it.last_answer || '')}</textarea>
       <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
         <button class="btn-primary" onclick="pushFaqToRag('${escHtml(it.key).replace(/'/g,"\\'")}')">
-          ${ICON.check} Xác nhận và đưa vào RAG
+          ${ICON.check} Bổ sung vào tài liệu (RAG)
         </button>
         <button onclick="setFaqStatus('${escHtml(it.key).replace(/'/g,"\\'")}', 'da_sua')" ${it.status==='da_sua'?'class="btn-primary"':''}>
           Đánh dấu đã sửa (không đưa vào RAG)
@@ -4376,6 +4433,13 @@ function selectFaq(key, silent){
       <div id="faq-push-log" style="margin-top:10px"></div>
     </div>
 
+    <div style="display:flex;justify-content:flex-end;margin:-4px 0 12px">
+      <button class="btn-danger" onclick="faqDelete('${escHtml(it.key).replace(/'/g,"\\'")}')"
+        title="Xóa câu này khỏi danh sách FAQ (lưu lại trong faq_log_deleted.jsonl). Nếu có người hỏi lại sẽ xuất hiện lại.">
+        🗑 Xóa câu hỏi khỏi danh sách
+      </button>
+    </div>
+
     <label class="hint" style="display:block;margin-bottom:4px">Ghi chú nội bộ (tuỳ chọn)</label>
     <textarea id="faq-note" style="width:100%;min-height:70px;padding:10px;border-radius:6px;font-family:inherit"
       placeholder="Ví dụ: đã bổ sung số điện thoại vào chunk qua File Detail...">${escHtml(it.note||'')}</textarea>
@@ -4383,9 +4447,108 @@ function selectFaq(key, silent){
       ${ICON.save} Lưu ghi chú
     </button>
 
-    ${it.pushed_base_name ? `<div class="hint" style="margin-top:10px">Đã đưa vào RAG với tên văn bản: <code>${escHtml(it.pushed_base_name)}</code></div>` : ''}`;
+    ${it.pushed_base_name ? `<div class="hint" style="margin-top:10px">Văn bản bổ sung RAG đã tạo: <code>${escHtml(it.pushed_base_name)}</code> — <a href="#" onclick="openFileDetailFromSearch('${escHtml(it.pushed_base_name).replace(/'/g,"\\'")}');return false">mở ở tab Tài liệu</a></div>` : ''}`;
 
   if(!silent) box.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+
+// ============ [K2] DUYỆT CÂU TRẢ LỜI ============
+const K2_LABEL = {da_duyet: '✓ Đã duyệt', can_duyet_lai: '⟳ Cần duyệt lại', da_huy: 'Đã hủy duyệt'};
+function k2Badge(k){
+  if(!k || k.state === 'da_huy') return '';
+  const ok = k.state === 'da_duyet';
+  return `<span class="badge" style="background:${ok?'#dcfce7':'#fef3c7'};color:${ok?'#166534':'#92400e'};border-color:${ok?'#22c55e':'#f59e0b'}"
+    title="${escHtml((k.reasons||[]).join(' | '))}">${K2_LABEL[k.state]||k.state}</span>`;
+}
+function k2Section(it){
+  const k = it.k2 && it.k2.state !== 'da_huy' ? it.k2 : null;
+  const keyJs = escHtml(it.key).replace(/'/g,"\\'");
+  const stateBox = k ? `
+    <div class="banner ${k.state==='da_duyet'?'banner-ok':'banner-warn'}" style="margin-bottom:10px">
+      <b>${K2_LABEL[k.state]||k.state}</b> · phiên bản ${k.version||1} · ${escHtml((k.approved_at||'').slice(0,16).replace('T',' '))} · bởi ${escHtml(k.approved_by||'')}
+      ${k.state==='can_duyet_lai' ? `<div style="margin-top:6px">Chatbot <b>đang KHÔNG dùng</b> câu đã duyệt vì:
+        <ul style="margin:4px 0 0 18px">${(k.reasons||[]).map(r=>`<li>${escHtml(r)}</li>`).join('')}</ul>
+        Kiểm tra lại nội dung với nguồn hiện tại rồi bấm <b>Duyệt lại</b>.</div>`
+        : `<div class="hint" style="margin-top:4px">Chatbot trả đúng nội dung này (không qua LLM) cho câu hỏi và các biến thể bên dưới,
+           tự ngừng dùng khi nguồn (${k.n_tables} bảng, ${k.n_chunks} đoạn tài liệu) thay đổi.</div>`}
+    </div>` : '';
+  return `
+    <div style="border:2px solid #22c55e55;border-radius:6px;padding:12px;margin-bottom:14px;background:var(--adm-panel)">
+      <div style="font-weight:600;font-size:13px;margin-bottom:8px">✅ Duyệt câu trả lời</div>
+      <div class="hint" style="margin-bottom:8px">
+        Sửa nội dung cho đúng → <b>Duyệt</b>. Có hiệu lực NGAY: lần sau hỏi đúng câu này (hoặc biến thể)
+        chatbot trả nguyên văn nội dung đã duyệt. Khi dữ liệu nguồn thay đổi, hệ thống tự ngừng dùng và báo "Cần duyệt lại".
+      </div>
+      ${stateBox}
+      <label class="hint" style="display:block;margin-bottom:4px">Nội dung trả lời được duyệt</label>
+      <textarea id="k2-answer" style="width:100%;min-height:120px;padding:10px;border-radius:6px;font-family:inherit">${escHtml(k ? k.answer : (it.last_answer||''))}</textarea>
+      <label class="hint" style="display:block;margin:8px 0 4px">Cách hỏi khác cũng dùng câu trả lời này (mỗi dòng 1 câu, tùy chọn)</label>
+      <textarea id="k2-variants" style="width:100%;min-height:54px;padding:8px 10px;border-radius:6px;font-family:inherit"
+        placeholder="Ví dụ: CNTT 2025 lấy bao nhiêu điểm">${escHtml(((k && k.variants)||[]).join('\n'))}</textarea>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn-primary" onclick="k2Approve('${keyJs}')">${ICON.check} ${k ? 'Duyệt lại' : 'Duyệt câu trả lời'}</button>
+        ${k ? `<button onclick="k2Unapprove('${keyJs}')">Hủy duyệt</button>` : ''}
+      </div>
+      <div id="k2-msg" style="margin-top:8px"></div>
+    </div>`;
+}
+async function k2Approve(key, confirmed){
+  const answer = document.getElementById('k2-answer').value.trim();
+  const variants = document.getElementById('k2-variants').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const msg = document.getElementById('k2-msg');
+  if(!answer){ alert('Nội dung trả lời đang trống.'); return; }
+  const c = getCfg();
+  msg.innerHTML = '<span class="hint"><span class="spinner"></span>Đang duyệt...</span>';
+  try{
+    const r = await fetch(c.adminUrl + '/admin/faq/approve', {
+      method:'POST', headers:{'Content-Type':'application/json', 'X-API-Key': c.apiKey},
+      body: JSON.stringify({key, answer, variants, approved_by: c.approver, confirm: !!confirmed})
+    });
+    const data = await r.json();
+    if(r.status === 409 && data.need_confirm){
+      msg.innerHTML = `<div class="banner banner-warn"><b>Cần bạn xác nhận:</b><ul style="margin:4px 0 0 18px">${
+        data.warnings.map(w=>`<li>${escHtml(w)}</li>`).join('')}</ul></div>`;
+      if(confirm('Có cảnh báo:\n\n- ' + data.warnings.join('\n- ') + '\n\nVẫn duyệt câu trả lời này?')) return k2Approve(key, true);
+      return;
+    }
+    if(!r.ok){ msg.innerHTML = '<div class="banner banner-error">Lỗi: ' + escHtml(data.error||r.status) + '</div>'; return; }
+    msg.innerHTML = '<div class="banner banner-ok">Đã duyệt — có hiệu lực ngay ở chatbot.</div>';
+    loadFaq();
+  }catch(e){ msg.innerHTML = '<div class="banner banner-error">Lỗi: ' + escHtml(e.message) + '</div>'; }
+}
+async function k2Unapprove(key){
+  if(!confirm('Hủy duyệt? Chatbot sẽ quay lại tự trả lời câu hỏi này.')) return;
+  const c = getCfg();
+  try{
+    const r = await fetch(c.adminUrl + '/admin/faq/unapprove', {
+      method:'POST', headers:{'Content-Type':'application/json', 'X-API-Key': c.apiKey},
+      body: JSON.stringify({key, approved_by: c.approver})
+    });
+    const data = await r.json();
+    if(!r.ok){ alert('Lỗi: ' + (data.error||r.status)); return; }
+    loadFaq();
+  }catch(e){ alert('Lỗi: ' + e.message); }
+}
+
+// [N2-UI] Xóa 1 câu khỏi FAQ (audit ở faq_log_deleted.jsonl). Có bản duyệt -> xác nhận hủy duyệt.
+async function faqDelete(key, confirmed){
+  if(!confirmed && !confirm('Xóa câu hỏi này khỏi danh sách FAQ?\n\nBản ghi được lưu lại để khôi phục khi cần. Nếu có người hỏi lại, câu này sẽ xuất hiện lại với câu trả lời mới.')) return;
+  const c = getCfg();
+  try{
+    const r = await fetch(c.adminUrl + '/admin/faq/delete', {
+      method:'POST', headers:{'Content-Type':'application/json', 'X-API-Key': c.apiKey},
+      body: JSON.stringify({key, approved_by: c.approver, confirm: !!confirmed})
+    });
+    const data = await r.json();
+    if(r.status === 409 && data.need_confirm){
+      if(confirm(data.warnings.join('\n') + '\n\nVẫn xóa?')) return faqDelete(key, true);
+      return;
+    }
+    if(!r.ok){ alert('Lỗi: ' + (data.error||r.status)); return; }
+    faqState.selectedKey = null;
+    document.getElementById('faq-detail').innerHTML = '<p class="hint">Đã xóa câu hỏi khỏi danh sách.</p>';
+    loadFaq();
+  }catch(e){ alert('Lỗi: ' + e.message); }
 }
 
 async function setFaqStatus(key, status){

@@ -34,5 +34,29 @@
   },
   "k1": {
     "max_values_rows": 20
+  },
+  "abbreviations": {
+    "cntt": "Công nghệ thông tin",
+    "httt": "Hệ thống thông tin",
+    "htttql": "Hệ thống thông tin quản lý",
+    "khmt": "Khoa học máy tính",
+    "khdl": "Khoa học dữ liệu",
+    "ktpm": "Kỹ thuật phần mềm",
+    "attt": "An toàn thông tin",
+    "ttnt": "Trí tuệ nhân tạo",
+    "tmđt": "Thương mại điện tử",
+    "tmdt": "Thương mại điện tử",
+    "qtkd": "Quản trị kinh doanh",
+    "kdqt": "Kinh doanh quốc tế",
+    "ktqt": "Kinh tế quốc tế",
+    "ktpt": "Kinh tế phát triển",
+    "ktđt": "Kinh tế đầu tư",
+    "ktdt": "Kinh tế đầu tư",
+    "qtnl": "Quản trị nhân lực",
+    "qtks": "Quản trị khách sạn",
+    "tkkt": "Thống kê kinh tế",
+    "bđs": "Bất động sản",
+    "bds": "Bất động sản",
+    "tcnh": "Tài chính – Ngân hàng"
   }
 }

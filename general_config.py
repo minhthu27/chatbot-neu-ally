@@ -36,6 +36,8 @@ _DEFAULT_CONFIG: dict = {
     "pii_keywords": ["dia chi nha", "dia chi ca nhan", "dia chi rieng",
                      "nha rieng"],
     "thresholds": {"duyet_similarity": 0.88, "lien_quan_similarity": 0.45},
+    # [N1/V3.2] {viết tắt: tên đầy đủ} — xem patterns.expand_abbreviations.
+    "abbreviations": {},
 }
 
 _config_cache: Optional[dict] = None

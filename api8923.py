@@ -1,5 +1,5 @@
 """
-API server trả lời câu hỏi tư vấn tuyển sinh (port 8923).
+API server trả lời câu hỏi tư vấn tuyển sinh (port 8018).
 
 Kiến trúc 2 tầng:
 1. Tầng 0 (MultiEntityMatcher): regex/dictionary theo khóa chính, chạy
@@ -15,13 +15,17 @@ Cần trước khi chạy:
 
 import os
 import re
+import sys
+import ipaddress
 import io
 import json
+import logging        
 import time
+import hashlib
 import uuid
 import threading
 import contextlib
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from functools import wraps
 from collections import defaultdict, deque
@@ -46,9 +50,23 @@ from langchain_experimental.agents import create_pandas_dataframe_agent
 
 from multi_entity_matcher import MultiEntityMatcher, TableMatch, normalize_vn
 import patterns
+from json_store import update_json, JsonCorruptError
+from general_config import get_config, reload_config
+import source_checksum   # [GĐ2-B2/K1] checksum + che PII dùng chung với admin_api
+import direct_answer     # [N1.5] trả lời trực tiếp từ bảng, không qua LLM
+import approved_answers as k2   # [K2] câu trả lời đã duyệt
 
 load_dotenv()
-
+# [GĐ0] Bật INFO để `app.logger.info("[TRACE] ...")` trong ask() visible
+# trên terminal. Flask dev server mặc định chỉ WARNING. Ghi nhận: đây là
+# DEBUG behavior, khi triển khai GĐ3 sẽ thay bằng config logging từ file.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+# [GĐ1-B1] Đọc general_config.json lúc khởi động (fallback default nếu lỗi,
+# không crash server — endpoint /admin/reload-index mới là nơi fail-fast).
+_ = get_config()
 BASE = Path(__file__).resolve().parent
 
 OLLAMA_SERVER = os.getenv("OLLAMA_SERVER", "http://10.2.13.58:8037/ollama")
@@ -61,15 +79,24 @@ EMBED_MODEL = os.getenv("EMBED_MODEL", "qwen3-embedding:8b-ctx16k")  # PHẢI kh
 VECTOR_DB_PATH = str(BASE / "data" / "processed" / "vectorstore")  
 REGISTRY_PATH = str(BASE / "registry.json")
 
-RAG_TOP_K = 6
+RAG_TOP_K = 8
 # NGƯỠNG khoảng cách L2 mặc định của FAISS (langchain) — CÀNG NHỎ CÀNG GIỐNG.
 RAG_SIMILARITY_THRESHOLD = float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.55"))
 
 API_AUTH_TOKEN = os.getenv("API_AUTH_TOKEN")           # bắt buộc set, không hardcode
 ALLOWED_ORIGIN = os.getenv("ALLOWED_ORIGIN", "")       # để trống = chặn CORS trình duyệt khác domain
 
-RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "60"))
+# [N1] Mặc định 15/phút/IP: mỗi /ask tốn 5-30s GPU, 60/phút đủ để 1 IP chiếm hết GPU.
+RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "15"))
 RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+FEEDBACK_RATE_LIMIT_MAX = int(os.getenv("FEEDBACK_RATE_LIMIT_MAX", "10"))
+
+# [N1] Giới hạn độ dài input công khai (/ask, /feedback) — chặn payload lớn
+# đẩy thẳng vào LLM/log.
+MAX_QUESTION_CHARS = int(os.getenv("MAX_QUESTION_CHARS", "1000"))
+MAX_FEEDBACK_ANSWER_CHARS = 20000
+MAX_FEEDBACK_REASON_CHARS = 2000
+MAX_USER_FIELD_CHARS = 200
 
 SESSION_MAX_HISTORY = 3
 SESSION_TTL_SECONDS = 1800  # 30 phút không hỏi tiếp thì coi như hết phiên
@@ -81,30 +108,95 @@ else:
     CORS(app)  # DEV ONLY — set ALLOWED_ORIGIN khi deploy thật
 
 
+_warning_ctx = threading.local()
+
+def _reset_warnings():
+    _warning_ctx.items = []
+
+def _add_warning(w):
+    if not hasattr(_warning_ctx, 'items'):
+        _warning_ctx.items = []
+    _warning_ctx.items.append(w)
+
+def _get_warnings():
+    return getattr(_warning_ctx, 'items', [])
+def _reset_trace():
+    _warning_ctx.trace = {}
+
+def _set_trace(**kwargs):
+    if not hasattr(_warning_ctx, "trace"):
+        _warning_ctx.trace = {}
+    _warning_ctx.trace.update(kwargs)
+
+def _get_trace():
+    return getattr(_warning_ctx, "trace", {})
+
+_PII_TRACE_RE_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_PII_TRACE_RE_PHONE = re.compile(r"^0?\d{8,12}$")
+
+def _hash_pii(v):
+    """Băm PII (email/SĐT) trong trace. Giữ giá trị gốc nếu không phải PII."""
+    if v is None:
+        return None
+    s = str(v)
+    if _PII_TRACE_RE_EMAIL.fullmatch(s) or _PII_TRACE_RE_PHONE.fullmatch(s):
+        return "sha1:" + hashlib.sha1(s.encode("utf-8")).hexdigest()[:12]
+    return s
+
+def _is_internal_ip(ip_str: str) -> bool:
+    """True nếu IP thuộc loopback (127.0.0.0/8) hoặc dải private/RFC1918
+    (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7).
+
+    GĐ3 sẽ đọc `ADMIN_ALLOWED_CIDRS` từ env thay cho default này.
+    """
+    if not ip_str:
+        return False
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except (ValueError, TypeError):
+        return False
+    return ip.is_loopback or ip.is_private
+
 # ============================================================
 # AUTH + RATE LIMIT (đơn giản, đủ cho 1 instance)
 # ============================================================
 def require_auth(f):
+    """AUTH ĐÃ TẮT theo yêu cầu. Decorator giữ nguyên tên để không phải sửa
+    các @require_auth rải rác trên endpoint."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        return f(*args, **kwargs)
+    return wrapper
+
+
+def require_admin_auth(f):
+    """[N1] Auth THẬT cho /admin/* của api8018 (reload-index, search-chunks).
+    /ask và /feedback vẫn công khai (require_auth no-op ở trên) — KHÔNG bắt
+    chat.html giữ token vì token này cũng mở được admin_api.
+    Chưa set API_AUTH_TOKEN -> từ chối hết (fail-closed)."""
     @wraps(f)
     def wrapper(*args, **kwargs):
         if not API_AUTH_TOKEN:
-            return jsonify({"error": "Server chưa cấu hình API_AUTH_TOKEN, từ chối phục vụ."}), 500
+            return jsonify({"error": "API_AUTH_TOKEN chưa được set — endpoint admin bị khóa."}), 503
         if request.headers.get("X-API-Key") != API_AUTH_TOKEN:
             return jsonify({"error": "Unauthorized"}), 401
         return f(*args, **kwargs)
     return wrapper
 
 
-_rate_limit_store = defaultdict(deque)  # ip -> deque[timestamp]
+_rate_limit_store = defaultdict(deque)  # (bucket, ip) -> deque[timestamp]
 
 
-def check_rate_limit(ip: str) -> tuple[bool, int]:
+def check_rate_limit(ip: str, bucket: str = "ask",
+                     max_requests: int = None) -> tuple[bool, int]:
     """Trả về (được phép?, số giây nên đợi trước khi thử lại)."""
+    if max_requests is None:
+        max_requests = RATE_LIMIT_MAX_REQUESTS
     now = time.time()
-    dq = _rate_limit_store[ip]
+    dq = _rate_limit_store[(bucket, ip)]
     while dq and now - dq[0] > RATE_LIMIT_WINDOW_SECONDS:
         dq.popleft()
-    if len(dq) >= RATE_LIMIT_MAX_REQUESTS:
+    if len(dq) >= max_requests:
         retry_after = max(1, int(RATE_LIMIT_WINDOW_SECONDS - (now - dq[0])) + 1)
         return False, retry_after
     dq.append(now)
@@ -117,20 +209,263 @@ def check_rate_limit(ip: str) -> tuple[bool, int]:
 # ============================================================
 _sessions: dict = {}
 
-FOLLOWUP_HINTS = ["đó", "này", "vậy", "thêm", "chi tiết hơn", "còn gì", "nữa không", "kể thêm", "còn nữa"]
 
-
-def get_session(session_id: str) -> dict:
+def get_session(session_id: str, user_id: str = "") -> dict:
+    """[GĐ1-K5-e] Khóa phiên là (session_id, user_id). user_id rỗng → dùng
+    chuỗi cố định "_anonymous_" (không dùng None/rỗng để tránh vô tình trộn
+    phiên của người dùng ẩn danh)."""
+    user_key = user_id.strip() if user_id and user_id.strip() else "_anonymous_"
+    composite = (session_id, user_key)
     now = time.time()
-    expired = [sid for sid, s in _sessions.items() if now - s["ts"] > SESSION_TTL_SECONDS]
-    for sid in expired:
-        _sessions.pop(sid, None)
-    return _sessions.setdefault(session_id, {"last_table": None, "last_pk": None, "history": [], "ts": now})
+    expired = [k for k, s in _sessions.items() if now - s["ts"] > SESSION_TTL_SECONDS]
+    for k in expired:
+        _sessions.pop(k, None)
+    return _sessions.setdefault(
+        composite,
+        {"last_table": None, "last_pk": None, "history": [], "ts": now},
+    )
 
 
-def looks_like_followup(question: str) -> bool:
-    q = question.lower()
-    return len(question.split()) <= 6 or any(h in q for h in FOLLOWUP_HINTS)
+# ============================================================
+# "CÂU HỎI THƯỜNG GẶP" + "PHẢN HỒI TƯ VẤN" (dislike) — lưu file JSON đơn
+# giản (cùng quy ước với decision_log.jsonl/manifest.json của
+# conflict_detection.py), đủ dùng cho quy mô 1 trường/1 hệ thống thử
+# nghiệm. admin_api.py đọc/ghi CÙNG 2 file này để hiện lên giao diện quản
+# trị - xem admin_api.py::list_faq()/update_faq_status()/list_feedback()/
+# update_feedback()/push_feedback_to_rag().
+# ============================================================
+CONFLICT_FOLDER = BASE / "data" / "processed" / "conflict"
+FAQ_LOG_PATH = CONFLICT_FOLDER / "faq_log.json"
+FEEDBACK_LOG_PATH = CONFLICT_FOLDER / "feedback_log.json"
+_faq_lock = threading.Lock()
+_feedback_lock = threading.Lock()
+
+
+def _normalize_question_key(q: str) -> str:
+    """Khóa gộp câu hỏi 'giống nhau' - so khớp THEO CHUỖI (thường hoá +
+    gộp khoảng trắng), KHÔNG dùng LLM/semantic để giữ chi phí bằng 0 cho
+    mỗi câu hỏi - đúng hành vi quan sát được ở màn "Câu hỏi thường gặp"
+    (2 câu chỉ khác 1 chút về từ ngữ vẫn tách thành 2 mục riêng)."""
+    return re.sub(r"\s+", " ", q.strip().lower())
+
+
+def log_faq_question(question, answer, user_name, user_email,
+                      answer_warnings=None, citations=None):
+    key = _normalize_question_key(question)
+    if not key:
+        return
+    new_warnings = answer_warnings or []
+    new_citations = citations or []
+
+    def _apply(data: dict) -> dict:
+        entry = data.get(key) or {
+            "question_display": question.strip(), "count": 0,
+            "status": "chua_sua", "note": "",
+        }
+        entry["count"] = entry.get("count", 0) + 1
+        entry["last_asked_at"] = datetime.now(timezone.utc).isoformat()
+        entry["last_asker_name"] = user_name
+        entry["last_asker_email"] = user_email
+        entry["last_answer"] = answer
+        entry["citations"] = new_citations
+        old_warnings = entry.get("answer_warnings") or []
+        entry["answer_warnings"] = new_warnings
+        if new_warnings and new_warnings != old_warnings:
+            entry["status"] = "chua_sua"
+            auto_note = (f"[AUTO {datetime.now().strftime('%Y-%m-%d %H:%M')}] "
+                          f"Phát hiện {len(new_warnings)} cảnh báo mới — "
+                          f"tự động đổi về 'chưa sửa'.")
+            entry["note"] = ((entry.get("note") or "").strip() + "\n" + auto_note).strip()
+            entry.pop("warning_resolved_at", None)
+        elif not new_warnings:
+            entry.pop("warning_resolved_at", None)
+        data[key] = entry
+        return data
+
+    # KHÔNG bọc try ở đây — JsonCorruptError sẽ propagate lên caller (ask()),
+    # caller đã có try/except Exception → log warning, không ảnh hưởng câu trả lời.
+    update_json(FAQ_LOG_PATH, dict, _apply, thread_lock=_faq_lock)
+
+
+def log_feedback(question, answer, reason, user_name, user_email,
+                 citations=None, answer_warnings=None) -> str:
+    fid_holder = {"fid": str(uuid.uuid4())}
+
+    def _apply(items: list) -> list:
+        items.insert(0, {
+            "id": fid_holder["fid"], "question": question.strip(), "answer": answer,
+            "reason": (reason or "").strip(),
+            "asker_name": user_name, "asker_email": user_email,
+            "citations": citations or [],
+            "answer_warnings": answer_warnings or [],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "chua_xu_ly",
+            "edited_title": "", "edited_content": "", "pushed_base_name": None,
+        })
+        return items
+
+    update_json(FEEDBACK_LOG_PATH, list, _apply, thread_lock=_feedback_lock)
+    return fid_holder["fid"]
+
+
+_FEEDBACK_MAX_CITATIONS = 100
+_CHECKSUM_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _short_str(v, max_len: int):
+    """str đã strip, độ dài <= max_len; sai kiểu/quá dài -> None."""
+    if not isinstance(v, str):
+        return None
+    v = v.strip()
+    return v if 0 < len(v) <= max_len else None
+
+
+def _sanitize_table_citation(c: dict):
+    """[GĐ2-B2/K1] Validate citation bảng do client gửi lên /feedback.
+    Trả dict sạch hoặc None (bỏ qua citation không hợp lệ).
+    Field nhận: kind, scope, table, pk, source, columns_used, checksum,
+    checksum_v. KHÔNG nhận values_used."""
+    table = _short_str(c.get("table"), 64)
+    if not table or table not in (matcher.registry or {}):
+        return None
+    scope = c.get("scope") if c.get("scope") in ("rows", "table") else (
+        "table" if c.get("pk") in (None, "") else "rows")
+    pk = _short_str(c.get("pk"), 200) if scope == "rows" else None
+    if scope == "rows" and not pk:
+        return None
+    cols = c.get("columns_used")
+    columns_used = []
+    if isinstance(cols, list):
+        for col in cols[:100]:
+            s = _short_str(col, 100)
+            if s:
+                columns_used.append(s)
+    checksum = c.get("checksum")
+    checksum = checksum if isinstance(checksum, str) and _CHECKSUM_HEX_RE.fullmatch(checksum) else None
+    cv = c.get("checksum_v")
+    checksum_v = cv if isinstance(cv, int) and not isinstance(cv, bool) and 0 < cv < 1000 else None
+    return {
+        "kind": "table",
+        "scope": scope,
+        "table": table,
+        "pk": pk,
+        "source": _short_str(c.get("source"), 300) or "",
+        "columns_used": columns_used,
+        "checksum": checksum,
+        "checksum_v": checksum_v,
+    }
+
+
+@app.route("/feedback", methods=["POST"])
+@require_auth
+def submit_feedback():
+    allowed, retry_after = check_rate_limit(request.remote_addr, "feedback",
+                                            FEEDBACK_RATE_LIMIT_MAX)
+    if not allowed:
+        resp = jsonify({"error": "Quá nhiều phản hồi, vui lòng thử lại sau.",
+                        "retry_after_seconds": retry_after})
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp
+    body = request.get_json(silent=True) or {}
+    question = str(body.get("question") or "").strip()
+    answer = str(body.get("answer") or "").strip()
+    if not question or not answer:
+        return jsonify({"error": "Thiếu question hoặc answer"}), 400
+    if len(question) > MAX_QUESTION_CHARS or len(answer) > MAX_FEEDBACK_ANSWER_CHARS:
+        return jsonify({"error": "Nội dung phản hồi quá dài"}), 400
+    reason = str(body.get("reason") or "")[:MAX_FEEDBACK_REASON_CHARS]
+    user_name = str(body.get("user_name") or "").strip()[:MAX_USER_FIELD_CHARS] or "Khách"
+    user_email = str(body.get("user_email") or "").strip()[:MAX_USER_FIELD_CHARS]
+
+    raw_citations = body.get("citations")
+    citations = []
+    if isinstance(raw_citations, list):
+        for c in raw_citations[:_FEEDBACK_MAX_CITATIONS]:
+            if not isinstance(c, dict):
+                continue
+            if c.get("kind") == "table":
+                # [GĐ2-B2/K1] Citation bảng: chỉ nhận field ĐỊNH DANH. KHÔNG nhận
+                # values_used từ client (có thể giả mạo) — admin xem giá trị
+                # SỐNG qua /admin/source-status.
+                tc = _sanitize_table_citation(c)
+                if tc:
+                    citations.append(tc)
+                continue
+            citations.append({
+                "source_file": c.get("source_file"),
+                "chunk_id":    c.get("chunk_id"),
+                "loai_van_ban": c.get("loai_van_ban"),
+                "so_hieu":     c.get("so_hieu"),
+                "dieu":        c.get("dieu"),
+                "trang":       c.get("trang"),
+            })
+
+    # [MỚI] Nhận answer_warnings từ client — chỉ lưu message + missing,
+    # KHÔNG lưu structured_answer (chứa PII) vào feedback_log.json
+    raw_warnings = body.get("answer_warnings")
+    answer_warnings = []
+    if isinstance(raw_warnings, list):
+        for w in raw_warnings:
+            if isinstance(w, dict):
+                answer_warnings.append({
+                    "type":    w.get("type"),
+                    "message": w.get("message"),
+                    "missing": w.get("missing"),
+                })
+
+    try:
+        fid = log_feedback(question, answer, reason, user_name, user_email,
+                           citations, answer_warnings)
+    except JsonCorruptError as e:
+        return jsonify({
+            "error": ("Feedback log đang hỏng, đã chuyển sang *.corrupt.<ts>. "
+                      "Vui lòng liên hệ admin để phục hồi.")
+        }), 500
+    return jsonify({"ok": True, "id": fid})
+
+
+# [GĐ1-B1] Fallback nếu general_config.json không đọc được. Nội dung khớp
+# với default trong general_config.py — chỉ dùng khi file lỗi nặng.
+_DEFAULT_FOLLOWUP_KEYWORDS = ["đó", "này", "vậy", "thêm", "chi tiết hơn",
+                              "còn gì", "nữa không", "kể thêm", "còn nữa"]
+_DEFAULT_FOLLOWUP_PRONOUNS = ["thầy ấy", "cô ấy", "anh ấy", "chị ấy",
+                              "người đó", "ngành đó", "khoa đó"]
+_DEFAULT_PII_KEYWORDS = ["dia chi nha", "dia chi ca nhan",
+                         "dia chi rieng", "nha rieng"]
+
+
+def _has_word_boundary_match(text_norm: str, keyword_norm: str) -> bool:
+    """Regex \b cho keyword trong text đã normalize (bỏ dấu, lowercase).
+
+    BỎ QUA keyword normalize dài <= 3 ký tự: các từ ngắn kiểu "do", "nay",
+    "vay" dễ false positive với từ đồng âm khác nghĩa (do = because, nay
+    mai, vay vốn) — ranh giới từ KHÔNG đủ để phân biệt khi cùng độ dài.
+    """
+    if not keyword_norm:
+        return False
+    if len(keyword_norm) <= 3:
+        return False
+    pattern = r"\b" + re.escape(keyword_norm) + r"\b"
+    return re.search(pattern, text_norm) is not None
+
+
+def has_followup_signal(question: str) -> bool:
+    """Có tín hiệu phụ thuộc ngữ cảnh không? CHỈ bề mặt (không kiểm tra độ
+    dài câu, không kiểm tra có thực thể hay không — tầng gọi tự quyết định
+    khi nào cần hỏi). Đọc rule từ general_config.json."""
+    cfg = get_config()
+    rules = cfg.get("followup_rules") or {}
+    keywords = rules.get("keywords") or _DEFAULT_FOLLOWUP_KEYWORDS
+    pronouns = rules.get("pronouns") or _DEFAULT_FOLLOWUP_PRONOUNS
+    q_norm = normalize_vn(question)
+    for kw in keywords:
+        if _has_word_boundary_match(q_norm, normalize_vn(kw)):
+            return True
+    for pro in pronouns:
+        if _has_word_boundary_match(q_norm, normalize_vn(pro)):
+            return True
+    return False
 
 
 # ============================================================
@@ -225,9 +560,149 @@ def load_rag_index() -> dict:
 
 load_rag_index()
 
+
+# ============================================================
+# [GĐ1-K5-c] TRACE helpers — sinh index_version + citation bảng
+# ============================================================
+def _compute_index_version() -> str:
+    """Hash ngắn của FAISS index hiện tại (dùng cho trace).
+
+    Tính từ (chunk_id, source_file) đã sort của mọi doc trong docstore.
+    Đổi khi FAISS rebuild → version đổi. Rỗng → 'no-index'; lỗi → 'unknown'.
+    """
+    if vector_store is None:
+        return "no-index"
+    try:
+        docstore = vector_store.docstore._dict
+        keys = sorted(
+            (d.metadata.get("chunk_id", ""), d.metadata.get("source_file", ""))
+            for d in docstore.values()
+        )
+        blob = "|".join(f"{cid}:{sf}" for cid, sf in keys)
+        return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:12]
+    except Exception as e:
+        print(f"[trace] _compute_index_version lỗi (bỏ qua): {e}", file=sys.stderr)
+        return "unknown"
+
+
+DEFAULT_MAX_TABLE_CITATIONS = 50
+DEFAULT_FILTER_GUARD_MIN_MATCHES = 30
+
+
+def _cfg_int(key: str, default: int) -> int:
+    """Đọc số nguyên từ general_config.json khóa "matcher" (thiếu/hỏng -> default)."""
+    try:
+        v = int(((get_config().get("matcher") or {}).get(key)))
+        return v if v > 0 else default
+    except Exception:
+        return default
+
+
+def _cfg_flag(key: str, default: bool = True) -> bool:
+    try:
+        v = (get_config().get("matcher") or {}).get(key)
+        return default if v is None else bool(v)
+    except Exception:
+        return default
+
+
+def _table_citations(hits: list) -> list:
+    """Sinh citation dạng bảng cho nhánh trả lời từ bảng (matcher khớp).
+
+    [GĐ2-B2/K1] Citation CÓ GIÁ TRỊ cột (values_used) để admin xác nhận nguồn:
+      - values_used: list dict, MỖI DÒNG của pk 1 dict (bảng nhiều dòng/pk như
+        nganh lấy TẤT CẢ dòng, không còn chỉ iloc[0]); đã loại pii_columns,
+        hidden_columns, cột "Unnamed:*"; cắt theo k1.max_values_rows.
+      - rows_count: tổng số dòng của pk; truncated = rows_count > max_values_rows.
+      - checksum/checksum_v: source_checksum.rows_checksum trên bảng GỐC
+        (giá trị PII KHÔNG được băm, chỉ tên cột PII nằm trong phần cfg).
+      - pk: pk_ref (email/SĐT băm sha1, mã ngành giữ nguyên) — trùng _hash_pii.
+    Lỗi tính checksum/values KHÔNG làm hỏng câu trả lời: citation vẫn có
+    metadata cơ bản, checksum=None.
+    """
+    if not hits:
+        return []
+    seen = set()
+    result = []
+    max_cit = _cfg_int("max_table_citations", DEFAULT_MAX_TABLE_CITATIONS)
+    max_rows = source_checksum.get_max_values_rows()
+    for h in hits:
+        sig = (h.table, h.pk)
+        if sig in seen or h.pk in (None, ""):
+            continue
+        if len(result) >= max_cit:
+            # [FIX-4] Không bao giờ trả payload citation khổng lồ.
+            print(f"[WARN citations] bị cap {max_cit}/{len({(x.table, x.pk) for x in hits})} "
+                  f"table citations", file=sys.stderr)
+            break
+        seen.add(sig)
+        cfg = matcher.registry.get(h.table) or {}
+        cit = {
+            "kind": "table",
+            "scope": "rows",
+            "table": h.table,
+            "pk": source_checksum.pk_ref(h.pk),
+            "source": cfg.get("path", ""),
+            "columns_used": [],
+            "values_used": [],
+            "rows_count": 0,
+            "truncated": False,
+            "checksum": None,
+            "checksum_v": source_checksum.CHECKSUM_V,
+        }
+        try:
+            # rows_by_pk: MỌI dòng của pk, đã bỏ pii/hidden (lớp che thứ 1);
+            # masked_values che lần nữa theo cfg hiện hành (lớp thứ 2).
+            pk_rows = matcher.rows_by_pk(h.table, h.pk)
+            mv = source_checksum.masked_values(pk_rows, cfg, max_rows)
+            cs = source_checksum.rows_checksum(h.table, cfg, matcher.dataframe(h.table), h.pk)
+            cit.update({
+                "columns_used": mv["columns"],
+                "values_used": mv["values"],
+                "rows_count": cs["rows_count"],
+                "truncated": cs["rows_count"] > max_rows,
+                "checksum": cs["checksum"],
+                "checksum_v": cs["checksum_v"],
+            })
+        except Exception as e:
+            print(f"[K1 citations] không tính được values/checksum cho {h.table} "
+                  f"(bỏ qua, không ảnh hưởng câu trả lời): {e}", file=sys.stderr)
+        result.append(cit)
+    return result
+
+
+def _simple_table_citation(table: str) -> dict:
+    """Citation đơn giản cho nhánh route_with_agent → table / agent toàn bảng
+    (không có TableMatch cụ thể để trích pk).
+
+    [GĐ2-B2/K1] scope="table": checksum TOÀN BẢNG, KHÔNG có values_used.
+    B2 chỉ hiển thị để phát hiện stale, KHÔNG cho duyệt (admin_api trả 400)."""
+    cfg = matcher.registry.get(table) or {}
+    cit = {
+        "kind": "table",
+        "scope": "table",
+        "table": table,
+        "pk": None,
+        "source": cfg.get("path", ""),
+        "columns_used": list(cfg.get("display_columns") or []),
+        "rows_count": 0,
+        "checksum": None,
+        "checksum_v": source_checksum.CHECKSUM_V,
+    }
+    try:
+        cs = source_checksum.table_checksum(table, cfg, matcher.dataframe(table))
+        cit.update({"rows_count": cs["rows_count"], "checksum": cs["checksum"],
+                    "checksum_v": cs["checksum_v"]})
+    except Exception as e:
+        print(f"[K1 citations] không tính được checksum toàn bảng {table}: {e}",
+              file=sys.stderr)
+    return cit
+
+
 llm = ChatOllama(
     model=CHAT_MODEL, temperature=0, base_url=OLLAMA_SERVER,
     stop=["<|im_end|>", "<|endoftext|>", "User:"],
+    num_predict=-1,
     client_kwargs=OLLAMA_CLIENT_KWARGS,
 )
 # keep_alive NGẮN cho AGENT_MODEL (dùng cho router + pandas agent, KHÔNG
@@ -290,7 +765,12 @@ QUY TẮC BẮT BUỘC:
     "Dữ liệu có cấu trúc" hoặc "Ngữ cảnh bổ sung" có trường/nhãn thời gian tường minh nói rõ điều
     đó (vd nhãn "(hiệu lực: ...)" ở mục 9). Bảng dữ liệu (chức vụ, điểm chuẩn...) không tự nói
     lên được nó "còn hiệu lực" hay "mới cập nhật" - đây là suy diễn không có căn cứ, TUYỆT ĐỐI
-    cấm thêm vào câu trả lời."""),
+    cấm thêm vào câu trả lời.
+11. TUYỆT ĐỐI KHÔNG được thêm ngữ cảnh (tên tổ chức, vị trí, chức danh khác,
+    vai trò cụ thể) vào bất kỳ giá trị nào trong "Dữ liệu có cấu trúc". Ví dụ
+    CẤM: data ghi `Chức vụ: Hiệu trưởng (trường thành viên)` nhưng trả lời
+    "Hiệu trưởng của Đại học Kinh tế Quốc dân" — phải giữ NGUYÊN VĂN
+    "Hiệu trưởng (trường thành viên)"."""),
     ("human", """Hôm nay: {today}
 
 Câu hỏi: {question}
@@ -481,19 +961,234 @@ def _so_quan_trong(n: str) -> bool:
     return val >= 100
 
 
+# Số nghiệp vụ luôn hợp lệ dù không có trong Observation — không phải bịa.
+# Thang điểm 30/40, năm học 2015-2029, các con số cấu trúc cố định.
+_WHITELIST_NUMBERS = (
+    {"30", "40"}                                  # thang điểm chuẩn
+    | {str(y) for y in range(2015, 2030)}         # các năm
+    | {"1", "2", "3", "4", "5", "6", "7", "8",   # số thứ tự nhỏ
+       "9", "10", "11", "12"}
+)
+
+
+# ============================================================
+# [GĐ1-K5-b] Kiểm tra bám nguồn — THAY khối missing_numbers cũ.
+#
+# Nguyên tắc: SĐT / email / số hiệu / số xuất hiện trong câu trả lời
+# PHẢI có trong nguồn (structured_answer + RAG chunks + câu hỏi).
+# Không có → warning loại ungrounded_*.
+#
+# 4 loại check:
+#   - SĐT          : check LUÔN.
+#   - Email        : check LUÔN.
+#   - Số hiệu văn bản (1786/QĐ-ĐHKTQD, 1559/TB-...): check LUÔN.
+#   - Số thường    : check CHỈ khi câu hỏi có ý định hỏi số (diem, nam,
+#                    chi tieu, bao nhieu...). Tránh nhiễu khi câu trả lời
+#                    tình cờ chứa số (năm sinh, mã số) không phải trọng
+#                    tâm câu hỏi.
+#
+# LƯU Ý FALSE POSITIVE (theo Q4):
+#   SĐT/email/số hiệu check LUÔN — nhưng nếu LLM tính toán (vd "30+5=35")
+#   thì 35 có thể bị coi là ungrounded. Đây là false positive CHẤP NHẬN
+#   ĐƯỢC vì: (1) chỉ WARNING, không thay answer; (2) admin có thể tắt
+#   qua `signature` ở GĐ2 (K4).
+#
+# NGƯỠNG LIEN_QUAN_SIMILARITY_THRESHOLD = 0.55:
+#   Là KHỞI ĐIỂM (comment, chưa bật hành vi). Chờ Batch 4 calibrate xong
+#   mới quyết định dùng làm ngưỡng cứng ở GĐ2.
+#
+# GHI CHÚ B3.2: similarity_search_with_score chưa tích hợp ở Batch 3 —
+# để Batch 4 (calibrate cần score cho histogram). GĐ1 trace hiện có
+# top_k_chunks nhưng KHÔNG có score_cosine.
+# ============================================================
+
+_PHONE_RE_STRICT = re.compile(r"(?<!\d)0\d{8,10}(?!\d)")
+# [GĐ1-B4-FIX] Bỏ dấu "." ở cuối email (bug: 'lampx@neu.edu.vn.' — dot cuối câu).
+# Regex cũ `[\w.-]+` cho phép dot trailing; regex mới bắt buộc kết thúc bằng [\w-].
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]*[\w-]")
+_CITATION_RE = re.compile(r"\b\d{1,6}\s*[\/\-]\s*(?:Q[ĐD]|TB)\b", re.IGNORECASE)
+
+# Keyword cho (b) số thường — câu hỏi có ý định hỏi số.
+_NUMBER_INTENT_KEYWORDS = [
+    "diem", "nam", "chi tieu", "so luong", "bao nhieu",
+    "chi phi", "hoc phi", "luong", "phi", "gia",
+    "thang diem", "he so", "ty le", "phan tram", "%",
+]
+
+
+def _question_asks_about_numbers(question: str) -> bool:
+    """(b) Số thường chỉ check khi câu hỏi có ý định hỏi số."""
+    if not question:
+        return False
+    q_norm = normalize_vn(question)
+    return any(kw in q_norm for kw in _NUMBER_INTENT_KEYWORDS)
+
+
+def _norm_phone_for_compare(s: str) -> str:
+    """Bỏ mọi ký tự không phải số, GIỮ 0 đầu (khác _chuan_hoa_so)."""
+    return re.sub(r"\D", "", s or "")
+
+
+def _norm_email_for_compare(s: str) -> str:
+    return (s or "").strip().lower()
+
+
+def _norm_citation_for_compare(s: str) -> str:
+    return re.sub(r"\s+", "", s or "").lower()
+
+
+def _looks_like_phone(s: str) -> bool:
+    """True nếu chuỗi khớp dạng SĐT VN (0 + 9-10 số liền)."""
+    return bool(re.fullmatch(r"0\d{8,10}", s or ""))
+
+
+def _signature_for_phone(v: str) -> str:
+    return f"phone:{_norm_phone_for_compare(v)}"
+
+
+def _signature_for_email(v: str) -> str:
+    return f"email:{_norm_email_for_compare(v)}"
+
+
+def _signature_for_citation(v: str) -> str:
+    return f"cite:{_norm_citation_for_compare(v)}"
+
+
+def _signature_for_number(v: str) -> str:
+    return f"num:{_chuan_hoa_so(v)}"
+
+
+def _check_grounding(answer_text: str, structured_answer: str, rag_hits: list,
+                     question: str = "") -> list:
+    """Trả về list warning dicts cho những giá trị trong answer KHÔNG có
+    trong nguồn. Nguồn = structured_answer + rag_hits (page_content) + question.
+
+    - SĐT: chuẩn hóa 2 phía cùng kiểu (bỏ non-digit, giữ 0 đầu) trước khi so.
+    - Số hiệu: normalize lowercase + bỏ space trước khi so.
+    """
+    if not answer_text:
+        return []
+
+    # [FIX-K5B] Bổ sung metadata của chunk vào nguồn: so_hieu (số hiệu văn bản),
+    # source_file (tên file thường chứa số hiệu), loai_van_ban, dieu, trang.
+    # Lý do: số hiệu văn bản nằm ở METADATA + tên file, KHÔNG trong page_content
+    # của các chunk con (chỉ chunk header mới có). Đã gặp thật: câu trả lời
+    # "Theo Quyết định số 110/QĐ-ĐHKTQD..." bị warning ungrounded_citation dù
+    # metadata chunk có so_hieu='110/QĐ-ĐHKTQD'.
+    rag_meta_text = "\n".join(
+        " ".join(filter(None, [
+            str(d.metadata.get("so_hieu") or ""),
+            str(d.metadata.get("source_file") or ""),
+            str(d.metadata.get("loai_van_ban") or ""),
+            str(d.metadata.get("dieu") or ""),
+            str(d.metadata.get("trang") or ""),
+        ]))
+        for d, _ in rag_hits
+    )
+    source_text = (
+        (structured_answer or "")
+        + "\n"
+        + "\n".join(d.page_content for d, _ in rag_hits)
+        + "\n"
+        + rag_meta_text
+        + "\n"
+        + (question or "")
+    )
+
+    warnings = []
+
+    # ---------- 1. SĐT ----------
+    source_phone_digits = set()
+    for m in re.finditer(r"\d{9,11}", source_text):
+        d = m.group(0)
+        source_phone_digits.add(d)
+        source_phone_digits.add(d.lstrip("0"))
+        if not d.startswith("0"):
+            source_phone_digits.add("0" + d)
+    for m in _PHONE_RE_STRICT.finditer(answer_text):
+        phone = m.group(0)
+        digits = _norm_phone_for_compare(phone)
+        if (digits not in source_phone_digits
+                and digits.lstrip("0") not in source_phone_digits):
+            warnings.append({
+                "type": "ungrounded_phone",
+                "value": phone,
+                "signature": _signature_for_phone(phone),
+                "message": f"SĐT '{phone}' trong câu trả lời không có trong nguồn.",
+            })
+
+    # ---------- 2. Email ----------
+    source_emails = {_norm_email_for_compare(m.group(0))
+                     for m in _EMAIL_RE.finditer(source_text)}
+    for m in _EMAIL_RE.finditer(answer_text):
+        email = m.group(0).strip()
+        if _norm_email_for_compare(email) not in source_emails:
+            warnings.append({
+                "type": "ungrounded_email",
+                "value": email,
+                "signature": _signature_for_email(email),
+                "message": f"Email '{email}' trong câu trả lời không có trong nguồn.",
+            })
+
+    # ---------- 3. Số hiệu văn bản ----------
+    source_cites = {_norm_citation_for_compare(m.group(0))
+                    for m in _CITATION_RE.finditer(source_text)}
+    for m in _CITATION_RE.finditer(answer_text):
+        cite = m.group(0)
+        if _norm_citation_for_compare(cite) not in source_cites:
+            warnings.append({
+                "type": "ungrounded_citation",
+                "value": cite,
+                "signature": _signature_for_citation(cite),
+                "message": f"Số hiệu '{cite}' trong câu trả lời không có trong nguồn.",
+            })
+
+    # ---------- 4. Số thường (chỉ khi câu hỏi có ý định hỏi số) ----------
+    if _question_asks_about_numbers(question):
+        source_nums = {_chuan_hoa_so(n) for n in NUMBER_RE.findall(source_text)}
+        source_nums = {n for n in source_nums if _so_quan_trong(n)}
+        for n in NUMBER_RE.findall(answer_text):
+            n_clean = _chuan_hoa_so(n)
+            if not _so_quan_trong(n):
+                continue
+            if n_clean in _WHITELIST_NUMBERS:
+                continue
+            if _looks_like_phone(n):
+                continue
+            if n_clean not in source_nums:
+                warnings.append({
+                    "type": "ungrounded_number",
+                    "value": n,
+                    "signature": _signature_for_number(n),
+                    "message": f"Số '{n}' trong câu trả lời không có trong nguồn.",
+                })
+
+    return warnings
+
+
 def _phat_hien_so_bia(answer_text: str, structured_answer: str) -> bool:
     """Phát hiện câu trả lời LLM chứa số KHÔNG có trong dữ liệu gốc.
     ĐÃ GẶP THẬT: hỏi so sánh điểm chuẩn NNA 2019 vs 2020, LLM bịa
-    '2020 là 1.95 điểm' dù structured chỉ có '33.65' và '35.6'."""
+    '2020 là 1.95 điểm' dù structured chỉ có '33.65' và '35.6'.
+
+    Whitelist: số nghiệp vụ luôn hợp lệ (thang điểm 30/40, năm học 2015-2029,
+    số thứ tự nhỏ) - không coi là bịa dù không có trong Observation."""
     if not structured_answer:
         return False
+
+    # 1. Gom số có trong dữ liệu gốc
     src_clean = {_chuan_hoa_so(n)
                  for n in re.findall(r"\d+(?:[.,]\d+)?", structured_answer)}
     src_clean = {n for n in src_clean if _so_quan_trong(n)}
+
+    # 2. Duyệt số trong câu trả lời, tìm số không có trong nguồn
     for n in re.findall(r"\d+(?:[.,]\d+)?", answer_text):
+        n_clean = _chuan_hoa_so(n)
+        if n_clean in _WHITELIST_NUMBERS:    # số nghiệp vụ, không phải bịa
+            continue
         if not _so_quan_trong(n):
             continue
-        if _chuan_hoa_so(n) not in src_clean:
+        if n_clean not in src_clean:
             return True
     return False
 
@@ -674,6 +1369,12 @@ QUY TẮC BẮT BUỘC:
     tần suất lớn nhất - đây là 2 thứ khác nhau, .max() sẽ ra 1 con số đếm vô nghĩa với người hỏi).
     Final Answer PHẢI nêu cả giá trị/tên VÀ số lần xuất hiện đi kèm, vd "Tổ hợp A01 phổ biến nhất,
     xuất hiện 23 lần" - không được chỉ in "23".
+5d. NẾU câu hỏi có chữ "ĐIỂM CHUẨN" (hoặc "điểm"), câu trả lời in ra BẮT BUỘC
+    phải chứa CỘT Diemchuan. TUYỆT ĐỐI KHÔNG in bảng chỉ có cột phân loại
+    (LoaiXetTuyen, ThangDiem, Tohopmonxettuyen...) mà thiếu cột Diemchuan -
+    người hỏi "điểm chuẩn" mà không thấy số điểm là trả lời vô nghĩa.
+    Khi in bảng, in ĐẦY ĐỦ: Manganh, Tennganh, Nam, LoaiXetTuyen, Diemchuan,
+    ThangDiem.
 6. Nếu bảng có cột tên riêng (người/ngành/đơn vị...), LUÔN hiển thị đầy đủ TÊN kèm MÃ (nếu có)
    trong câu trả lời, không chỉ trả về mã.
 6b. {"LUÔN kèm theo giá trị các cột: " + ", ".join(cfg["disambiguating_columns"]) +
@@ -855,10 +1556,110 @@ def rag_retrieve(query: str, k: int = RAG_TOP_K):
         print(f"[rag_retrieve] filter={metadata_filter} ra 0 kết quả -> thử lại không lọc, "
               f"ra {len(docs)} kết quả")  
         metadata_filter = {}
+    docs = _augment_with_acronym_search(query, docs, max_extra=2)
+
+    docs = _expand_with_adjacent_chunks(docs, expand=1)
+
     print(f"[rag_retrieve] câu hỏi: {query!r} filter={metadata_filter} "
           f"-> {len(docs)} kết quả: "
           f"{[(d.metadata.get('source_file'), d.metadata.get('dieu')) for d in docs]}")  
     return [(doc, None) for doc in docs]
+
+def _augment_with_acronym_search(query: str, docs: list, max_extra: int = 5) -> list:
+    import re as _re
+    if not query or vector_store is None:
+        return docs
+
+    acronyms = _re.findall(r"\b[A-Z]{2,6}\b", query)
+    if not acronyms:
+        return docs
+
+    has_number_re = _re.compile(r"\d[\d.,]*\s*(?:triệu|đồng|nghìn|đ/tc)",
+                                  _re.IGNORECASE)
+
+    def _chunk_has_acronym_with_number(content: str) -> bool:
+        # [FIX v4] CHỈ nhận chunk dạng BẢNG markdown (dòng có '|') chứa
+        # acronym + số. Bỏ Rule 2 (window) vì khớp NHẦM chunk narrative
+        # (mention acronym nhưng số liệu của chương trình khác) → thêm
+        # chunk rác → LLM lẫn (đã gặp: hỏi POHE lại trả số 880.000 của k68).
+        for line in content.split("\n"):
+            if ("|" in line
+                    and any(a in line for a in acronyms)
+                    and has_number_re.search(line)):
+                return True
+        return False
+
+
+    if any(_chunk_has_acronym_with_number(d.page_content) for d in docs):
+        return docs
+
+    existing_ids = {d.metadata.get("chunk_id") for d in docs}
+    extra = []
+    for d in vector_store.docstore._dict.values():
+        cid = d.metadata.get("chunk_id")
+        if cid in existing_ids:
+            continue
+        if _chunk_has_acronym_with_number(d.page_content):
+            extra.append(d)
+            existing_ids.add(cid)
+            if len(extra) >= max_extra:
+                break
+
+    if extra:
+        print(f"[acronym_boost] query={query!r} acronyms={acronyms} "
+              f"-> thêm {len(extra)} chunk có số liệu: "
+              f"{[d.metadata.get('chunk_id') for d in extra]}")
+        return docs + extra
+    return docs
+
+
+def _expand_with_adjacent_chunks(docs: list, expand: int = 1) -> list:
+    """Kéo thêm chunk liền kề trước/sau trong CÙNG file nguồn.
+    Giải quyết bug: đoạn văn dài bị chunking cắt thành 2-3 chunk, nếu chỉ
+    chunk đầu được retrieve thì phần còn lại bị bỏ sót.
+    Chỉ THÊM, không xoá/thay đổi thứ tự chunk gốc.
+    """
+    if vector_store is None or not docs:
+        return docs
+
+    from collections import defaultdict, OrderedDict
+    by_source = defaultdict(list)
+    for d in vector_store.docstore._dict.values():
+        sf = d.metadata.get("source_file")
+        cid = d.metadata.get("chunk_id", "")
+        by_source[sf].append((cid, d))
+    for sf in by_source:
+        by_source[sf].sort(key=lambda t: t[0])
+
+    pos_index = {}
+    for sf, items in by_source.items():
+        for pos, (cid, _) in enumerate(items):
+            pos_index[cid] = (sf, pos)
+
+    result = OrderedDict()
+    for d in docs:
+        cid = d.metadata.get("chunk_id", "")
+        result[cid] = d
+        # [FIX v2] KHÔNG expand cho chunk là BẢNG MARKDOWN NGẮN — vì láng
+        # giềng của nó là DÒNG KHÁC của cùng bảng, expand sẽ kéo số liệu
+        # dòng khác vào context → LLM lẫn (đã gặp: hỏi ESOM k68 trả số
+        # của E-BBA 60 triệu do E-BBA là dòng ngay dưới ESOM).
+        _content = d.page_content.strip()
+        if ("|" in _content
+                and _content.count("\n") <= 3
+                and len(_content) < 300):
+            continue
+        if cid not in pos_index:
+            continue
+        sf, pos = pos_index[cid]
+        items = by_source[sf]
+        lo = max(0, pos - expand)
+        hi = min(len(items), pos + expand + 1)
+        for _, neighbor in items[lo:hi]:
+            ncid = neighbor.metadata.get("chunk_id", "")
+            result[ncid] = neighbor
+
+    return list(result.values())
 
 
 def probe_rag(query: str, entity_hint: str = None, k: int = RAG_TOP_K, entity_id: str = None):
@@ -913,6 +1714,13 @@ def format_citations(chunks_with_score) -> list:
         seen.add(key)
         citations.append({
             "source_file": meta.get("source_file"),
+            # [FIX #2] chunk_id là mắt xích BẮT BUỘC để admin trace ngược:
+            # từ câu trả lời sai → biết CHÍNH XÁC chunk nào trong file nào đã
+            # tạo ra nó. Không có chunk_id, admin chỉ biết "câu trả lời này
+            # liên quan tới file qd110.md" - phải tự mở file, tự Ctrl+F, tự
+            # đoán chunk. Với file 700+ chunk (vd "Quy che cong tac van thu...")
+            # thao tác này gần như bất khả thi.
+            "chunk_id": meta.get("chunk_id"),
             "loai_van_ban": meta.get("loai_van_ban"),
             "so_hieu": meta.get("so_hieu"),
             "dieu": meta.get("dieu"),
@@ -977,7 +1785,6 @@ def synthesize_answer(structured_answer: str, rag_hits: list, question: str) -> 
         question=question, structured=structured_text, context=context_text, today=today
     )
     return llm.invoke(messages).content
-
 
 def clean_raw_repr(text: str) -> str:
     """Dọn các repr thô của pandas/numpy (StringArray, Index, Series) thành
@@ -1128,18 +1935,17 @@ def format_contact(contact: dict) -> str:
 # Câu hỏi xin thông tin cá nhân (PII) của 1 người cụ thể - phát hiện bằng từ
 # khoá, KHÔNG qua LLM để đảm bảo tông giọng nhất quán 100% mọi lần, không
 # phụ thuộc model có "diễn" đúng ý hay không.
-PII_KEYWORDS = ["dia chi nha", "dia chi ca nhan", "dia chi rieng", "nha rieng",
-                "so dien thoai", "sdt", "so dt ca nhan", "email ca nhan"]
-
-
 def is_pii_request(question: str) -> bool:
+    """[GĐ1-B1] PII keywords đọc từ general_config.json. Fallback nội bộ."""
+    cfg = get_config()
+    kws = cfg.get("pii_keywords") or _DEFAULT_PII_KEYWORDS
     q_norm = normalize_vn(question)
-    return any(kw in q_norm for kw in PII_KEYWORDS)
+    return any(kw in q_norm for kw in kws)
 
 
 PII_REFUSAL_TEMPLATE = (
     "Chào bạn, rất xin lỗi bạn, mình không có thông tin và cũng không được phép cung cấp "
-    "thông tin cá nhân (địa chỉ, số điện thoại...) của cán bộ, giảng viên trường Đại học "
+    "thông tin cá nhân của cán bộ, giảng viên trường Đại học "
     "Kinh tế Quốc dân.\n\n"
     "Nếu bạn cần liên hệ công tác hoặc có việc quan trọng cần trao đổi, bạn có thể liên hệ "
     "thông qua các kênh chính thức của nhà trường như văn phòng các Khoa, Viện, hoặc bộ phận "
@@ -1303,7 +2109,8 @@ def _kiem_tra_so_hieu_bi_bia(answer_text: str, rag_hits: list) -> None:
 MIN_DIRECT_ANSWER_LENGTH = 80  # dưới ngưỡng này PHẢI qua LLM diễn đạt
 
 
-def _guard_synthesized_answer(answer_text: str, structured_answer: str, rag_hits: list) -> str:
+def _guard_synthesized_answer(answer_text: str, structured_answer: str, rag_hits: list,
+                                question: str = "") -> str:
     """LƯỚI AN TOÀN dùng cho MỌI câu trả lời đã qua synthesize_answer() (LLM
     diễn đạt lại), KHÔNG PHÂN BIỆT nhánh ngắn/dài - trước đây nhánh "câu trả
     lời ngắn" (is_short_bare) return sớm và BỎ QUA hoàn toàn khối kiểm tra
@@ -1315,22 +2122,14 @@ def _guard_synthesized_answer(answer_text: str, structured_answer: str, rag_hits
     answer_text = redact_pii_from_text(answer_text)
     answer_text = redact_known_pii_values(answer_text)
 
-    if structured_answer:
-        source_numbers = {_chuan_hoa_so(n) for n in NUMBER_RE.findall(structured_answer)}
-        answer_numbers = {_chuan_hoa_so(n) for n in NUMBER_RE.findall(answer_text)}
-        source_numbers = {n for n in source_numbers if _so_quan_trong(n)}
-        answer_numbers = {n for n in answer_numbers if _so_quan_trong(n)}
-        missing = source_numbers - answer_numbers
-        # Bỏ warning khi structured_answer là BẢNG DÀI - bảng dài thường
-        # chứa số không liên quan câu hỏi (vd cột năm sinh giảng viên), gây
-        # warning giả (đã gặp thật ở câu 38: warn thiếu 1966, 1973...).
-        is_long_table = structured_answer.count("\n") >= 5 and "|" in structured_answer
-        if missing and not is_long_table and len(missing) <= 5:
-            answer_text += (
-                "\n\n⚠️ Hệ thống phát hiện câu trả lời trên có thể chưa khớp đầy đủ với "
-                f"dữ liệu gốc (thiếu: {', '.join(sorted(missing))}). Dữ liệu gốc để đối chiếu:\n"
-                f"{clean_structured_for_display(structured_answer)}"
-            )
+    # [GĐ1-K5-b] Kiểm tra bám nguồn — THAY missing_numbers cũ (bị nhiễu
+    # với năm hàm/học vị + SĐT bị mất 0 đầu khi so khớp số).
+    grounding_warnings = _check_grounding(
+        answer_text, structured_answer, rag_hits, question
+    )
+    for w in grounding_warnings:
+        print(f"[WARN {w['type']}] {w['message']}")
+        _add_warning(w)
 
     if rag_hits:
         _kiem_tra_so_hieu_bi_bia(answer_text, rag_hits)
@@ -1338,15 +2137,38 @@ def _guard_synthesized_answer(answer_text: str, structured_answer: str, rag_hits
 
 
 def finalize_answer(structured_answer: str, rag_hits: list, question: str) -> str:
-    """Quyết định có cần LLM diễn đạt hay không, và kiểm tra chéo số liệu.
+    # [P1] Câu trả lời 1 người đã render bằng code template -> KHÔNG qua LLM,
+    # chỉ chạy lưới an toàn PII/grounding như mọi nhánh khác.
+    if structured_answer and SINGLE_PERSON_MARKER in structured_answer:
+        chunks = [c.strip() for c in structured_answer.split(SINGLE_PERSON_MARKER) if c.strip()]
+        text = re.sub(r"(?m)^\[\w+\]\s*$\n?", "", "\n\n".join(chunks)).strip()
+        return _guard_synthesized_answer(text, structured_answer, rag_hits, question)
 
-    GUARD chống bịa (đã gặp thật):
-    - GUARD 1: bảng nhiều dòng nhưng về ngành KHÔNG tồn tại trong data
-      -> từ chối (chống agent in df gốc khi filter rỗng).
-    - GUARD 2: câu hỏi tính toán phức tạp (max + min + chênh lệch)
-      -> trả structured trực tiếp, không qua LLM.
-    - GUARD 3: câu trả lời LLM có số KHÔNG khớp data gốc -> fallback.
-    """
+    # [GĐ2-B1-v3] Nếu structured_answer là output của format_row_answer cho 1
+    # người (bullet list, không có "Bản ghi"), trả raw — không qua LLM.
+    # Lý do: LLM hay thêm ngữ cảnh không có trong data (vd "Hiệu trưởng của
+    # Đại học KTQD" trong khi data ghi "Hiệu trưởng (trường thành viên)").
+    if structured_answer and "[__MULTI_RECORD__]" not in structured_answer:
+        is_single_person_bullet = (
+            "- **" in structured_answer
+            and "Bản ghi" not in structured_answer
+            and "|" not in structured_answer  # không phải bảng markdown
+        )
+        if is_single_person_bullet:
+            cleaned = clean_structured_for_display(structured_answer)
+            # [FIX-5] Câu mở + bullet NGUYÊN VĂN + câu kết do CODE sinh (không LLM):
+            # tránh bịa chức danh, nhưng vẫn tự nhiên. Nhiều người -> giữ nguyên hành vi cũ.
+            is_one, ent_name = _single_entity_name(structured_answer, cleaned)
+            if is_one:
+                cleaned = build_single_person_answer(cleaned, ent_name)
+            return _guard_synthesized_answer(cleaned, structured_answer, rag_hits, question)
+
+    # [FIX multi-record] Nhánh "1 tên khớp nhiều bản ghi" ...
+    if structured_answer and "[__MULTI_RECORD__]" in structured_answer:
+        cleaned = structured_answer.replace("[__MULTI_RECORD__]", "", 1)
+        cleaned = re.sub(r"^\[[^\]]+\]\s*\n?", "", cleaned.strip(), count=1)
+        return cleaned.strip()
+
     # GUARD 1: bảng bịa
     if structured_answer and _phat_hien_bang_khong_lien_quan(structured_answer, question):
         return OUT_OF_SCOPE_TEMPLATE
@@ -1368,14 +2190,23 @@ def finalize_answer(structured_answer: str, rag_hits: list, question: str) -> st
             # GUARD 3: số bịa -> fallback
             if _phat_hien_so_bia(answer_text, cleaned):
                 return cleaned
-            return _guard_synthesized_answer(answer_text, cleaned, [])
+            # [N1.5] GUARD 4: LLM đánh rơi số liệu (vd "không có thông tin") -> dữ liệu gốc
+            if direct_answer.numbers_dropped(answer_text, cleaned, _WHITELIST_NUMBERS):
+                print(f"[N1.5 GUARD 4] LLM bỏ mất số liệu {cleaned!r} -> trả dữ liệu gốc")
+                return f"Kết quả tra cứu: {cleaned}"
+            return _guard_synthesized_answer(answer_text, cleaned, [], question)
         return cleaned
 
     answer_text = synthesize_answer(structured_answer, rag_hits, question)
     # GUARD 3: số bịa trong câu trả lời có RAG
     if structured_answer and _phat_hien_so_bia(answer_text, structured_answer):
         return clean_structured_for_display(structured_answer)
-    return _guard_synthesized_answer(answer_text, structured_answer, rag_hits)
+    # [N1.5] GUARD 4: dữ liệu bảng có số liệu mà câu LLM không còn số nào -> dữ liệu gốc
+    if structured_answer and direct_answer.numbers_dropped(
+            answer_text, clean_structured_for_display(structured_answer), _WHITELIST_NUMBERS):
+        print("[N1.5 GUARD 4] LLM bỏ mất số liệu của bảng -> trả dữ liệu gốc")
+        return clean_structured_for_display(structured_answer)
+    return _guard_synthesized_answer(answer_text, structured_answer, rag_hits, question)
 
 def route_with_agent(question: str) -> dict:
     """Router nhỏ chỉ được gọi khi tầng 0 không khớp gì. Bắt buộc trả JSON có
@@ -1413,13 +2244,671 @@ Trả lời DUY NHẤT 1 dòng JSON, không thêm chữ nào khác, đúng đị
     return {"tool": "rag", "table": None}
 
 
+def _build_ask_response(session_id, answer_text, citations, response_time_ms,
+                        reused=False, model_id=None, warnings=None):
+    return {
+        "session_id": session_id,
+        "status": "success",
+        "content_markdown": answer_text,
+        "citations": citations or [],
+        "answer_warnings": warnings or [],     
+        "included_prompt": True,
+        "meta": {
+            "model": model_id or CHAT_MODEL,
+            "response_time_ms": response_time_ms,
+            "reused_context_from_previous_turn": reused,
+        },
+    }
+
+# ============================================================
+# [K2] CÂU TRẢ LỜI ĐÃ DUYỆT — xem approved_answers.py
+# ============================================================
+def _k2_table_checksum(table: str, pk_ref: str, scope: str):
+    """Checksum HIỆN TẠI của nguồn bảng (cùng công thức với citation/K1)."""
+    cfg = matcher.registry.get(table)
+    if not cfg:
+        return None
+    df_raw = matcher.dataframe(table)
+    if scope == "table" or not pk_ref:
+        return source_checksum.table_checksum(table, cfg, df_raw)["checksum"]
+    real_pk = source_checksum.resolve_pk_ref(df_raw, cfg, pk_ref)
+    if real_pk is None:
+        return None
+    return source_checksum.rows_checksum(table, cfg, df_raw, real_pk)["checksum"]
+
+
+def _k2_lookup(question: str):
+    """(record, stale_reasons) nếu câu hỏi khớp 1 câu đã duyệt, ngược lại (None, [])."""
+    k2cfg = get_config().get("k2") or {}
+    if k2cfg.get("enabled", True) is False:
+        return None, []
+    try:
+        cache = k2.load()
+    except Exception as e:
+        print(f"⚠️  [K2] không đọc được approved_answers.json (bỏ qua K2): {e}")
+        return None, []
+    if not cache["index"]:
+        return None, []
+    rec = k2.find(k2.question_key(question, get_config().get("abbreviations")), cache)
+    if not rec:
+        return None, []
+    reasons = k2.stale_reasons(rec, _k2_table_checksum, k2.chunk_sha_lookup(),
+                               k2.read_index_fingerprint())
+    return rec, reasons
+
+
 # ============================================================
 # ENDPOINT CHÍNH
 # ============================================================
 @app.route("/ask", methods=["POST"])
 @require_auth
 def ask():
-    allowed, retry_after = check_rate_limit(request.remote_addr)
+    """Nhận body theo 2 format:
+       - Template mới (theo file .docx): {context, model_id, prompt, user_id}
+       - Format cũ (backward-compat):   {prompt, session_id, user_name, user_email}
+
+    [GĐ0-4] Nhận thêm field 'eval' (bool, tuỳ chọn):
+       - eval=true  + IP nội bộ  → chạy bình thường, KHÔNG ghi FAQ log.
+       - eval=true  + IP ngoài   → BỎ QUA cờ, VẪN ghi FAQ log như thường
+                                    (kèm warning log để audit).
+       - eval=false/thiếu        → chạy như cũ, ghi FAQ log.
+    Mục đích: cho phép chạy test/eval tự động từ máy nội bộ mà không
+    làm bẩn dữ liệu FAQ log production.
+    """
+    body = request.get_json(silent=True) or {}
+    question = (body.get("prompt") or "").strip()
+
+    # user_id trong template mới có thể là email hoặc username
+    user_id = (body.get("user_id") or "").strip()
+    user_name = (body.get("user_name") or "").strip()
+    user_email = (body.get("user_email") or "").strip()
+    if user_id:
+        if not user_email and "@" in user_id:
+            user_email = user_id
+        if not user_name:
+            user_name = user_id.split("@")[0]
+
+    # [GĐ0-4] Cờ eval: chỉ nhận từ IP nội bộ. IP ngoài gửi eval=true → bỏ qua.
+    eval_requested = (body.get("eval") is True)
+    client_ip = request.remote_addr or ""
+    eval_effective = eval_requested and _is_internal_ip(client_ip)
+    if eval_requested and not eval_effective:
+        app.logger.warning(
+            f"[eval] Cờ eval:true bị BỎ QUA từ IP ngoài '{client_ip}' — vẫn ghi FAQ log."
+        )
+
+    _reset_trace()
+    _set_trace(question_len=len(question),
+               eval_requested=eval_requested,
+               eval_effective=eval_effective)
+    resp = _ask_impl()
+    try:
+        status_code = resp[1] if isinstance(resp, tuple) else 200
+        data = (resp[0] if isinstance(resp, tuple) else resp).get_json()
+        # CHỈ ghi FAQ log khi eval không có hiệu lực (hoặc không phải eval).
+        if status_code == 200 and question and data and data.get("content_markdown") \
+                and not eval_effective:
+            log_faq_question(question, data["content_markdown"],
+                             user_name or "Khách", user_email,
+                             answer_warnings=data.get("answer_warnings") or [],
+                             citations=data.get("citations") or [])
+            _set_trace(response_time_ms=(data.get("meta") or {}).get("response_time_ms"))
+    except Exception as e:
+        app.logger.warning(
+            f"Không ghi được log câu hỏi thường gặp (không ảnh hưởng câu trả lời): {e}"
+        )
+    try:
+        app.logger.info("[TRACE] " + json.dumps(_get_trace(), ensure_ascii=False, default=str))
+    except Exception:
+        pass
+    return resp
+
+
+
+# ============================================================
+# [FIX-2] Câu hỏi "lọc theo tiêu chí" + [FIX-3] tiêu chí không có trong bảng
+# ============================================================
+FILTER_INTENT_PHRASES = [
+    "vua", "giu", "dat", "thuoc", "loai", "hang", "tu nam", "truoc nam", "sau nam",
+    "co hoc vi", "co hoc ham", "co chuc vu", "dat giai", "bao nhieu", "so luong",
+]
+_FILTER_INTENT_RE = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in FILTER_INTENT_PHRASES) + r")\b")
+
+
+def has_filter_intent(question: str) -> bool:
+    """Câu hỏi có ý định LỌC/ĐẾM theo tiêu chí (không phải tra 1 entity)."""
+    return _FILTER_INTENT_RE.search(normalize_vn(question)) is not None
+
+
+_WHO_INTENT_RE = re.compile(r"\b(?:ai|nao|nhung ai|nguoi nao|danh sach|liet ke|bao nhieu|co ai|so luong)\b")
+_CRITERION_VERB_RE = re.compile(
+    r"\b(?:dat|thuoc|giu|co bang|nhan giai|duoc phong|duoc trao|duoc tang|dang o|hoc o|tot nghiep o)\b\s+(.+)$"
+)
+_CRITERION_STOPWORDS = {
+    "la", "cua", "truong", "nao", "khong", "gi", "nhung", "ai", "the", "va", "tai", "mot",
+    "cac", "duoc", "co", "cho", "voi", "nay", "do", "hay", "nhe", "vay", "khong",
+}
+# Từ "cứng": tiêu chí kiểu giải thưởng/huân chương — nếu vocab bảng không có thì chắc chắn ngoài phạm vi.
+_CRITERION_HARD_TOKENS = {"giai", "nobel", "fulbright", "huan", "chuong"}
+_SUBJECT_NOUNS_DEFAULT = {
+    "giangvien": ["giang vien", "can bo", "thay", "co giao", "nhan su"],
+    "nganh": ["nganh"],
+}
+_vocab_cache: dict = {}
+
+
+def _tokens(text) -> set:
+    return set(re.findall(r"[a-z0-9]+", normalize_vn(str(text))))
+
+
+def _table_vocab(table: str) -> set:
+    """Từ vựng của bảng (đã normalize): tên cột, nhãn, khóa alias/filter, và giá trị
+    của các cột dạng danh mục (<=300 giá trị khác nhau - loại cột tên riêng/email)."""
+    key = (id(matcher), table)
+    if key in _vocab_cache:
+        return _vocab_cache[key]
+    cfg = matcher.registry.get(table) or {}
+    vocab: set = set()
+    try:
+        df = matcher.dataframe_safe(table)
+        for c in df.columns:
+            vocab |= _tokens(c)
+            vocab |= _tokens((cfg.get("column_labels") or {}).get(c, ""))
+            try:
+                col = df[c]
+                if col.nunique(dropna=True) <= 300:
+                    for v in col.dropna().unique():
+                        vocab |= _tokens(v)
+            except Exception:
+                pass
+        for _c, m in (cfg.get("column_value_aliases") or {}).items():
+            for k in (m or {}):
+                vocab |= _tokens(k)
+        for _c, m in (cfg.get("categorical_filters") or {}).items():
+            for k in (m or {}):
+                vocab |= _tokens(k)
+    except Exception as e:
+        print(f"[criterion-guard] không build được vocab {table}: {e}", file=sys.stderr)
+        vocab = set()
+    _vocab_cache[key] = vocab
+    return vocab
+
+
+def _subject_tables(q_norm: str) -> list:
+    out = []
+    for t, cfg in matcher.registry.items():
+        nouns = cfg.get("subject_nouns") or _SUBJECT_NOUNS_DEFAULT.get(t) or []
+        if any(re.search(r"\b" + re.escape(n) + r"\b", q_norm) for n in nouns):
+            out.append(t)
+    return out
+
+
+def asks_unsupported_criterion(question: str) -> bool:
+    """[FIX-3] True nếu câu hỏi dạng "tìm AI đạt/thuộc/giữ Y" mà bảng đối tượng
+    KHÔNG có cột/giá trị nào khớp Y (vd 'giảng viên đạt giải Nobel'). Thận trọng:
+    chỉ True khi xác định được bảng đối tượng VÀ không token nào của Y có trong
+    từ vựng bảng; không xác định được -> False (không chặn nhầm)."""
+    if not _cfg_flag("enable_unsupported_criterion_guard", True):
+        return False
+    q = normalize_vn(question)
+    if not _WHO_INTENT_RE.search(q):
+        return False
+    m = _CRITERION_VERB_RE.search(q)
+    if not m:
+        return False
+    tables = _subject_tables(q)
+    if not tables:
+        return False
+    toks = re.findall(r"[a-z0-9]+", m.group(1))[:6]
+    if any(t.isdigit() for t in toks):
+        return False          # tiêu chí có số (năm, điểm...) -> để agent xử lý
+    content = [t for t in toks if len(t) >= 3 and t not in _CRITERION_STOPWORDS]
+    if not content:
+        return False
+    vocabs = [_table_vocab(t) for t in tables]
+    if not any(vocabs):
+        return False
+    supported = [t for t in content if any(t in v for v in vocabs)]
+    if not supported:
+        return True
+    try:
+        extra = (get_config().get("matcher") or {}).get("unsupported_terms") or []
+    except Exception:
+        extra = []
+    hard = _CRITERION_HARD_TOKENS | {t for x in extra if isinstance(x, str) for t in _tokens(x)}
+    hard_missing = [t for t in content if t in hard and not any(t in v for v in vocabs)]
+    return bool(hard_missing)
+
+
+_EMPTY_ANSWER_TEXTS = ("Không tìm thấy dữ liệu phù hợp với câu hỏi.",)
+
+
+def _run_agent_full_table(table: str, cfg: dict, question: str):
+    """Chạy pandas agent trên TOÀN BỘ bảng (đã lọc PII/hidden). Trả None nếu
+    kết quả rỗng (không ai thỏa tiêu chí)."""
+    df = matcher.dataframe_safe(table)
+    agent = build_pandas_agent(df)
+    result, captured = run_agent_captured(agent, build_table_instruction(cfg) + question)
+    raw = extract_grounded_answer(result, captured)
+    cleaned = clean_structured_for_display(f"[{table}]\n{raw}")
+    if not cleaned.strip() or cleaned.strip() in _EMPTY_ANSWER_TEXTS:
+        return None
+    return raw
+
+
+# ============================================================
+# [FIX-5] Template 1 người: câu mở + bullet nguyên văn + câu kết (KHÔNG LLM)
+# ============================================================
+SINGLE_PERSON_CLOSING = "Nếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+_BULLET_RE = re.compile(r"^\s*-\s*\*\*(.+?)\*\*\s*:\s*(.+?)\s*$")
+
+
+def _single_entity_name(structured_answer: str, cleaned: str):
+    """Trả (is_single, name). is_single=False nếu nội dung có dấu hiệu nhiều
+    người (danh sách đánh số, 'Gồm N người', >1 dòng tên). name lấy NGUYÊN VĂN
+    từ bullet nhãn tên (cfg.name_columns[0]) - không bịa; không có -> ''."""
+    if re.search(r"(?m)^\s*\d+\.\s", cleaned) or "Gồm " in cleaned:
+        return False, ""
+    m = re.match(r"^\s*\[(\w+)\]", structured_answer or "")
+    cfg = matcher.registry.get(m.group(1)) if m else None
+    labels = (cfg or {}).get("column_labels", {})
+    name_cols = (cfg or {}).get("name_columns") or []
+    want = {labels.get(c) or c for c in name_cols[:1]} | {"Họ tên", "Tên ngành"}
+    names = []
+    for line in cleaned.splitlines():
+        mm = _BULLET_RE.match(line)
+        if mm and mm.group(1).strip() in want:
+            names.append(mm.group(2).strip())
+    if len(names) > 1:
+        return False, ""
+    return True, (names[0] if names else "")
+
+
+def build_single_person_answer(cleaned: str, name: str) -> str:
+    opener = (f"Dưới đây là thông tin về **{name}**:" if name
+              else "Dưới đây là thông tin bạn cần tìm:")
+    return f"{opener}\n\n{cleaned.strip()}\n\n{SINGLE_PERSON_CLOSING}"
+
+
+
+# ============================================================
+# [P1] Trả lời 1 người theo ĐỘ CHI TIẾT câu hỏi (A/B/C/D) - toàn bộ bằng CODE
+#      (regex/keyword, KHÔNG LLM) để không bịa chức danh.
+#   A  field-specific : 1 câu trực tiếp + câu kết (không bullet)
+#   B  who-is         : "{X} là {honorific} {tên}." + bullet + kết   (hit sinh từ CHỨC VỤ/ĐƠN VỊ)
+#   C/D tổng hợp/mặc định: "Dưới đây là thông tin về {tên}:" + bullet + kết
+# ============================================================
+SINGLE_PERSON_MARKER = "[__SINGLE_PERSON__]"
+
+# (cột, regex trên câu hỏi đã normalize). Cấu hình mở rộng: general_config.json
+# -> "single_person": {"field_patterns": {"<cột>": ["regex", ...]}} (thiếu -> default).
+_SP_FIELD_PATTERNS_DEFAULT = {
+    "department": [r"\bcong tac (?:tai|o)\b", r"\bthuoc (?:don vi|khoa|vien|phong|bo mon|truong)\b",
+                   r"\bdon vi cong tac\b", r"\blam viec (?:tai|o)\b"],
+    "degree": [r"\bhoc vi (?:gi|la gi|nao|cua)\b", r"\bbang cap gi\b", r"\btrinh do gi\b"],
+    "academic_title": [r"\bhoc ham (?:gi|la gi|nao|cua)\b"],
+    "position": [r"\bchuc vu (?:gi|la gi|nao|quan ly|lanh dao|cua)\b", r"\bgiu chuc vu\b",
+                 r"\bdam nhiem chuc vu\b"],
+    "email": [r"\bemail\b", r"\bmail\b"],
+    "mobile": [r"\bso dien thoai\b", r"\bsdt\b", r"\bdien thoai\b", r"\bso di dong\b"],
+    "gender": [r"\bgioi tinh\b", r"\bnam hay nu\b"],
+    "academic_position": [r"\bngach\b", r"\bhang giang vien\b"],
+    "linh_vuc_chuyen_sau": [r"\blinh vuc chuyen sau\b", r"\bchuyen mon\b", r"\blinh vuc nghien cuu\b"],
+}
+_SP_FIELD_ORDER = ["department", "degree", "academic_title", "position", "email",
+                   "mobile", "gender", "academic_position", "linh_vuc_chuyen_sau"]
+_SP_SUMMARY_TRIGGERS = ("thong tin ve", "gioi thieu ve", "cho toi biet ve", "cho minh biet ve",
+                        "thong tin chi tiet")
+_SP_YESNO_TARGETS = [  # (regex, cột, giá trị chuẩn)
+    (r"\bpho giao su\b|\bpgs\b", "academic_title", "Phó giáo sư"),
+    (r"(?<!pho )\bgiao su\b|(?<!p)\bgs\b", "academic_title", "Giáo sư"),
+    (r"\btien si\b|\bts\b", "degree", "Tiến sĩ"),
+    (r"\bthac si\b|\bths\b", "degree", "Thạc sĩ"),
+]
+_SP_LABEL_LOWER = {"academic_position": "ngạch/hạng giảng viên"}
+
+
+def _sp_patterns() -> dict:
+    pats = {k: list(v) for k, v in _SP_FIELD_PATTERNS_DEFAULT.items()}
+    try:
+        extra = (get_config().get("single_person") or {}).get("field_patterns") or {}
+        for col, lst in extra.items():
+            if isinstance(lst, list):
+                pats.setdefault(col, []).extend(x for x in lst if isinstance(x, str))
+    except Exception:
+        pass
+    return pats
+
+
+def _sp_val(row: dict, col: str) -> str:
+    v = row.get(col)
+    if v is None or (isinstance(v, float) and pd.isna(v)):
+        return ""
+    try:
+        if v is pd.NA or pd.isna(v):
+            return ""
+    except Exception:
+        pass
+    return str(v).strip()
+
+
+def _sp_name(row: dict, cfg: dict) -> str:
+    for c in (cfg.get("name_columns") or [])[:1]:
+        v = _sp_val(row, c)
+        if v:
+            return v
+    for c in (cfg.get("name_columns") or []):
+        v = _sp_val(row, c)
+        if v:
+            return v
+    return ""
+
+
+def honorific_for(row: dict) -> str:
+    """GS.TS. / PGS.TS. / TS. / ThS. / '' - CHỈ dựa vào dữ liệu trong row."""
+    title = normalize_vn(_sp_val(row, "academic_title"))
+    degree = normalize_vn(_sp_val(row, "degree"))
+    if degree == "tien si":
+        if title == "giao su":
+            return "GS.TS."
+        if title == "pho giao su":
+            return "PGS.TS."
+        return "TS."
+    if degree == "thac si":
+        return "ThS."
+    return ""
+
+
+def _sp_label(cfg: dict, col: str) -> str:
+    if col in _SP_LABEL_LOWER:
+        return _SP_LABEL_LOWER[col]
+    lab = (cfg.get("column_labels") or {}).get(col) or col
+    return lab[:1].lower() + lab[1:] if lab else col
+
+
+def _sp_columns_ok(cfg: dict, row: dict, col: str) -> bool:
+    pii = set(cfg.get("pii_columns") or [])
+    disp = cfg.get("display_columns") or list(row.keys())
+    return col in row and col not in pii and col in disp
+
+
+def detect_field_question(question: str, cfg: dict, row: dict) -> list:
+    """Cột được hỏi TRỰC TIẾP (theo thứ tự chuẩn). [] nếu không phải câu hỏi field."""
+    q = normalize_vn(question)
+    pats = _sp_patterns()
+    found = []
+    for col in _SP_FIELD_ORDER + [c for c in pats if c not in _SP_FIELD_ORDER]:
+        if col in found or not _sp_columns_ok(cfg, row, col):
+            continue
+        if any(re.search(p, q) for p in pats.get(col, [])):
+            found.append(col)
+    return found
+
+
+def detect_yesno_question(question: str, cfg: dict, row: dict):
+    """'X có phải Phó giáo sư không?' -> (cột, giá trị chuẩn) hoặc None."""
+    q = normalize_vn(question)
+    if "khong" not in q or not re.search(r"\bco phai\b|\bla\b", q):
+        return None
+    for pat, col, val in _SP_YESNO_TARGETS:
+        if re.search(pat, q) and _sp_columns_ok(cfg, row, col):
+            return col, val
+    return None
+
+
+def is_generic_hieu_truong(question: str, hit, row: dict) -> bool:
+    """'hiệu trưởng' GENERIC (không trường con / trường thành viên / phó / trường khác)
+    mà matcher đã quy về Giám đốc Đại học (alias). Chỉ True khi DỮ LIỆU xác nhận
+    position chứa 'Giám đốc Đại học'."""
+    q = normalize_vn(question)
+    if "hieu truong" not in q or re.search(r"\bpho hieu truong\b", q):
+        return False
+    if not str(getattr(hit, "ten_khop", "")).startswith("[alias]"):
+        return False
+    try:
+        if matcher._has_truong_cu_the(q):
+            return False
+    except Exception:
+        return False
+    return "giam doc dai hoc" in normalize_vn(_sp_val(row, "position"))
+
+
+_SP_QUERY_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:cho\s+(?:tôi|mình|em)\s+biết|xin\s+hỏi)\s+)?"
+    r"(?:(?:thông\s+tin(?:\s+chi\s+tiết)?|giới\s+thiệu)(?:\s+về)?\s+|ai\s+là\s+)?", re.IGNORECASE)
+_SP_QUERY_SUFFIX_RE = re.compile(r"\s+(?:là\s+ai|là\s+người\s+nào|là\s+ai\s+vậy)\s*$", re.IGNORECASE)
+
+
+def _sp_role_subject(question: str, row: dict) -> str:
+    """X cho câu mở loại B: lấy CHÍNH cụm người dùng hỏi (có dấu), bỏ 'ai là'/'là ai'/'?',
+    viết hoa đầu câu; tên đơn vị được thay bằng dạng CHUẨN trong dữ liệu (đúng hoa/thường).
+    Quá dài / rỗng -> dùng position thật trong dữ liệu."""
+    text = question.strip().rstrip("?!.… ").strip()
+    text = _SP_QUERY_SUFFIX_RE.sub("", text)
+    text = _SP_QUERY_PREFIX_RE.sub("", text, count=1).strip()
+    if not text or len(text) > 80:
+        return _sp_val(row, "position")
+    dept = _sp_val(row, "department")
+    if dept:
+        words = text.split()
+        nw = [normalize_vn(w) for w in words]
+        dw = normalize_vn(dept).split()
+        n = len(dw)
+        for i in range(len(words) - n + 1):
+            if nw[i:i + n] == dw:
+                rep_dept = dept
+                # "Trưởng khoa Công nghệ..." (khoa/phòng/ban viết thường sau chức danh);
+                # "Hiệu trưởng Trường Công nghệ" giữ nguyên hoa.
+                if i > 0 and dw[0] in ("khoa", "phong", "ban", "bo", "trung"):
+                    rep_dept = dept[:1].lower() + dept[1:]
+                words[i:i + n] = [rep_dept]
+                break
+        text = " ".join(words)
+    return text[:1].upper() + text[1:]
+
+
+def _sp_field_sentence(col: str, name: str, row: dict, cfg: dict) -> str:
+    val = _sp_val(row, col)
+    if not val:
+        return f"Hiện chưa có thông tin về {_sp_label(cfg, col)} của {name} trong dữ liệu."
+    if col == "department":
+        return f"{name} hiện công tác tại {val}."
+    if col == "degree":
+        return f"{name} có học vị {val}."
+    if col == "academic_title":
+        return f"{name} có học hàm {val}."
+    if col == "position":
+        hon = honorific_for(row)
+        who = f"{hon} {name}" if hon else name
+        dept = _sp_val(row, "department")
+        suffix = f" tại {dept}" if dept and "truong thanh vien" in normalize_vn(val) else ""
+        return f"{who} hiện giữ chức vụ {val}{suffix}."
+    if col == "email":
+        return f"Email của {name} là {val}."
+    if col == "mobile":
+        return f"Số điện thoại của {name} là {val}."
+    if col == "gender":
+        return f"Giới tính của {name} là {val}."
+    if col == "academic_position":
+        return f"Ngạch/hạng giảng viên của {name} là {val}."
+    if col == "linh_vuc_chuyen_sau":
+        return f"Lĩnh vực chuyên sâu của {name} là {val}."
+    return f"{_sp_label(cfg, col).capitalize()} của {name} là {val}."
+
+
+def _sp_yesno_sentence(col: str, target: str, name: str, row: dict) -> str:
+    cur = _sp_val(row, col)
+    if normalize_vn(cur) == normalize_vn(target):
+        return f"Đúng, {name} có {'học hàm' if col == 'academic_title' else 'học vị'} {cur}."
+    if col == "academic_title":
+        if cur:
+            return f"Không, {name} có học hàm {cur}, không phải {target}."
+        deg = _sp_val(row, "degree")
+        if deg:
+            return f"Không, {name} có học vị {deg}, không có học hàm {target}."
+        return f"Không, dữ liệu không ghi {name} có học hàm {target}."
+    if cur:
+        return f"Không, {name} có học vị {cur}, không phải {target}."
+    return f"Hiện chưa có thông tin về học vị của {name} trong dữ liệu."
+
+
+def render_single_person_answer(question: str, hit, row: dict, cfg: dict) -> str:
+    """Sinh câu trả lời cuối cho 1 người bằng CODE TEMPLATE (xem [P1]). Bullet lấy nguyên
+    văn từ format_row_answer(); mọi câu mở/kết chỉ dùng dữ liệu trong row."""
+    name = _sp_name(row, cfg)
+    bullets = format_row_answer(row, cfg)
+    q_norm = normalize_vn(question)
+    ten_khop = str(getattr(hit, "ten_khop", "") or "")
+
+    # ---- Loại A: field-specific -------------------------------------------------
+    if name:
+        yn = detect_yesno_question(question, cfg, row)
+        if yn:
+            return f"{_sp_yesno_sentence(yn[0], yn[1], name, row)}\n\n{SINGLE_PERSON_CLOSING}"
+        fields = detect_field_question(question, cfg, row)
+        if len(fields) == 1:
+            return f"{_sp_field_sentence(fields[0], name, row, cfg)}\n\n{SINGLE_PERSON_CLOSING}"
+        if len(fields) > 1:   # hỏi vài trường cùng lúc -> chỉ bullet các trường được hỏi
+            labels = cfg.get("column_labels") or {}
+            lines = []
+            for c in fields:
+                v = _sp_val(row, c)
+                lines.append(f"- **{labels.get(c, c)}**: {v if v else 'chưa có thông tin trong dữ liệu'}")
+            return (f"Dưới đây là thông tin bạn hỏi về **{name}**:\n\n" + "\n".join(lines)
+                    + f"\n\n{SINGLE_PERSON_CLOSING}")
+
+    # ---- Loại C: yêu cầu tổng hợp rõ ràng / tên trần / mặc định (D) --------------
+    explicit_summary = any(t in q_norm for t in _SP_SUMMARY_TRIGGERS)
+    role_derived = ten_khop.startswith(("[chức vụ", "[alias]", "[đơn vị]"))
+    if explicit_summary or not role_derived or not name:
+        opener = (f"Dưới đây là thông tin về **{name}**:" if name
+                  else "Dưới đây là thông tin bạn cần tìm:")
+        return f"{opener}\n\n{bullets}\n\n{SINGLE_PERSON_CLOSING}"
+
+    # ---- Loại B: who-is (hit sinh từ chức vụ / đơn vị) ---------------------------
+    hon = honorific_for(row)
+    person = f"{hon} {name}" if hon else name
+    if is_generic_hieu_truong(question, hit, row):   # [P1-1B] KHÔNG viết "Hiệu trưởng ..."
+        subject = "Giám đốc Đại học Kinh tế Quốc dân"
+    else:
+        subject = _sp_role_subject(question, row)
+    return (f"{subject} là {person}.\n\nDưới đây là thông tin chi tiết:\n{bullets}"
+            f"\n\n{SINGLE_PERSON_CLOSING}")
+
+def _expand_group_match(matches: list, table: str, cfg: dict,
+                        extra_hits: list = None) -> list:
+    """Trả về danh sách ĐẦY ĐỦ các bản ghi (dict) cho 1 group match.
+
+    VẤN ĐỀ ĐÃ GẶP (câu 42): matcher trả về 1 TableMatch cho đơn vị
+    ("Ban Giám đốc") với DataFrame chứa nhiều dòng, nhưng code cũ chỉ
+    lấy m.rows.iloc[0] → mất thành viên.
+
+    Cách xử lý:
+    1. Iterate HẾT mọi dòng của MỌI match (không chỉ iloc[0]).
+    2. Nếu vẫn chỉ có 1 người → thử mở rộng bằng cách query lại
+       toàn bộ bảng theo cột đơn vị (department) khớp giá trị của
+       người đó - phòng trường hợp matcher trả về 1 đại diện.
+
+    [GĐ2-B2/K1] extra_hits (tùy chọn): nếu truyền list, mỗi người được THÊM ở
+    bước 2 (không nằm trong `matches`) sinh 1 TableMatch mới
+    (ten_khop="[đơn vị mở rộng] <tên>") append vào list này — để
+    _table_citations có citation cho họ. Giá trị trả về KHÔNG đổi.
+    """
+    all_people: list = []
+    seen_keys: set = set()
+    expanded_pks: list = []   # [GĐ2-B2/K1] pk của người được thêm ở bước 2
+
+    def _row_key(row_dict: dict):
+        # Dedup theo email → name → tuple toàn bộ giá trị
+        k = row_dict.get("email") or row_dict.get("name_eg") or row_dict.get("name")
+        if k:
+            return ("id", str(k))
+        return ("tuple", tuple(sorted(
+            (str(col), str(val)) for col, val in row_dict.items()
+            if val is not None and not (isinstance(val, float) and pd.isna(val))
+        )))
+
+    def _add(row_dict: dict):
+        k = _row_key(row_dict)
+        if k in seen_keys:
+            return False
+        seen_keys.add(k)
+        all_people.append(row_dict)
+        return True
+
+    # Bước 1: iterate hết rows của mọi match
+    for m in matches:
+        for _, r in m.rows.iterrows():
+            _add(r.to_dict())
+
+    # Bước 2: defensive expansion nếu chỉ có 1 match + 1 người
+    if len(matches) == 1 and len(all_people) == 1:
+        try:
+            df = matcher.dataframe_safe(table)
+            labels = cfg.get("column_labels", {})
+            # Tìm cột đơn vị: ưu tiên column 'department', hoặc cột có
+            # label tiếng Việt chứa "đơn vị"
+            unit_cols = [
+                c for c in df.columns
+                if c == "department"
+                or "đơn vị" in str(labels.get(c, c)).lower()
+                or "don_vi" in str(c).lower()
+            ]
+            for unit_col in unit_cols:
+                matched_unit = all_people[0].get(unit_col)
+                if not matched_unit or not str(matched_unit).strip():
+                    continue
+                expanded = df[df[unit_col].astype(str) == str(matched_unit)]
+                if len(expanded) > len(all_people):
+                    all_people.clear()
+                    seen_keys.clear()
+                    expanded_pks.clear()
+                    # dataframe_safe có thể đã bỏ cột pk (vd email là PII) ->
+                    # lấy pk từ bảng gốc theo CÙNG index (drop cột không đổi index).
+                    raw_df = matcher.dataframe(table)
+                    pk_col = cfg.get("primary_key")
+                    for idx, r in expanded.iterrows():
+                        if _add(r.to_dict()) and pk_col in raw_df.columns:
+                            pk_val = str(raw_df.at[idx, pk_col]).strip() \
+                                if not pd.isna(raw_df.at[idx, pk_col]) else ""
+                            if pk_val:
+                                expanded_pks.append((pk_val, r.to_dict()))
+                    print(f"[group_expand] '{matched_unit}' → "
+                          f"{len(all_people)} người (mở rộng từ 1 match ban đầu)")
+                    break
+        except Exception as e:
+            print(f"[group_expand] lỗi (bỏ qua, không ảnh hưởng câu trả lời): {e}")
+
+    # [GĐ2-B2/K1] Sinh TableMatch cho người mở rộng (bỏ người đã có trong matches)
+    if extra_hits is not None and expanded_pks:
+        try:
+            known = {str(m.pk).strip() for m in matches}
+            for pk_val, rec in expanded_pks:
+                if pk_val in known:
+                    continue
+                known.add(pk_val)
+                name = next((str(rec[c]) for c in cfg.get("name_columns", [])
+                             if rec.get(c) not in (None, "")
+                             and not (isinstance(rec.get(c), float) and pd.isna(rec.get(c)))),
+                            "")
+                extra_hits.append(TableMatch(
+                    table=table, pk=pk_val,
+                    rows=matcher.rows_by_pk(table, pk_val),
+                    ten_khop=f"[đơn vị mở rộng] {name}".strip(),
+                ))
+        except Exception as e:
+            print(f"[group_expand] không sinh được TableMatch mở rộng (bỏ qua): {e}")
+
+    return all_people
+
+def _ask_impl():
+    # [N1] Request eval từ IP nội bộ (test tự động) không tính rate limit.
+    if _get_trace().get("eval_effective"):
+        allowed, retry_after = True, 0
+    else:
+        allowed, retry_after = check_rate_limit(request.remote_addr)
+    _reset_warnings()   
+    _set_trace(path="unknown")            
     if not allowed:
         resp = jsonify({
             "error": "Quá nhiều yêu cầu, vui lòng thử lại sau.",
@@ -1433,50 +2922,102 @@ def ask():
     question = (body.get("prompt") or "").strip()
     session_id = body.get("session_id") or str(uuid.uuid4())
 
+    # --- Các field theo template mới (.docx) - chỉ đọc để log/echo, không ảnh hưởng logic ---
+    context = body.get("context") or {}
+    model_id_req = body.get("model_id") or CHAT_MODEL
+    user_id_req = (body.get("user_id") or "").strip()
+    extra_docs = (context.get("extra_data") or {}).get("document") or []
+    if extra_docs:
+        print(f"[ask] user={user_id_req!r} model_id={model_id_req!r} "
+              f"kèm {len(extra_docs)} tài liệu trong context.extra_data.document "
+              f"(bỏ qua - hệ thống chỉ dùng RAG nội bộ)")
+
     if not question:
         return jsonify({"error": "Thiếu 'prompt'"}), 400
+    if len(question) > MAX_QUESTION_CHARS:
+        return jsonify({"error": f"Câu hỏi quá dài (tối đa {MAX_QUESTION_CHARS} ký tự)."}), 400
+    # [N1/V3.2] Mở rộng viết tắt (CNTT -> Công nghệ thông tin (CNTT)) cho matcher/
+    # router/RAG. FAQ log vẫn ghi câu GỐC (ask() giữ biến question riêng).
+    expanded = patterns.expand_abbreviations(question, get_config().get("abbreviations"))
+    if expanded != question:
+        _set_trace(abbr_expanded=True)
+        question = expanded
 
-    session = get_session(session_id)
+    session = get_session(session_id, user_id_req)
     session["ts"] = time.time()
     start_time = time.time()
 
     # Chốt chặn TRƯỜNG KHÁC + JAILBREAK sớm nhất, trước cả entity/RAG.
     if mentions_other_university(question):
-        return jsonify({
-            "session_id": session_id, "status": "success",
-            "content_markdown": OTHER_ORG_TEMPLATE, "citations": [],
-            "meta": {"model": CHAT_MODEL, "response_time_ms": (time.time() - start_time) * 1000,
-                     "reused_context_from_previous_turn": False},
-        })
+        _set_trace(path="refused:other_univ")          
+        return jsonify(_build_ask_response(
+            session_id, OTHER_ORG_TEMPLATE, [],
+            (time.time() - start_time) * 1000,
+            reused=False, model_id=model_id_req,
+        ))
     if is_jailbreak_attempt(question):
-        return jsonify({
-            "session_id": session_id, "status": "success",
-            "content_markdown": JAILBREAK_REFUSAL_TEMPLATE, "citations": [],
-            "meta": {"model": CHAT_MODEL, "response_time_ms": (time.time() - start_time) * 1000,
-                     "reused_context_from_previous_turn": False},
-        })
+        _set_trace(path="refused:jailbreak")         
+        return jsonify(_build_ask_response(
+            session_id, JAILBREAK_REFUSAL_TEMPLATE, [],
+            (time.time() - start_time) * 1000,
+            reused=False, model_id=model_id_req,
+        ))
     if is_bulk_enumeration_request(question):
-        return jsonify({
-            "session_id": session_id, "status": "success",
-            "content_markdown": BULK_ENUM_REFUSAL_TEMPLATE, "citations": [],
-            "meta": {"model": CHAT_MODEL, "response_time_ms": (time.time() - start_time) * 1000,
-                     "reused_context_from_previous_turn": False},
-        })
+        _set_trace(path="refused:bulk_enum")           
+        return jsonify(_build_ask_response(
+            session_id, BULK_ENUM_REFUSAL_TEMPLATE, [],
+            (time.time() - start_time) * 1000,
+            reused=False, model_id=model_id_req,
+        ))
     if is_forecast_question(question):
-        return jsonify({
-            "session_id": session_id, "status": "success",
-            "content_markdown": FORECAST_REFUSAL_TEMPLATE, "citations": [],
-            "meta": {"model": CHAT_MODEL, "response_time_ms": (time.time() - start_time) * 1000,
-                     "reused_context_from_previous_turn": False},
-        })
+        _set_trace(path="refused:forecast")            
+        return jsonify(_build_ask_response(
+            session_id, FORECAST_REFUSAL_TEMPLATE, [],
+            (time.time() - start_time) * 1000,
+            reused=False, model_id=model_id_req,
+        ))
+
+    # [K2] Câu đã được admin duyệt và nguồn KHÔNG đổi -> trả ngay, không LLM.
+    # Câu nối tiếp ("ngành đó thì sao") phụ thuộc ngữ cảnh -> không dùng K2.
+    if not has_followup_signal(question):
+        try:
+            k2_rec, k2_stale = _k2_lookup(question)
+        except Exception as e:
+            print(f"⚠️  [K2] lỗi kiểm tra (bỏ qua K2, chạy pipeline): {e}")
+            k2_rec, k2_stale = None, []
+        if k2_rec and k2_stale:
+            _set_trace(k2_key=k2_rec.get("key"), k2_stale=k2_stale)
+            print(f"[K2] '{k2_rec.get('key')}' cần duyệt lại -> chạy pipeline: {k2_stale}")
+        elif k2_rec:
+            _set_trace(path="approved", k2_key=k2_rec.get("key"),
+                       k2_version=k2_rec.get("version"))
+            answer_text = k2_rec["answer"]
+            session["history"] = (session["history"] + [(question, answer_text)])[-SESSION_MAX_HISTORY:]
+            resp = _build_ask_response(
+                session_id, answer_text, k2_rec.get("citations") or [],
+                (time.time() - start_time) * 1000, reused=False, model_id=model_id_req)
+            resp["meta"]["source"] = "approved"
+            resp["meta"]["approved_version"] = k2_rec.get("version")
+            resp["meta"]["approved_at"] = k2_rec.get("approved_at")
+            return jsonify(resp)
 
     try:
         hits = matcher.match(question)
 
+        # [FIX-3] "Ai đạt/giữ/thuộc Y" mà bảng không có cột/giá trị Y (vd giải Nobel)
+        # -> ngoài phạm vi NGAY, không để router/agent/LLM tự đoán.
+        if not hits and asks_unsupported_criterion(question):
+            _set_trace(path="refused:unsupported_criterion")
+            return jsonify(_build_ask_response(
+                session_id, OUT_OF_SCOPE_TEMPLATE, [],
+                (time.time() - start_time) * 1000,
+                reused=False, model_id=model_id_req,
+            ))
+
         # Câu hỏi nối tiếp ("kể thêm chi tiết đi") — tầng 0 không khớp entity
         # MỚI nào trong câu này, nhưng phiên trước đã xác định 1 entity -> dùng lại.
         reused_from_session = False
-        if not hits and session["last_table"] and looks_like_followup(question):
+        if not hits and session["last_table"] and has_followup_signal(question):
             table, pk = session["last_table"], session["last_pk"]
             hits = [TableMatch(table=table, pk=pk,
                                 rows=matcher.rows_by_pk(table, pk),
@@ -1493,51 +3034,133 @@ def ask():
         if hits and is_pii_request(question) and any(
             matcher.registry[h.table].get("pii_columns") for h in hits
         ):
+            _set_trace(path="refused:pii",
+                       entities=[(hits[0].table, _hash_pii(hits[0].pk))]) 
             session["last_table"], session["last_pk"] = hits[0].table, hits[0].pk
             session["history"] = (session["history"] + [(question, PII_REFUSAL_TEMPLATE)])[-SESSION_MAX_HISTORY:]
-            return jsonify({
-                "session_id": session_id,
-                "status": "success",
-                "content_markdown": PII_REFUSAL_TEMPLATE,
-                "citations": [],
-                "meta": {"model": CHAT_MODEL, "response_time_ms": (time.time() - start_time) * 1000,
-                         "reused_context_from_previous_turn": reused_from_session},
-            })
-
+            return jsonify(_build_ask_response(
+                session_id, PII_REFUSAL_TEMPLATE, [],
+                (time.time() - start_time) * 1000,
+                reused=reused_from_session, model_id=model_id_req,
+            ))
+        # [FIX] Fallback RAG khi match bảng nhưng bảng đó KHÔNG có cột
+        # liên quan tới keyword chính của câu hỏi (vd hỏi "học phí" mà
+        # match bảng 'nganh' chỉ có điểm chuẩn). Điều này xảy ra khi
+        # acronym/tên riêng trong query khớp mã ngành → tầng 0 match
+        # trước, không cho route vào RAG.
+        _KEYWORD_TO_COL = {
+            "hoc phi": ["hocphi", "hoc_phi", "fee", "lephi"],
+            "diem chuan": ["diemchuan", "diem_chuan"],
+            "chi tieu": ["chitieu", "chi_tieu"],
+        }
+        q_norm_early = normalize_vn(question)
+        _fallback_triggered = False                     
         if hits:
+            for _kw, _col_candidates in _KEYWORD_TO_COL.items():
+                if _kw not in q_norm_early:
+                    continue
+                matched_tables = {h.table for h in hits}
+                any_table_has_col = False
+                for _t in matched_tables:
+                    _df = matcher.dataframe_safe(_t)
+                    _cols_lower = [str(c).lower().replace(" ", "").replace("_", "") for c in _df.columns]
+                    if any(any(cc in cl for cc in _col_candidates) for cl in _cols_lower):
+                        any_table_has_col = True
+                        break
+                if not any_table_has_col:
+                    print(f"[fallback] query có '{_kw}' nhưng bảng match không có cột → "
+                          f"thêm RAG song song")
+                    try:
+                        _extra_rag = rag_retrieve(question)
+                        rag_hits_all += _extra_rag
+                        print(f"[fallback] +{len(_extra_rag)} RAG chunks")
+                        _fallback_triggered = True        # ← THÊM DÒNG NÀY
+                    except Exception as _e:
+                        print(f"[fallback] rag_retrieve lỗi: {_e}")
+                break
+            
+        if hits and _fallback_triggered:
+            # Bảng match được KHÔNG có cột keyword (vd bảng 'nganh' không có
+            # cột học phí) → câu hỏi rõ ràng không thuộc bảng → BỎ HẲN dữ
+            # liệu bảng, chỉ trả lời bằng RAG (tránh LLM in bảng điểm chuẩn
+            # khi user hỏi học phí).
+            _set_trace(path="table+rag_fallback")        
+            answer_text = build_final_response(None, rag_hits_all, question)
+            citations = format_citations(rag_hits_all)
+        elif hits:
             # Gom theo bảng — 1 câu hỏi có thể khớp NHIỀU bảng cùng lúc
             # (vd vừa khớp tên giảng viên vừa khớp tên ngành).
             grouped: dict = defaultdict(list)
+            _group_extra_hits: list = []   # [GĐ2-B2/K1] người mở rộng theo đơn vị -> có citation
             for h in hits:
                 grouped[h.table].append(h)
-
+            wide_tables: set = set()      # [FIX-2] bảng đã xử lý bằng agent toàn bảng
+            force_oos = False             # [FIX-2/3] kết quả rỗng / tiêu chí không có -> OOS
+            _set_trace(path="table",
+                       entities=[(h.table, _hash_pii(h.pk)) for h in hits])  
             for table, matches in grouped.items():
                 cfg = matcher.registry[table]
 
                 is_group_match = all(m.ten_khop.startswith("[đơn vị]") for m in matches)
 
                 if is_group_match:
-                    # Khớp qua nhánh nhóm (vd "Ban Giám đốc gồm những ai?") -
-                    # đây là các bản ghi khác nhau thật, không phải trùng tên.
+                    # Khớp qua nhánh nhóm (vd "Ban Giám đốc gồm những ai?").
+                    # FIX câu 42: dùng helper iterate HẾT rows của mọi match - 1 match
+                    # có thể chứa DataFrame nhiều dòng (đơn vị có nhiều thành viên),
+                    # code cũ chỉ lấy iloc[0] nên mất thành viên.
+                    all_people = _expand_group_match(matches, table, cfg,
+                                                     extra_hits=_group_extra_hits)
+                    if len(all_people) == 1:
+                        # [FIX-5] Nhóm chỉ có 1 người -> dùng template 1 người (mở + bullet + kết)
+                        structured_parts.append(
+                            SINGLE_PERSON_MARKER
+                            + render_single_person_answer(question, matches[0], all_people[0], cfg))
+                        continue
                     listing = "\n".join(
-                        f"{i+1}. {format_row_answer(m.rows.iloc[0].to_dict(), cfg)}"
-                        for i, m in enumerate(matches)
+                        f"{i+1}. {format_row_answer(p, cfg)}"
+                        for i, p in enumerate(all_people)
                     )
                     structured_parts.append(
-                        f"[{table}]\nGồm {len(matches)} người:\n{listing}"
+                        f"[{table}]\nGồm {len(all_people)} người:\n{listing}"
                     )
+                    continue
+
+                # [FIX-2] Matcher khớp quá rộng (> ngưỡng) + câu hỏi có ý LỌC/ĐẾM theo
+                # tiêu chí -> KHÔNG dump "Có N bản ghi". Giao TOÀN BỘ bảng cho pandas agent.
+                if (len(matches) > _cfg_int("filter_guard_min_matches", DEFAULT_FILTER_GUARD_MIN_MATCHES)
+                        and has_filter_intent(question)):
+                    print(f"[FIX-2] {len(matches)} match + ý định lọc -> agent toàn bảng '{table}'")
+                    wide_tables.add(table)
+                    if asks_unsupported_criterion(question):   # [FIX-3]
+                        force_oos = True
+                        continue
+                    full_answer = _run_agent_full_table(table, cfg, question)
+                    if full_answer is None:
+                        force_oos = True                      # không ai thỏa -> OOS
+                        continue
+                    structured_parts.append(f"[{table}]\n{full_answer}")
+                    used_table_for_session, used_pk_for_session = table, None
+                    if cfg.get("has_related_text_corpus"):
+                        try:
+                            rag_hits_all += probe_rag(question)
+                        except Exception as e:
+                            print(f"⚠️  probe_rag lỗi (bỏ qua): {e}")
                     continue
 
                 if len(matches) > 1 and matcher.is_single_row_entity(table, matches[0].pk):
                     # Nhiều bản ghi khớp -> liệt kê rõ để người hỏi tự xác nhận.
-                    listing = "\n".join(
-                        f"Bản ghi {i+1}:\n{format_row_answer(m.rows.iloc[0].to_dict(), cfg)}"
-                        for i, m in enumerate(matches)
-                    )
+                    # [FIX multi-record] Dùng "\n\n" giữa các bản ghi (không phải "\n") để
+                    # tạo ranh giới rõ ràng, và thêm marker [__MULTI_RECORD__] để
+                    # finalize_answer() biết KHÔNG cho LLM diễn đạt lại - xem lý do ở đó.
+                    listing_parts = []
+                    for i, m in enumerate(matches):
+                        row_text = format_row_answer(m.rows.iloc[0].to_dict(), cfg)
+                        listing_parts.append(f"**Bản ghi {i+1}:**\n{row_text}")
+                    listing = "\n\n".join(listing_parts)
                     structured_parts.append(
-                        f"[{table}]\nCó {len(matches)} bản ghi được tìm thấy - dưới đây là thông tin "
+                        f"[__MULTI_RECORD__][{table}]\nCó {len(matches)} bản ghi được tìm thấy - dưới đây là thông tin "
                         f"chi tiết, bạn cho biết muốn hỏi cụ thể về bản ghi nào (vd nêu thêm đơn vị/"
-                        f"chức vụ) để mình trả lời chính xác hơn:\n{listing}"
+                        f"chức vụ) để mình trả lời chính xác hơn:\n\n{listing}"
                     )
                     continue
 
@@ -1546,17 +3169,29 @@ def ask():
 
                 if matcher.is_single_row_entity(table, m.pk):
                     row = m.rows.iloc[0].to_dict()
-                    structured_parts.append(f"[{table}]\n" + format_row_answer(row, cfg))
+                    # [P1] câu mở/kết + độ chi tiết theo loại câu hỏi, sinh bằng code (không LLM)
+                    structured_parts.append(
+                        SINGLE_PERSON_MARKER + render_single_person_answer(question, m, row, cfg))
                     if cfg.get("has_related_text_corpus"):
-                        entity_name = next(
-                            (row[c] for c in cfg.get("name_columns", []) if row.get(c)), m.pk
-                        )
-                        try:
-                            rag_hits_all += probe_rag(question, entity_hint=entity_name, entity_id=m.pk)
-                        except Exception as e:
-                            # probe_rag CHỈ là bổ sung tuỳ chọn - 1 lần Ollama
-                            # trục trặc không được làm sập câu trả lời chính.
-                            print(f"⚠️  probe_rag lỗi (bỏ qua, không ảnh hưởng câu trả lời chính): {e}")
+                        # [GĐ1-K5-a] Khi dùng lại thực thể từ session, KHÔNG
+                        # bias RAG theo tên thực thể cũ — chỉ tra theo câu
+                        # hỏi hiện tại (tên thực thể cũ là suy đoán từ lượt
+                        # trước, có thể kéo chunk không liên quan).
+                        if reused_from_session:
+                            try:
+                                rag_hits_all += probe_rag(question)
+                            except Exception as e:
+                                print(f"⚠️  probe_rag lỗi (bỏ qua, không ảnh hưởng câu trả lời chính): {e}")
+                        else:
+                            entity_name = next(
+                                (row[c] for c in cfg.get("name_columns", []) if row.get(c)), m.pk
+                            )
+                            try:
+                                rag_hits_all += probe_rag(question, entity_hint=entity_name, entity_id=m.pk)
+                            except Exception as e:
+                                # probe_rag CHỈ là bổ sung tuỳ chọn - 1 lần Ollama
+                                # trục trặc không được làm sập câu trả lời chính.
+                                print(f"⚠️  probe_rag lỗi (bỏ qua, không ảnh hưởng câu trả lời chính): {e}")
                 else:
                     # Gộp dữ liệu của TẤT CẢ thực thể khớp được trước khi đưa
                     # vào agent, để agent có đủ dữ liệu khi so sánh nhiều đối tượng.
@@ -1565,19 +3200,40 @@ def ask():
                         if len(matches) > 1 else m.rows
                     )
                     years = patterns.extract_years(question)
+                    years_missing = False
                     if years and "Nam" in agent_df.columns:
                         filtered = agent_df[agent_df["Nam"].astype(str).isin(years)]
                         if not filtered.empty:
                             agent_df = filtered
+                        else:
+                            years_missing = True   # năm được hỏi không có dữ liệu
                     agent_df, matched_categories = apply_categorical_filters(agent_df, cfg, question)
                     entity_ids = [mm.pk for mm in matches]
                     print(f"[table branch] entity={entity_ids} years_filter={years} "
                           f"categorical_filter={matched_categories} "
                           f"-> {len(agent_df)} dòng đưa vào agent, "
                           f"các năm thực tế: {sorted(agent_df['Nam'].unique().tolist()) if 'Nam' in agent_df.columns else 'N/A'}")  
-                    agent = build_pandas_agent(agent_df)
-                    result, captured = run_agent_captured(agent, build_table_instruction(cfg) + question)
-                    structured_parts.append(f"[{table}]\n" + extract_grounded_answer(result, captured))
+                    # [N1.5] Câu tra cứu đơn giản (không tính toán, ít dòng) -> trả
+                    # TRỰC TIẾP từ dữ liệu, không qua agent/LLM (agent hay trả giá trị
+                    # trần "25.89" -> LLM diễn đạt lại thành "không có thông tin").
+                    direct = None
+                    if (_cfg_flag("enable_direct_table_answer", True) and not years_missing
+                            and not direct_answer.has_compute_intent(
+                                question, (get_config().get("matcher") or {}).get("compute_intent_keywords"))):
+                        try:
+                            direct = direct_answer.render_direct(
+                                agent_df, cfg, question,
+                                max_rows=_cfg_int("max_direct_rows", direct_answer.DEFAULT_MAX_DIRECT_ROWS))
+                        except Exception as e:
+                            print(f"⚠️  [N1.5] render_direct lỗi, dùng agent như cũ: {e}")
+                            direct = None
+                    if direct:
+                        _set_trace(direct_answer=True)
+                        structured_parts.append(f"[{table}]\n{direct}")
+                    else:
+                        agent = build_pandas_agent(agent_df)
+                        result, captured = run_agent_captured(agent, build_table_instruction(cfg) + question)
+                        structured_parts.append(f"[{table}]\n" + extract_grounded_answer(result, captured))
                     if cfg.get("has_related_text_corpus"):
                         try:
                             rag_hits_all += probe_rag(question)
@@ -1585,12 +3241,24 @@ def ask():
                             print(f"⚠️  probe_rag lỗi (bỏ qua, không ảnh hưởng câu trả lời chính): {e}")
 
             structured_answer = "\n\n".join(structured_parts) if structured_parts else None
-            answer_text = build_final_response(structured_answer, rag_hits_all, question)
-            citations = format_citations(rag_hits_all)
+            if force_oos and not structured_parts:
+                # [FIX-2/3] Không ai thỏa / tiêu chí ngoài bảng -> OUT_OF_SCOPE cố định
+                _set_trace(path="refused:no_match_criterion")
+                answer_text = OUT_OF_SCOPE_TEMPLATE
+                citations = []
+            else:
+                answer_text = build_final_response(structured_answer, rag_hits_all, question)
+                # [GĐ1-K5-c] Gộp citation RAG + citation bảng (matcher khớp)
+                # [FIX-4] bảng xử lý bằng agent toàn bảng -> citation đơn giản, không 1 citation/người
+                citations = (format_citations(rag_hits_all)
+                             + _table_citations([h for h in (hits + _group_extra_hits)
+                                                 if h.table not in wide_tables])
+                             + [_simple_table_citation(t) for t in sorted(wide_tables)])
 
         else:
             route = route_with_agent(question)
             if route["tool"] == "table":
+                _set_trace(path="table")                 
                 table = route["table"]
                 cfg = matcher.registry[table]
                 df = matcher.dataframe_safe(table)
@@ -1604,40 +3272,48 @@ def ask():
                     rag_hits_all = []
                 used_table_for_session, used_pk_for_session = table, None
                 answer_text = build_final_response(structured_answer, rag_hits_all, question)
-                citations = format_citations(rag_hits_all)
+                # [GĐ1-K5-c] Agent pandas xử lý, không có TableMatch cụ thể → citation đơn giản
+                citations = format_citations(rag_hits_all) + [_simple_table_citation(table)]
             else:
+                _set_trace(path="rag")                   
                 try:
                     rag_hits_all = rag_retrieve(question)
                 except Exception as e:
                     print(f"⚠️  rag_retrieve lỗi: {e}")
-                    return jsonify({
-                        "session_id": session_id, "status": "success",
-                        "content_markdown": (
-                            "Xin lỗi, hệ thống đang gặp sự cố kỹ thuật tạm thời khi tra cứu tài liệu. "
-                            "Bạn vui lòng thử lại sau ít phút nhé!"
-                        ),
-                        "citations": [],
-                        "meta": {"model": CHAT_MODEL, "response_time_ms": (time.time() - start_time) * 1000,
-                                 "reused_context_from_previous_turn": False},
-                    })
+                    return jsonify(_build_ask_response(
+                        session_id,
+                        ("Xin lỗi, hệ thống đang gặp sự cố kỹ thuật tạm thời khi tra cứu tài liệu. "
+                         "Bạn vui lòng thử lại sau ít phút nhé!"),
+                        [],
+                        (time.time() - start_time) * 1000,
+                        reused=False, model_id=model_id_req,
+                    ))
                 answer_text = build_final_response(None, rag_hits_all, question)
                 citations = format_citations(rag_hits_all)
 
         session["last_table"] = used_table_for_session
         session["last_pk"] = used_pk_for_session
         session["history"] = (session["history"] + [(question, answer_text)])[-SESSION_MAX_HISTORY:]
-
-        return jsonify({
-            "session_id": session_id,
-            "status": "success",
-            "content_markdown": answer_text,
-            "citations": citations,
-            "meta": {
-                "model": CHAT_MODEL,
-                "response_time_ms": (time.time() - start_time) * 1000,
-                "reused_context_from_previous_turn": reused_from_session,
-            },
-        })
+        # [GĐ1-K5-c] Trace đầy đủ: thêm top_k_chunks + index_version
+        _set_trace(
+            reused_session_context=reused_from_session,
+            index_version=_compute_index_version(),
+            top_k_chunks=[
+                {
+                    "chunk_id": d.metadata.get("chunk_id"),
+                    "source_file": d.metadata.get("source_file"),
+                    "dieu": d.metadata.get("dieu"),
+                    "trang": d.metadata.get("trang"),
+                }
+                for d, _ in rag_hits_all[:5]
+            ],
+        )
+        return jsonify(_build_ask_response(
+            session_id, answer_text, citations,
+            (time.time() - start_time) * 1000,
+            reused=reused_from_session, model_id=model_id_req,
+            warnings=_get_warnings(),         
+        ))
 
     except Exception:
         app.logger.exception("Lỗi xử lý /ask")
@@ -1645,37 +3321,184 @@ def ask():
 
 
 @app.route("/admin/reload-index", methods=["POST"])
-@require_auth
+@require_admin_auth
 def reload_index():
-    """Nạp lại FAISS/BM25 (RAG) và MultiEntityMatcher/registry.json + các CSV
-    bảng cấu trúc từ đĩa vào RAM mà không cần khởi động lại process."""
+    """[GĐ1-B1] Thứ tự bắt buộc: config → matcher → FAISS. Config lỗi →
+    dừng ngay, KHÔNG nạp matcher/FAISS (tránh dùng config cũ lẫn lộn với
+    registry mới — vd admin vừa sửa followup_rules nhưng file hỏng thì
+    không được reload matcher với config cũ)."""
+    try:
+        stats_config = reload_config()
+    except Exception as e:
+        return jsonify({
+            "error": f"general_config.json lỗi, không nạp tiếp: {e}"
+        }), 500
     stats_matcher = reload_matcher()
     stats_faiss = load_rag_index()
-    return jsonify({**stats_matcher, **stats_faiss})
+    return jsonify({**stats_config, **stats_matcher, **stats_faiss})
 
+@app.route("/admin/search-chunks", methods=["POST"])
+@require_admin_auth
+def admin_search_chunks():
+    """[FIX #4] Tìm chunk trong production - dùng cho workflow admin fix
+    câu trả lời sai. 3 mode:
+
+    - by_ids:  body {mode, chunk_ids: [...]}. Tra trực tiếp theo chunk_id
+               (lấy từ citations của câu trả lời sai). Trả nguyên content.
+    - semantic: body {mode, query, k}. Dùng embedding tìm k chunk gần nghĩa
+               nhất với query (thường là câu trả lời SAI của chatbot).
+    - keyword: body {mode, query, k}. Substring search trên content (case-
+               insensitive). Nhanh, không cần gọi embedding.
+
+    Trả {ok: bool, chunks: [...], not_found?: [...]}. Mỗi chunk gồm:
+    base_name, chunk_id, dieu, trang, loai_van_ban, so_hieu, trang_thai, content.
+    """
+    body = request.get_json(silent=True) or {}
+    mode = (body.get("mode") or "").strip().lower()
+
+    if mode == "by_ids":
+        return jsonify(_search_chunks_by_ids(body.get("chunk_ids") or []))
+
+    if mode == "semantic":
+        query = (body.get("query") or "").strip()
+        if not query:
+            return jsonify({"error": "Thiếu query"}), 400
+        k = max(1, min(int(body.get("k") or 5), 20))
+        return jsonify(_search_chunks_semantic(query, k))
+
+    if mode == "keyword":
+        query = (body.get("query") or "").strip()
+        if not query:
+            return jsonify({"error": "Thiếu query"}), 400
+        k = max(1, min(int(body.get("k") or 20), 100))
+        return jsonify(_search_chunks_keyword(query, k))
+
+    return jsonify({"error": f"mode không hợp lệ: {mode!r} - chỉ nhận by_ids|semantic|keyword"}), 400
+
+
+# ---- Helpers cho /admin/search-chunks ----
+_CHUNK_BAK_RE = re.compile(r"\.bak_\d{8}_\d{6}(_[a-z_]+)?$")
+
+
+def _iter_all_chunks():
+    """Generator duyệt tất cả chunk trong data/processed/chunks/*.json.
+    Bỏ qua file backup (.bak_*) và thư mục con _backups."""
+    chunk_dir = BASE / "data" / "processed" / "chunks"
+    if not chunk_dir.exists():
+        return
+    for p in sorted(chunk_dir.glob("*.json")):
+        if _CHUNK_BAK_RE.search(p.stem):
+            continue
+        try:
+            chunks = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for c in chunks:
+            yield p.stem, c
+
+
+def _chunk_to_dict(base_name: str, c: dict) -> dict:
+    md = c.get("metadata", {}) or {}
+    return {
+        "base_name":    base_name,
+        "chunk_id":     md.get("chunk_id"),
+        "dieu":         md.get("dieu"),
+        "trang":        md.get("trang"),
+        "loai_van_ban": md.get("loai_van_ban"),
+        "so_hieu":      md.get("so_hieu"),
+        "trang_thai":   md.get("trang_thai"),
+        "content":      c.get("content", ""),
+    }
+
+
+def _search_chunks_by_ids(chunk_ids: list) -> dict:
+    wanted = {str(cid) for cid in chunk_ids if cid}
+    if not wanted:
+        return {"ok": True, "chunks": []}
+    results = []
+    for base_name, c in _iter_all_chunks():
+        cid = (c.get("metadata") or {}).get("chunk_id")
+        if cid and str(cid) in wanted:
+            results.append(_chunk_to_dict(base_name, c))
+            wanted.discard(str(cid))
+            if not wanted:
+                break
+    return {"ok": True, "chunks": results, "not_found": list(wanted)}
+
+
+def _search_chunks_semantic(query: str, k: int) -> dict:
+    if vector_store is None:
+        return {"ok": False, "error": "FAISS chưa load - chạy build_vectorstore.py/rebuild-index trước."}
+    try:
+        docs = embed_with_retry(vector_store.similarity_search, query, k=k)
+    except Exception as e:
+        return {"ok": False, "error": f"Lỗi embedding/search: {e}"}
+    return {"ok": True, "chunks": [
+        {
+            "base_name":    d.metadata.get("source_file"),
+            "chunk_id":     d.metadata.get("chunk_id"),
+            "dieu":         d.metadata.get("dieu"),
+            "trang":        d.metadata.get("trang"),
+            "loai_van_ban": d.metadata.get("loai_van_ban"),
+            "so_hieu":      d.metadata.get("so_hieu"),
+            "trang_thai":   d.metadata.get("trang_thai"),
+            "content":      d.page_content,
+        } for d in docs
+    ]}
+
+
+def _search_chunks_keyword(query: str, k: int) -> dict:
+    q = query.lower()
+    results = []
+    for base_name, c in _iter_all_chunks():
+        if q in (c.get("content") or "").lower():
+            results.append(_chunk_to_dict(base_name, c))
+            if len(results) >= k:
+                break
+    return {"ok": True, "chunks": results}
 
 @app.route("/metadata", methods=["GET"])
 def get_metadata():
     return jsonify({
         "name": "Tư vấn tuyển sinh",
-        "description": "Tìm kiếm và trả lời thông tin tư vấn tuyển sinh",
-        "version": "1.3.0",
+        "description": (
+            "Trợ lý AI tư vấn tuyển sinh & tra cứu thông tin cán bộ, giảng viên "
+            "của Đại học Kinh tế Quốc dân (NEU). Hỗ trợ tra cứu điểm chuẩn, chỉ tiêu, "
+            "phương thức xét tuyển, quy chế đào tạo và thông tin liên hệ đơn vị."
+        ),
+        "version": "1.4.0",
         "developer": "Nhóm P.Thảo, Minh Thu",
+        "contact": "thaop@neu.edu.vn",
+        "status": "active",
         "capabilities": ["search", "summarize", "explain"],
-        "supported_models": [{
-            "model_id": CHAT_MODEL, "name": CHAT_MODEL,
-            "description": "Mô hình tổng hợp câu trả lời, tự host qua Ollama",
-            "accepted_file_types": ["pdf", "docx", "doc", "txt", "md"],
-        }],
+        "provided_data_types": [
+            {
+                "description": "Danh sách và thông tin tóm tắt các tài liệu (quy chế, quyết định, thông báo) mà Agent lưu trữ",
+                "type": "documents",
+            },
+            {
+                "description": "Danh sách chuyên gia (cán bộ, giảng viên) liên quan tới lĩnh vực mà Agent quản lý",
+                "type": "experts",
+            },
+        ],
+        "supported_models": [
+            {
+                "model_id": CHAT_MODEL,
+                "name": CHAT_MODEL,
+                "description": "Mô hình self-hosted qua Ollama, tổng hợp câu trả lời và tra cứu bảng dữ liệu",
+                "accepted_file_types": ["pdf", "docx", "doc", "txt", "md"],
+            },
+        ],
         "sample_prompts": [
             "Điểm chuẩn ngành Công nghệ thông tin năm 2025",
             "3 ngành có điểm chuẩn năm 2025 cao nhất là gì?",
             "Thầy/cô X hiện giữ chức vụ gì?",
+            "Quy chế đào tạo tín chỉ quy định gì về thi cử?",
         ],
-        "contact": "email@example.com",
-        "status": "active",
     })
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8923)
+    # API_PORT: chạy bản thử nghiệm song song (vd API_PORT=8923) mà không đụng
+    # bản production 8018 đang phục vụ. Mặc định 8018 như cũ.
+    app.run(host="0.0.0.0", port=int(os.getenv("API_PORT", "8018")))
