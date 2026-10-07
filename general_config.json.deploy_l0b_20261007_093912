@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "followup_rules": {
+    "keywords": [
+      "đó",
+      "này",
+      "vậy",
+      "thêm",
+      "chi tiết hơn",
+      "còn gì",
+      "nữa không",
+      "kể thêm",
+      "còn nữa"
+    ],
+    "pronouns": [
+      "thầy ấy",
+      "cô ấy",
+      "anh ấy",
+      "chị ấy",
+      "người đó",
+      "ngành đó",
+      "khoa đó"
+    ]
+  },
+  "pii_keywords": [
+    "dia chi nha",
+    "dia chi ca nhan",
+    "dia chi rieng",
+    "nha rieng"
+  ],
+  "thresholds": {
+    "duyet_similarity": 0.88,
+    "lien_quan_similarity": 0.45
+  },
+  "k1": {
+    "max_values_rows": 20
+  },
+  "abbreviations": {
+    "cntt": "Công nghệ thông tin",
+    "httt": "Hệ thống thông tin",
+    "htttql": "Hệ thống thông tin quản lý",
+    "khmt": "Khoa học máy tính",
+    "khdl": "Khoa học dữ liệu",
+    "ktpm": "Kỹ thuật phần mềm",
+    "attt": "An toàn thông tin",
+    "ttnt": "Trí tuệ nhân tạo",
+    "tmđt": "Thương mại điện tử",
+    "tmdt": "Thương mại điện tử",
+    "qtkd": "Quản trị kinh doanh",
+    "kdqt": "Kinh doanh quốc tế",
+    "ktqt": "Kinh tế quốc tế",
+    "ktpt": "Kinh tế phát triển",
+    "ktđt": "Kinh tế đầu tư",
+    "ktdt": "Kinh tế đầu tư",
+    "qtnl": "Quản trị nhân lực",
+    "qtks": "Quản trị khách sạn",
+    "tkkt": "Thống kê kinh tế",
+    "bđs": "Bất động sản",
+    "bds": "Bất động sản",
+    "tcnh": "Tài chính – Ngân hàng"
+  },
+  "abbreviation_patterns": [
+    {
+      "pattern": "(?<![\\w@./:\\-])k(\\d{2})(?![\\w@./:\\-])",
+      "replace": "khóa \\1",
+      "flags": "i",
+      "note": "K65/k68 -> khóa 65/khóa 68; không đổi K2 (1 chữ số), email, URL, mã có chữ liền sau"
+    }
+  ],
+  "rag": {
+    "enable_abbreviation_patterns": true,
+    "enable_router_column_fallback": true,
+    "keyword_columns": {
+      "hoc phi": [
+        "hocphi",
+        "hoc_phi",
+        "fee",
+        "lephi"
+      ],
+      "diem chuan": [
+        "diemchuan",
+        "diem_chuan"
+      ],
+      "chi tieu": [
+        "chitieu",
+        "chi_tieu"
+      ]
+    },
+    "enable_section_labels": true,
+    "section_label_max_chars": 60,
+    "enable_table_expansion": true,
+    "table_expansion_max_chars": 2500,
+    "table_expansion_max_tables": 2,
+    "table_expansion_trailing_chunks": 2,
+    "table_expansion_trailing_chars": 1000
+  }
+}

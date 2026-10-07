@@ -219,13 +219,18 @@ OLLAMA_SERVER = os.getenv("OLLAMA_SERVER", "http://10.2.13.58:8037/ollama")
 OLLAMA_SECKEY = os.getenv("OLLAMA_SECKEY", "research")
 OLLAMA_CLIENT_KWARGS = {"headers": {"x-ollama-seckey": OLLAMA_SECKEY}}
 METADATA_MODEL = os.getenv("METADATA_MODEL", "qwen2.5:14b-instruct-ctx16k")
-metadata_llm = ChatOllama(
-    model=METADATA_MODEL,
-    temperature=0,
-    base_url=OLLAMA_SERVER,
-    format="json",
-    client_kwargs=OLLAMA_CLIENT_KWARGS,
-)
+# [L0-MODEL-SWITCH 07/10] Ollama qwen2.5:14b-instruct-ctx16k mất trên 10.2.13.58 → chuyển vLLM qwen3.5.
+# Để quay lại model cũ: LLM_BACKEND=ollama (+ METADATA_MODEL cũ) trong .env — llm_factory tạo đúng
+# client dưới đây (xem docs/MEM_doi_model_LLM.md).
+# metadata_llm = ChatOllama(
+#     model=METADATA_MODEL,
+#     temperature=0,
+#     base_url=OLLAMA_SERVER,
+#     format="json",
+#     client_kwargs=OLLAMA_CLIENT_KWARGS,
+# )
+import llm_factory  # [L0-MODEL-SWITCH 07/10]
+metadata_llm = llm_factory.make_chat("metadata")
 
 # DPI mặc định 300 (đủ nét cho văn bản hành chính). Có thể override qua
 # OCR_DPI trong .env nếu muốn giảm xuống 200 cho PDF scan nhẹ hơn.

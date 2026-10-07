@@ -50,11 +50,49 @@ def extract_emails(text: str) -> list[str]:
 ABBR_MIN_LEN = 3
 
 
-def expand_abbreviations(text: str, abbr_map) -> str:
+_ABBR_PATTERN_CACHE: dict = {}
+
+
+def _compiled_abbr_patterns(abbr_patterns) -> list:
+    """[L0b-P4] general_config.json khóa "abbreviation_patterns": [{"pattern": regex, "replace": chuỗi
+    thay (có \\1…), "flags": "i"}]. Mẫu lỗi bị BỎ QUA (in cảnh báo 1 lần), không làm hỏng /ask."""
+    out = []
+    for p in abbr_patterns or []:
+        if not isinstance(p, dict) or not isinstance(p.get("pattern"), str) \
+                or not isinstance(p.get("replace"), str):
+            continue
+        key = (p["pattern"], p.get("flags", ""))
+        if key not in _ABBR_PATTERN_CACHE:
+            try:
+                fl = re.IGNORECASE if "i" in str(p.get("flags", "")) else 0
+                _ABBR_PATTERN_CACHE[key] = re.compile(p["pattern"], fl)
+            except re.error as e:
+                print(f"⚠️  abbreviation_patterns: mẫu lỗi {p['pattern']!r} ({e}) — bỏ qua")
+                _ABBR_PATTERN_CACHE[key] = None
+        if _ABBR_PATTERN_CACHE[key] is not None:
+            out.append((_ABBR_PATTERN_CACHE[key], p["replace"]))
+    return out
+
+
+def apply_abbreviation_patterns(text: str, abbr_patterns) -> str:
+    """[L0b-P4] Thay theo mẫu (vd "k68" -> "khóa 68"). Dùng CHUNG cho /ask và khóa K2."""
+    if not text or not abbr_patterns:
+        return text
+    for rx, rep in _compiled_abbr_patterns(abbr_patterns):
+        try:
+            text = rx.sub(rep, text)
+        except (re.error, IndexError) as e:
+            print(f"⚠️  abbreviation_patterns: thay lỗi ({e}) — bỏ qua mẫu {rx.pattern!r}")
+    return text
+
+
+def expand_abbreviations(text: str, abbr_map, abbr_patterns=None) -> str:
     """Thay viết tắt (đúng ranh giới từ, không phân biệt hoa thường) bằng
     "Tên đầy đủ (VIẾT_TẮT)" — giữ lại viết tắt để BM25/acronym-boost của RAG
-    vẫn dùng được. Bỏ qua nếu câu đã có tên đầy đủ, hoặc khóa < 3 ký tự."""
+    vẫn dùng được. Bỏ qua nếu câu đã có tên đầy đủ, hoặc khóa < 3 ký tự.
+    [L0b-P4] abbr_patterns (tùy chọn): mẫu regex áp TRƯỚC từ điển."""
     from multi_entity_matcher import normalize_vn, _contains_word
+    text = apply_abbreviation_patterns(text, abbr_patterns)
     if not text or not isinstance(abbr_map, dict) or not abbr_map:
         return text
     items = [(a.strip(), f.strip()) for a, f in abbr_map.items()

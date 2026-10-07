@@ -57,6 +57,7 @@ import direct_answer     # [N1.5] trả lời trực tiếp từ bảng, không 
 import approved_answers as k2   # [K2] câu trả lời đã duyệt
 import table_ops               # [GĐ-B5] đếm/so sánh/cao nhất bằng code trước agent
 import stdout_capture           # [GĐ-B3] bắt stdout theo luồng (thay redirect_stdout)
+import llm_factory              # [L0-MODEL-SWITCH 07/10] chọn backend LLM chat (vllm|ollama)
 stdout_capture.install()
 stdout_capture.patch_langchain_repl()
 
@@ -76,6 +77,10 @@ BASE = Path(__file__).resolve().parent
 OLLAMA_SERVER = os.getenv("OLLAMA_SERVER", "http://10.2.13.58:8037/ollama")
 OLLAMA_SECKEY = os.getenv("OLLAMA_SECKEY", "research")
 OLLAMA_CLIENT_KWARGS = {"headers": {"x-ollama-seckey": OLLAMA_SECKEY}}
+# [L0-MODEL-SWITCH 07/10] Embedding vẫn ở Ollama nhưng có khóa riêng; thiếu thì dùng OLLAMA_SECKEY như cũ.
+OLLAMA_EMBED_CLIENT_KWARGS = {"headers": {"x-ollama-seckey": os.getenv("OLLAMA_EMBED_SECKEY") or OLLAMA_SECKEY}}
+# [L0-MODEL-SWITCH 07/10] CHAT_MODEL/AGENT_MODEL giờ CHỈ dùng cho nhánh LLM_BACKEND=ollama (llm_factory).
+# Model đang chạy thật = llm_factory.model_name(...) — xem ACTIVE_CHAT_MODEL bên dưới.
 CHAT_MODEL = os.getenv("CHAT_MODEL", "qwen2.5:14b-instruct-ctx16k")   # sinh câu trả lời cuối
 AGENT_MODEL = os.getenv("AGENT_MODEL", "qwen2.5:14b-instruct-ctx16k")  # pandas agent + router nhỏ - CÙNG model với CHAT_MODEL để chỉ có 2 model tổng cộng trên GPU
 EMBED_MODEL = os.getenv("EMBED_MODEL", "qwen3-embedding:8b-ctx16k")  # PHẢI khớp model đã dùng lúc build_vectorstore.py - nếu đổi tên/context, PHẢI build lại vectorstore
@@ -494,7 +499,9 @@ def reload_matcher() -> dict:
     return {"reloaded_matcher": True, "tables": list(matcher.registry.keys())}
 
 
-embeddings = OllamaEmbeddings(base_url=OLLAMA_SERVER, model=EMBED_MODEL, client_kwargs=OLLAMA_CLIENT_KWARGS)
+# [L0-MODEL-SWITCH 07/10] khóa embedding riêng (OLLAMA_EMBED_SECKEY). Quay lại: xóa biến đó khỏi .env.
+# embeddings = OllamaEmbeddings(base_url=OLLAMA_SERVER, model=EMBED_MODEL, client_kwargs=OLLAMA_CLIENT_KWARGS)
+embeddings = OllamaEmbeddings(base_url=OLLAMA_SERVER, model=EMBED_MODEL, client_kwargs=OLLAMA_EMBED_CLIENT_KWARGS)
 
 vector_store = None
 bm25_retriever = None          # tìm theo từ khoá (BM25) - phần cho Hybrid Search
@@ -732,24 +739,33 @@ def _simple_table_citation(table: str) -> dict:
     return cit
 
 
-llm = ChatOllama(
-    model=CHAT_MODEL, temperature=0, base_url=OLLAMA_SERVER,
-    stop=["<|im_end|>", "<|endoftext|>", "User:"],
-    num_predict=-1,
-    client_kwargs=OLLAMA_CLIENT_KWARGS,
-)
-# keep_alive NGẮN cho AGENT_MODEL (dùng cho router + pandas agent, KHÔNG
-# dùng xong, nhường chỗ cho EMBED_MODEL dùng ở hầu hết request.
+# [L0-MODEL-SWITCH 07/10] Ollama qwen2.5:14b-instruct-ctx16k mất trên 10.2.13.58 → chuyển vLLM qwen3.5.
+# Để quay lại model cũ: đặt LLM_BACKEND=ollama (+ CHAT_MODEL/AGENT_MODEL cũ) trong .env rồi restart —
+# llm_factory._make_ollama tạo đúng 3 client dưới đây (xem docs/MEM_doi_model_LLM.md).
+# llm = ChatOllama(
+#     model=CHAT_MODEL, temperature=0, base_url=OLLAMA_SERVER,
+#     stop=["<|im_end|>", "<|endoftext|>", "User:"],
+#     num_predict=-1,
+#     client_kwargs=OLLAMA_CLIENT_KWARGS,
+# )
+# # keep_alive NGẮN cho AGENT_MODEL (dùng cho router + pandas agent, KHÔNG
+# # dùng xong, nhường chỗ cho EMBED_MODEL dùng ở hầu hết request.
+# AGENT_KEEP_ALIVE = os.getenv("AGENT_KEEP_ALIVE", "30s")
+# agent_llm = ChatOllama(model=AGENT_MODEL, temperature=0, base_url=OLLAMA_SERVER,
+#                         keep_alive=AGENT_KEEP_ALIVE, client_kwargs=OLLAMA_CLIENT_KWARGS)
+# # router_llm ép trả JSON; nếu bản langchain-ollama không hỗ trợ tham số
+# # format="json", code vẫn có fallback parse regex.
+# try:
+#     router_llm = ChatOllama(model=AGENT_MODEL, temperature=0, base_url=OLLAMA_SERVER,
+#                              format="json", keep_alive=AGENT_KEEP_ALIVE, client_kwargs=OLLAMA_CLIENT_KWARGS)
+# except TypeError:
+#     router_llm = agent_llm
 AGENT_KEEP_ALIVE = os.getenv("AGENT_KEEP_ALIVE", "30s")
-agent_llm = ChatOllama(model=AGENT_MODEL, temperature=0, base_url=OLLAMA_SERVER,
-                        keep_alive=AGENT_KEEP_ALIVE, client_kwargs=OLLAMA_CLIENT_KWARGS)
-# router_llm ép trả JSON; nếu bản langchain-ollama không hỗ trợ tham số
-# format="json", code vẫn có fallback parse regex.
-try:
-    router_llm = ChatOllama(model=AGENT_MODEL, temperature=0, base_url=OLLAMA_SERVER,
-                             format="json", keep_alive=AGENT_KEEP_ALIVE, client_kwargs=OLLAMA_CLIENT_KWARGS)
-except TypeError:
-    router_llm = agent_llm
+llm = llm_factory.make_chat("synth")
+agent_llm = llm_factory.make_chat("agent")
+router_llm = llm_factory.make_chat("router")   # vllm: response_format json_object; fallback regex giữ nguyên
+ACTIVE_CHAT_MODEL = llm_factory.model_name("synth")
+print(f"-> [L0] {llm_factory.describe()}")
 
 
 # ============================================================
@@ -1348,6 +1364,86 @@ def extract_grounded_answer(result: dict, captured_stdout: str = "") -> str:
     return combined
 
 
+# [L0-MODEL-SWITCH 07/10] Chỉ khi LLM_BACKEND=vllm: qwen3.5 viết code in cả DataFrame (Observation dài →
+# finalize_answer trả bảng thô) nhưng Final Answer thường đúng và tự nhiên. Dùng Final Answer CHỈ KHI nó
+# qua cả 2 lưới kiểm số liệu có sẵn so với Observation THẬT: không có số bịa (_phat_hien_so_bia) và không
+# đánh rơi số liệu (direct_answer.numbers_dropped). Không qua → giữ Observation như trước (an toàn).
+# Quay lại Ollama: hàm trả đúng extract_grounded_answer như trước L0.
+_AGENT_BAD_OUTPUT = ("Agent stopped", "Lỗi không xác định", "Câu trả lời đã có đủ số liệu trong Observation",
+                     "Tôi đã viết code và có kết quả")
+# Thuật ngữ kỹ thuật trong Final Answer ("không có trong dataframe `df`") → thay bằng "dữ liệu" (eval #88 07/10)
+_AGENT_JARGON_RE = re.compile(r"(?i)\b(?:dataframe|data frame)\b(?:\s*`?df`?)?|`df`")
+_AGENT_NUM_RE = re.compile(r"\d+(?:[.,]\d+)?")
+_AGENT_ROW_INDEX_RE = re.compile(r"(?m)^\s*\d+(?=\s{2,})")      # cột chỉ số dòng khi print(DataFrame)
+_AGENT_LIST_MARK_RE = re.compile(r"(?m)^\s*\d+[.)]\s")             # "1. Bùi Huy Nhượng"
+
+
+def _agent_nums(text: str) -> set:
+    return {_chuan_hoa_so(n) for n in _AGENT_NUM_RE.findall(text or "")}
+
+
+def _pair_derived(unknown: set, src_nums: set) -> set:
+    """Số = hiệu/tổng của 2 số có nguồn (vd "chênh lệch 6.55" = 37.3 − 30.75), làm tròn theo số chữ số thập
+    phân của chính số đó. Chỉ xét số thập phân (số nguyên nhỏ dễ trùng ngẫu nhiên)."""
+    vals = []
+    for n in src_nums:
+        try:
+            vals.append(float(n.replace(",", ".")))
+        except ValueError:
+            pass
+    ok = set()
+    for u in unknown:
+        if "." not in u:
+            continue
+        try:
+            fu = float(u)
+        except ValueError:
+            continue
+        dec = len(u.split(".")[1])
+        tol = 0.5 * 10 ** -dec + 1e-9
+        if any(abs(abs(a - b) - fu) <= tol or abs(a + b - fu) <= tol
+               for i, a in enumerate(vals) for b in vals[i + 1:]):
+            ok.add(u)
+    return ok
+
+
+def agent_structured_answer(result: dict, captured_stdout: str = "", question: str = "") -> str:
+    if llm_factory.backend() != "vllm":
+        return extract_grounded_answer(result, captured_stdout)
+    # Bước tool "_Exception" = handle_parsing_errors trả lại chính văn bản LLM (không phải kết quả code)
+    # → không được coi là Observation (eval #22 07/10: lộ "Thought: …" vào câu trả lời).
+    steps = [(a, o) for a, o in (result.get("intermediate_steps") or [])
+             if getattr(a, "tool", "") != "_Exception"]
+    grounded = extract_grounded_answer({**result, "intermediate_steps": steps}, captured_stdout)
+    out = llm_factory.strip_think(str(result.get("output") or "")).strip()
+    out = re.sub(r"(dữ liệu)(\s+dữ liệu)+", r"\1", _AGENT_JARGON_RE.sub("dữ liệu", out))
+    if (not out or grounded in _EMPTY_ANSWER_TEXTS
+            or any(b.lower() in out.lower() for b in _AGENT_BAD_OUTPUT)):
+        _set_trace(agent_answer="observation")
+        return grounded
+    src = clean_structured_for_display(grounded)
+    src_nums = _agent_nums(_AGENT_ROW_INDEX_RE.sub("", src))
+    # MỌI số trong Final Answer (kể cả số nhỏ: "15 giảng viên") phải có trong Observation/stdout THẬT —
+    # LLM chỉ thấy Observation, không thấy print() trước đó → có thể tự đếm sai (eval #37 07/10: 15 thay vì 16).
+    # Năm KHÔNG được miễn theo whitelist: "dữ liệu chỉ có 2015–2025" phải đúng với Observation (eval 07/10:
+    # "Điểm chuẩn CNTT 2030" → agent nói 2015–2025 trong khi dữ liệu CNTT là 2018–2026).
+    wl_no_years = {n for n in _WHITELIST_NUMBERS if not re.fullmatch(r"20\d\d", n)}
+    allowed = src_nums | _agent_nums(question) | wl_no_years
+    allowed |= _derived_numbers(out, allowed)
+    unknown = _agent_nums(_AGENT_LIST_MARK_RE.sub("", out)) - allowed
+    unknown -= _pair_derived(unknown, src_nums)
+    # Đánh rơi số liệu: nguồn có số liệu quan trọng mà câu trả lời không còn số nào của nguồn.
+    dropped = (direct_answer.numbers_dropped(out, src, _WHITELIST_NUMBERS)
+               and not (_agent_nums(out) & src_nums))
+    if unknown or dropped:
+        print(f"[L0] Final Answer của agent không khớp Observation (số lạ={sorted(unknown)[:5]}, "
+              f"rơi số={dropped}) -> dùng Observation")
+        _set_trace(agent_answer="observation_guard")
+        return grounded
+    _set_trace(agent_answer="final_verified")
+    return out
+
+
 def apply_categorical_filters(df: pd.DataFrame, cfg: dict, question: str):
     """Lọc CỨNG bằng code theo từ khoá khai báo sẵn trong registry.json
     ("categorical_filters"), KHÔNG để model tự viết điều kiện lọc này -
@@ -1746,6 +1842,8 @@ def rag_retrieve(query: str, k: int = RAG_TOP_K):
     docs = _augment_with_acronym_search(query, docs, max_extra=2)
 
     docs = _expand_with_adjacent_chunks(docs, expand=1)
+    if _rag_flag("enable_table_expansion"):          # [L0b-P3] lấy cả bảng khi trúng dòng bảng
+        docs = _expand_table_rows(docs)
 
     print(f"[rag_retrieve] câu hỏi: {query!r} filter={metadata_filter} "
           f"-> {len(docs)} kết quả: "
@@ -1960,13 +2058,263 @@ def _chunk_time_label(meta: dict) -> str:
     return ""
 
 
-def synthesize_answer(structured_answer: str, rag_hits: list, question: str) -> str:
-    today = datetime.now().strftime("%Y-%m-%d")
-    context_text = "\n\n".join(
+# ============================================================
+# [L0b] Cờ "rag" (general_config.json) + A/B: request eval:true từ IP nội bộ gửi
+# "ab_off": ["enable_table_expansion", ...] để TẮT cờ chỉ trong request đó.
+# ============================================================
+_KEYWORD_TO_COL_DEFAULT = {          # = bảng _KEYWORD_TO_COL có từ trước (FIX fallback RAG)
+    "hoc phi": ["hocphi", "hoc_phi", "fee", "lephi"],
+    "diem chuan": ["diemchuan", "diem_chuan"],
+    "chi tieu": ["chitieu", "chi_tieu"],
+}
+
+
+def _rag_cfg() -> dict:
+    c = get_config().get("rag")
+    return c if isinstance(c, dict) else {}
+
+
+def _rag_flag(name: str, default: bool = True) -> bool:
+    if name in (getattr(_warning_ctx, "ab_off", None) or ()):
+        return False
+    v = _rag_cfg().get(name, default)
+    return v if isinstance(v, bool) else default
+
+
+def _rag_int(name: str, default: int) -> int:
+    try:
+        return int(_rag_cfg().get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _abbr_patterns():
+    """[L0b-P4] Mẫu viết tắt (vd k68 -> khóa 68) — None khi cờ tắt."""
+    if not _rag_flag("enable_abbreviation_patterns"):
+        return None
+    return get_config().get("abbreviation_patterns") or None
+
+
+def _missing_keyword_column(tables, q_norm: str):
+    """[L0b-P1] Câu hỏi có từ khóa (vd "hoc phi") mà KHÔNG bảng nào trong `tables` có cột tương ứng
+    -> trả từ khóa đó; ngược lại None. Đúng logic _KEYWORD_TO_COL cũ ở nhánh matcher (từ khóa đầu tiên
+    xuất hiện trong câu quyết định), bảng ánh xạ đọc từ general_config.json khóa rag.keyword_columns."""
+    mapping = _rag_cfg().get("keyword_columns")
+    if not isinstance(mapping, dict) or not mapping:
+        mapping = _KEYWORD_TO_COL_DEFAULT
+    for kw, col_candidates in mapping.items():
+        if kw not in q_norm:
+            continue
+        for t in tables:
+            df = matcher.dataframe_safe(t)
+            cols = [str(c).lower().replace(" ", "").replace("_", "") for c in df.columns]
+            if any(any(cc in cl for cc in col_candidates) for cl in cols):
+                return None
+        return kw
+    return None
+
+
+_TABLE_SEP_RE = re.compile(r"^\|[\s\-:|]*\|?\s*$")
+
+
+def _is_table_row_chunk(d) -> bool:
+    """[L0b-P3] Chunk chỉ gồm dòng bảng markdown (mọi dòng bắt đầu bằng "|")."""
+    lines = [l for l in d.page_content.strip().splitlines() if l.strip()]
+    return len(lines) >= 2 and all(l.lstrip().startswith("|") for l in lines)
+
+
+def _table_header(d) -> str:
+    return re.sub(r"\s+", " ", d.page_content.strip().splitlines()[0]).strip()
+
+
+def _table_rows(d) -> list:
+    lines = [l.rstrip() for l in d.page_content.strip().splitlines() if l.strip()]
+    return [l for l in lines[1:] if not _TABLE_SEP_RE.match(l)]
+
+
+_doc_order_cache = {"vs": None, "by_source": {}, "pos": {}}
+
+
+def _doc_order():
+    """chunk theo thứ tự gốc trong từng file nguồn (cache theo vector_store hiện hành)."""
+    vs = vector_store
+    if _doc_order_cache["vs"] is not vs:
+        from collections import defaultdict
+        by_source = defaultdict(list)
+        for d in vs.docstore._dict.values():
+            by_source[d.metadata.get("source_file")].append(d)
+        for sf in by_source:
+            by_source[sf].sort(key=lambda x: x.metadata.get("chunk_id", ""))
+        pos = {d.metadata.get("chunk_id", ""): (sf, i)
+               for sf, items in by_source.items() for i, d in enumerate(items)}
+        _doc_order_cache.update(vs=vs, by_source=by_source, pos=pos)
+    return _doc_order_cache["by_source"], _doc_order_cache["pos"]
+
+
+def _table_run(d):
+    """(source_file, [vị trí]) của cả bảng chứa chunk d: các chunk dòng bảng LIÊN TIẾP cùng file, cùng mục
+    (dieu), cùng dòng tiêu đề. None nếu d không phải dòng bảng."""
+    if vector_store is None or not _is_table_row_chunk(d):
+        return None
+    by_source, pos = _doc_order()
+    cid = d.metadata.get("chunk_id", "")
+    if cid not in pos:
+        return None
+    sf, i = pos[cid]
+    items, head, dieu = by_source[sf], _table_header(d), d.metadata.get("dieu")
+    same = lambda x: (_is_table_row_chunk(x) and x.metadata.get("dieu") == dieu
+                      and _table_header(x) == head)
+    lo = i
+    while lo > 0 and same(items[lo - 1]):
+        lo -= 1
+    hi = i
+    while hi + 1 < len(items) and same(items[hi + 1]):
+        hi += 1
+    return sf, list(range(lo, hi + 1))
+
+
+def _expand_table_rows(docs: list) -> list:
+    """[L0b-P3] Trúng 1 dòng bảng -> thêm các dòng còn lại của CẢ BẢNG đó (theo thứ tự gốc), tối đa
+    rag.table_expansion_max_tables bảng/câu, mỗi bảng ≤ rag.table_expansion_max_chars ký tự (vượt trần:
+    ưu tiên dòng gần các dòng đã trúng). Chỉ THÊM chunk thật (citation/grounding thấy đủ), không sửa nội dung."""
+    if not docs or vector_store is None:
+        return docs
+    max_tables = _rag_int("table_expansion_max_tables", 2)
+    max_chars = _rag_int("table_expansion_max_chars", 2500)
+    by_source, pos = _doc_order()
+    have = {d.metadata.get("chunk_id", "") for d in docs}
+    out, tables_done, added = [], {}, 0
+    for d in docs:
+        out.append(d)
+        run = _table_run(d)
+        if not run:
+            continue
+        key = (run[0], run[1][0])
+        if key in tables_done:
+            continue
+        if len(tables_done) >= max_tables:
+            continue
+        sf, idxs = run
+        items = by_source[sf]
+        hits = [i for i in idxs if items[i].metadata.get("chunk_id", "") in have]
+        # chọn dòng theo khoảng cách tới dòng trúng gần nhất, tới khi hết ngân sách ký tự
+        budget = max_chars - sum(len(items[i].page_content) for i in hits)
+        extra = []
+        for i in sorted((i for i in idxs if i not in hits), key=lambda i: min(abs(i - h) for h in hits)):
+            n = len("\n".join(_table_rows(items[i])))
+            if budget - n < 0:
+                break
+            budget -= n
+            extra.append(i)
+        # đoạn chú thích/tổng kết đứng NGAY SAU bảng, cùng mục (không phải dòng bảng) — vd ghi chú "*…*",
+        # đoạn so sánh với năm trước; tối đa rag.table_expansion_trailing_chunks chunk / ..._chars ký tự
+        t_left = _rag_int("table_expansion_trailing_chars", 1000)
+        j = idxs[-1] + 1
+        for _ in range(_rag_int("table_expansion_trailing_chunks", 2)):
+            if j >= len(items) or items[j].metadata.get("dieu") != items[idxs[-1]].metadata.get("dieu") \
+                    or _is_table_row_chunk(items[j]) or len(items[j].page_content) > t_left:
+                break
+            t_left -= len(items[j].page_content)
+            extra.append(j)
+            j += 1
+        tables_done[key] = len(extra)
+        for i in sorted(extra):
+            nd = items[i]
+            ncid = nd.metadata.get("chunk_id", "")
+            if ncid not in have:
+                have.add(ncid)
+                out.append(nd)
+                added += 1
+    if added:
+        _set_trace(table_expansion={"tables": len(tables_done), "rows_added": added})
+    return out
+
+
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
+_DATE_IN_NAME_RE = re.compile(r"\d{1,2}[.\-_/]\d{1,2}[.\-_/]\d{2,4}|20\d{6}")
+
+
+def _doc_label(meta: dict, max_chars: int) -> str:
+    """[L0b-P2] Nhãn ngắn: "<loại> <số hiệu> ngày <dd/mm/yyyy> – <tên văn bản rút gọn>".
+    Nhãn cũ là tên file — tên file đôi khi CHỨA NGÀY (vd "1786-QĐ-ĐHKTQD-12-10-2021-…"); bỏ nó mà không ghi
+    ngày làm LLM tự đoán ngày ban hành (eval #60 08/10). Nên: ghi ngay_ban_hanh từ metadata; metadata không có
+    ngày mà tên file có dạng ngày -> giữ tên file trong nhãn."""
+    sh, loai, sf = meta.get("so_hieu"), meta.get("loai_van_ban"), (meta.get("source_file") or "").strip()
+    nb = str(meta.get("ngay_ban_hanh") or "").strip()
+    m = _ISO_DATE_RE.match(nb)
+    nb = f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else nb
+    name = (meta.get("tieu_de") or sf).strip()
+    if len(name) > max_chars:
+        name = name[:max_chars].rsplit(" ", 1)[0] + "…"
+    head = " ".join(x for x in (loai, sh, f"ngày {nb}" if nb else "") if x)
+    label = f"{head} – {name}" if head and name else (head or name)
+    if not nb and sf and sf != name and _DATE_IN_NAME_RE.search(sf):
+        label += f" (tệp: {sf})"
+    return label
+
+
+def _build_rag_context(rag_hits: list) -> str:
+    """[L0b-P2] Ngữ cảnh RAG có nhãn ngắn "[văn bản · mục]" — 1 nhãn cho các đoạn LIỀN NHAU cùng văn bản +
+    cùng mục; các dòng của CÙNG 1 bảng gộp thành 1 bảng (tiêu đề 1 lần, thứ tự gốc) ở vị trí xuất hiện đầu.
+    Chỉ đổi phần trình bày trong prompt; rag_hits/citation/grounding giữ nguyên."""
+    mx = _rag_int("section_label_max_chars", 60)
+    blocks, seen_tables, prev_key = [], set(), None
+    hits = [d for d, _ in rag_hits]
+    tkeys = []
+    for d in hits:
+        run = _table_run(d)
+        tkeys.append((run[0], run[1][0]) if run else None)
+    pos = _doc_order()[1] if vector_store is not None else {}
+    for d, tkey in zip(hits, tkeys):
+        m = d.metadata
+        if tkey:
+            if tkey in seen_tables:
+                continue
+            seen_tables.add(tkey)
+            members = sorted((x for x, k in zip(hits, tkeys) if k == tkey),
+                             key=lambda x: pos.get(x.metadata.get("chunk_id", ""), ("", 0))[1])
+            rows, seen_rows = [], set()
+            for x in members:
+                for r in _table_rows(x):
+                    if r not in seen_rows:
+                        seen_rows.add(r)
+                        rows.append(r)
+            first = d.page_content.strip().splitlines()
+            sep = next((l for l in first[1:2] if _TABLE_SEP_RE.match(l)), "|---|")
+            body = "\n".join([first[0].rstrip(), sep.rstrip()] + rows)
+        else:
+            body = d.page_content
+        key = (m.get("source_file"), m.get("dieu"))
+        dieu = str(m.get("dieu") or "").strip().lstrip("#").strip()
+        if len(dieu) > mx:
+            dieu = dieu[:mx].rsplit(" ", 1)[0] + "…"
+        text = redact_known_pii_values(redact_pii_from_text(body))
+        if key == prev_key:
+            blocks[-1] += "\n" + text
+        else:
+            label = _doc_label(m, mx) + (f" · mục: {dieu}" if dieu else "")
+            blocks.append(f"[{label}{_chunk_time_label(m)}] {text}")
+        prev_key = key
+    return "\n\n".join(blocks)
+
+
+def _build_rag_context_legacy(rag_hits: list) -> str:
+    return "\n\n".join(
         f"[{d.metadata.get('source_file')}{_chunk_time_label(d.metadata)}] "
         f"{redact_known_pii_values(redact_pii_from_text(d.page_content))}"
         for d, _ in rag_hits
-    ) if rag_hits else "(không có)"
+    )
+
+
+def synthesize_answer(structured_answer: str, rag_hits: list, question: str) -> str:
+    today = datetime.now().strftime("%Y-%m-%d")
+    # [L0b-P2] nhãn văn bản · mục + gộp dòng cùng bảng (cờ rag.enable_section_labels); tắt = như cũ
+    if rag_hits:
+        context_text = (_build_rag_context(rag_hits) if _rag_flag("enable_section_labels")
+                        else _build_rag_context_legacy(rag_hits))
+    else:
+        context_text = "(không có)"
+    _set_trace(rag_context_chars=len(context_text))
     structured_text = structured_answer if structured_answer else "(không có, chỉ dựa vào ngữ cảnh bổ sung nếu có)"
     messages = SYNTH_PROMPT.format_messages(
         question=question, structured=structured_text, context=context_text, today=today
@@ -2495,7 +2843,7 @@ def _build_ask_response(session_id, answer_text, citations, response_time_ms,
         "answer_warnings": warnings or [],     
         "included_prompt": True,
         "meta": {
-            "model": model_id or CHAT_MODEL,
+            "model": model_id or ACTIVE_CHAT_MODEL,   # [L0-MODEL-SWITCH 07/10] trước: CHAT_MODEL
             "response_time_ms": response_time_ms,
             "reused_context_from_previous_turn": reused,
         },
@@ -2530,7 +2878,7 @@ def _k2_lookup(question: str):
         return None, []
     if not cache["index"]:
         return None, []
-    rec = k2.find(k2.question_key(question, get_config().get("abbreviations")), cache)
+    rec = k2.find(k2.question_key(question, get_config().get("abbreviations"), _abbr_patterns()), cache)
     if not rec:
         return None, []
     reasons = k2.stale_reasons(rec, _k2_table_checksum, k2.chunk_sha_lookup(),
@@ -2579,6 +2927,9 @@ def ask():
         )
 
     _reset_trace()
+    # [L0b] A/B: chỉ eval nội bộ được tắt cờ theo request
+    _ab = body.get("ab_off") if eval_effective else None
+    _warning_ctx.ab_off = set(x for x in _ab if isinstance(x, str)) if isinstance(_ab, list) else set()
     _set_trace(question_len=len(question),
                eval_requested=eval_requested,
                eval_effective=eval_effective)
@@ -2730,7 +3081,7 @@ def _run_agent_full_table(table: str, cfg: dict, question: str):
     df = matcher.dataframe_safe(table)
     agent = build_pandas_agent(df)
     result, captured = run_agent_captured(agent, build_table_instruction(cfg) + question)
-    raw = extract_grounded_answer(result, captured)
+    raw = agent_structured_answer(result, captured, question)   # [L0-MODEL-SWITCH 07/10] trước: extract_grounded_answer
     cleaned = clean_structured_for_display(f"[{table}]\n{raw}")
     if not cleaned.strip() or cleaned.strip() in _EMPTY_ANSWER_TEXTS:
         return None
@@ -3405,7 +3756,7 @@ def _ask_impl():
 
     # --- Các field theo template mới (.docx) - chỉ đọc để log/echo, không ảnh hưởng logic ---
     context = body.get("context") or {}
-    model_id_req = body.get("model_id") or CHAT_MODEL
+    model_id_req = body.get("model_id") or ACTIVE_CHAT_MODEL   # [L0-MODEL-SWITCH 07/10] trước: CHAT_MODEL
     user_id_req = (body.get("user_id") or "").strip()
     extra_docs = (context.get("extra_data") or {}).get("document") or []
     if extra_docs:
@@ -3419,7 +3770,8 @@ def _ask_impl():
         return jsonify({"error": f"Câu hỏi quá dài (tối đa {MAX_QUESTION_CHARS} ký tự)."}), 400
     # [N1/V3.2] Mở rộng viết tắt (CNTT -> Công nghệ thông tin (CNTT)) cho matcher/
     # router/RAG. FAQ log vẫn ghi câu GỐC (ask() giữ biến question riêng).
-    expanded = patterns.expand_abbreviations(question, get_config().get("abbreviations"))
+    expanded = patterns.expand_abbreviations(question, get_config().get("abbreviations"),
+                                             _abbr_patterns())   # [L0b-P4] + mẫu (k68 -> khóa 68)
     if expanded != question:
         _set_trace(abbr_expanded=True)
         question = expanded
@@ -3529,36 +3881,22 @@ def _ask_impl():
         # match bảng 'nganh' chỉ có điểm chuẩn). Điều này xảy ra khi
         # acronym/tên riêng trong query khớp mã ngành → tầng 0 match
         # trước, không cho route vào RAG.
-        _KEYWORD_TO_COL = {
-            "hoc phi": ["hocphi", "hoc_phi", "fee", "lephi"],
-            "diem chuan": ["diemchuan", "diem_chuan"],
-            "chi tieu": ["chitieu", "chi_tieu"],
-        }
+        # [L0b-P1] logic cũ (_KEYWORD_TO_COL) chuyển thành _missing_keyword_column — dùng chung với router;
+        # bảng ánh xạ từ khóa→cột đọc từ general_config.json rag.keyword_columns (mặc định = bảng cũ).
         q_norm_early = normalize_vn(question)
         _fallback_triggered = False                     
         if hits:
-            for _kw, _col_candidates in _KEYWORD_TO_COL.items():
-                if _kw not in q_norm_early:
-                    continue
-                matched_tables = {h.table for h in hits}
-                any_table_has_col = False
-                for _t in matched_tables:
-                    _df = matcher.dataframe_safe(_t)
-                    _cols_lower = [str(c).lower().replace(" ", "").replace("_", "") for c in _df.columns]
-                    if any(any(cc in cl for cc in _col_candidates) for cl in _cols_lower):
-                        any_table_has_col = True
-                        break
-                if not any_table_has_col:
-                    print(f"[fallback] query có '{_kw}' nhưng bảng match không có cột → "
-                          f"thêm RAG song song")
-                    try:
-                        _extra_rag = rag_retrieve(question)
-                        rag_hits_all += _extra_rag
-                        print(f"[fallback] +{len(_extra_rag)} RAG chunks")
-                        _fallback_triggered = True        # ← THÊM DÒNG NÀY
-                    except Exception as _e:
-                        print(f"[fallback] rag_retrieve lỗi: {_e}")
-                break
+            _kw = _missing_keyword_column({h.table for h in hits}, q_norm_early)
+            if _kw:
+                print(f"[fallback] query có '{_kw}' nhưng bảng match không có cột → "
+                      f"thêm RAG song song")
+                try:
+                    _extra_rag = rag_retrieve(question)
+                    rag_hits_all += _extra_rag
+                    print(f"[fallback] +{len(_extra_rag)} RAG chunks")
+                    _fallback_triggered = True
+                except Exception as _e:
+                    print(f"[fallback] rag_retrieve lỗi: {_e}")
             
         if hits and _fallback_triggered:
             # Bảng match được KHÔNG có cột keyword (vd bảng 'nganh' không có
@@ -3749,7 +4087,7 @@ def _ask_impl():
                     else:
                         agent = build_pandas_agent(agent_df)
                         result, captured = run_agent_captured(agent, build_table_instruction(cfg) + question)
-                        structured_parts.append(f"[{table}]\n" + extract_grounded_answer(result, captured))
+                        structured_parts.append(f"[{table}]\n" + agent_structured_answer(result, captured, question))   # [L0-MODEL-SWITCH 07/10] trước: extract_grounded_answer
                     if cfg.get("has_related_text_corpus"):
                         try:
                             rag_hits_all += probe_rag(question)
@@ -3773,6 +4111,13 @@ def _ask_impl():
 
         else:
             route = route_with_agent(question)
+            # [L0b-P1] router chọn bảng KHÔNG có cột cho từ khóa của câu (vd hỏi học phí, bảng chỉ có điểm
+            # chuẩn) -> RAG, cùng tiêu chí với nhánh matcher ở trên. Cờ rag.enable_router_column_fallback.
+            _router_fb = False
+            if (route["tool"] == "table" and _rag_flag("enable_router_column_fallback")
+                    and _missing_keyword_column([route["table"]], normalize_vn(question))):
+                print(f"[L0b-P1] router chọn bảng '{route['table']}' nhưng bảng không có cột cho câu hỏi -> RAG")
+                route, _router_fb = {"tool": "rag", "table": None}, True
             if route["tool"] == "table":
                 _set_trace(path="table")                 
                 table = route["table"]
@@ -3784,7 +4129,7 @@ def _ask_impl():
                     df = matcher.dataframe_safe(table)
                     agent = build_pandas_agent(df)
                     result, captured = run_agent_captured(agent, build_table_instruction(cfg) + question)
-                    structured_answer = f"[{table}]\n" + extract_grounded_answer(result, captured)
+                    structured_answer = f"[{table}]\n" + agent_structured_answer(result, captured, question)   # [L0-MODEL-SWITCH 07/10] trước: extract_grounded_answer
                 try:
                     rag_hits_all = probe_rag(question) if cfg.get("has_related_text_corpus") else []
                 except Exception as e:
@@ -3795,7 +4140,7 @@ def _ask_impl():
                 # [GĐ1-K5-c] Agent pandas xử lý, không có TableMatch cụ thể → citation đơn giản
                 citations = format_citations(rag_hits_all) + [_simple_table_citation(table)]
             else:
-                _set_trace(path="rag")                   
+                _set_trace(path="router:table→rag_fallback" if _router_fb else "rag")
                 try:
                     rag_hits_all = rag_retrieve(question)
                 except Exception as e:
@@ -4003,8 +4348,8 @@ def get_metadata():
         ],
         "supported_models": [
             {
-                "model_id": CHAT_MODEL,
-                "name": CHAT_MODEL,
+                "model_id": ACTIVE_CHAT_MODEL,   # [L0-MODEL-SWITCH 07/10] trước: CHAT_MODEL
+                "name": ACTIVE_CHAT_MODEL,
                 "description": "Mô hình self-hosted qua Ollama, tổng hợp câu trả lời và tra cứu bảng dữ liệu",
                 "accepted_file_types": ["pdf", "docx", "doc", "txt", "md"],
             },

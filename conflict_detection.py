@@ -164,6 +164,7 @@ import numpy as np
 from dotenv import load_dotenv
 from openai import OpenAI  # optional - chỉ dùng nếu CONFLICT_LLM_MODEL trỏ tới model OpenAI thật
 from langchain_ollama import ChatOllama, OllamaEmbeddings
+import llm_factory  # [L0-MODEL-SWITCH 07/10]
 
 from chunk_status import (TRANG_THAI_ACTIVE, TRANG_THAI_CHO_DUYET, stable_chunk_id,
                           update_chunk_file, count_status)
@@ -191,10 +192,16 @@ OLLAMA_SERVER = os.getenv("OLLAMA_SERVER", "http://10.2.13.58:8037/ollama")
 # build_vectorstore.py/api8018.py.
 OLLAMA_SECKEY = os.getenv("OLLAMA_SECKEY", "research")
 OLLAMA_CLIENT_KWARGS = {"headers": {"x-ollama-seckey": OLLAMA_SECKEY}}
+# [L0-MODEL-SWITCH 07/10] khóa embedding riêng (OLLAMA_EMBED_SECKEY), thiếu thì dùng OLLAMA_SECKEY như cũ.
+OLLAMA_EMBED_CLIENT_KWARGS = {"headers": {"x-ollama-seckey": os.getenv("OLLAMA_EMBED_SECKEY") or OLLAMA_SECKEY}}
 EMBED_MODEL = os.getenv("EMBED_MODEL", "qwen3-embedding:8b-ctx16k")   # PHẢI khớp build_vectorstore.py/api8018.py
 VECTOR_DB_PATH = str(BASE / "data" / "processed" / "vectorstore")
 
-CONFLICT_LLM_BACKEND = os.getenv("CONFLICT_LLM_BACKEND", "ollama")  # "ollama" (tự host, MẶC ĐỊNH) | "openai"
+# [L0-MODEL-SWITCH 07/10] Ollama qwen2.5:14b-instruct-ctx16k mất trên 10.2.13.58 → chuyển vLLM qwen3.5.
+# Mặc định theo LLM_BACKEND chung (vllm|ollama, xem llm_factory.py); "openai" vẫn chọn được như cũ.
+# Để quay lại model cũ: LLM_BACKEND=ollama (hoặc CONFLICT_LLM_BACKEND=ollama) trong .env (xem docs/MEM_doi_model_LLM.md).
+# CONFLICT_LLM_BACKEND = os.getenv("CONFLICT_LLM_BACKEND", "ollama")  # "ollama" (tự host, MẶC ĐỊNH) | "openai"
+CONFLICT_LLM_BACKEND = os.getenv("CONFLICT_LLM_BACKEND") or llm_factory.backend()  # "vllm" | "ollama" | "openai"
 CONFLICT_LLM_MODEL = os.getenv(
     "CONFLICT_LLM_MODEL",
     "qwen2.5:14b-instruct-ctx16k" if CONFLICT_LLM_BACKEND != "openai" else "gpt-4o-mini",
@@ -522,7 +529,8 @@ def get_embeddings_client() -> OllamaEmbeddings:
     global _embeddings_client
     if _embeddings_client is None:
         _embeddings_client = OllamaEmbeddings(
-            base_url=OLLAMA_SERVER, model=EMBED_MODEL, client_kwargs=OLLAMA_CLIENT_KWARGS
+            # [L0-MODEL-SWITCH 07/10] trước: client_kwargs=OLLAMA_CLIENT_KWARGS
+            base_url=OLLAMA_SERVER, model=EMBED_MODEL, client_kwargs=OLLAMA_EMBED_CLIENT_KWARGS
         )
     return _embeddings_client
 
@@ -540,6 +548,11 @@ def get_conflict_llm_client():
 
     if CONFLICT_LLM_BACKEND == "openai":
         _conflict_llm_client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+        return _conflict_llm_client
+
+    # [L0-MODEL-SWITCH 07/10] vLLM: JSON qua response_format, tắt thinking, trần max_tokens/timeout (llm_factory)
+    if CONFLICT_LLM_BACKEND == "vllm":
+        _conflict_llm_client = llm_factory.make_chat("conflict", "vllm")
         return _conflict_llm_client
 
     try:
@@ -1137,7 +1150,9 @@ def llm_analyze_pair(new_chunk: dict, old_chunk: dict) -> dict:
 
     result = {}
     try:
-        raw_text = call_llm_with_retry(_call_conflict_llm_raw, user_content)
+        # [L0-MODEL-SWITCH 07/10] vLLM: client đã tự thử lại 1 lần (max_retries=1) → không lặp thêm 3 lần
+        raw_text = call_llm_with_retry(_call_conflict_llm_raw, user_content,
+                                       max_retries=1 if CONFLICT_LLM_BACKEND == "vllm" else 3)
         # Model tự host qua Ollama đôi khi vẫn bọc JSON trong ```json ... ```
         # dù đã ép format="json" - dọn trước khi parse, không để 1 dòng
         # markdown thừa làm hỏng cả kết quả.

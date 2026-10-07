@@ -46,12 +46,14 @@ FILLER_PHRASES = ("cho minh hoi", "cho toi hoi", "cho em hoi", "la bao nhieu", "
                   "nhu the nao", "the nao", "la gi", "nganh", "nam", "cua", "vay", "nhe", "a", "gi")
 
 
-def question_key(question: str, abbr_map=None) -> str:
+def question_key(question: str, abbr_map=None, abbr_patterns=None) -> str:
     """Chuẩn hóa câu hỏi để khớp chính xác: mở rộng viết tắt -> bỏ dấu, chữ
     thường -> bỏ dấu câu -> bỏ từ đệm -> gộp khoảng trắng. 'Điểm chuẩn CNTT
     2025?' và 'điểm chuẩn ngành công nghệ thông tin năm 2025 là bao nhiêu' cho
     cùng khóa."""
-    q = patterns.expand_abbreviations(question or "", abbr_map) if abbr_map else (question or "")
+    # [L0b-P4] abbr_patterns (vd "k68" -> "khóa 68") áp cả khi không có từ điển — CÙNG hàm với /ask
+    q = patterns.expand_abbreviations(question or "", abbr_map, abbr_patterns) \
+        if (abbr_map or abbr_patterns) else (question or "")
     # Bỏ phần "(VIẾT TẮT)" do expand thêm vào để 2 cách viết cho cùng khóa.
     q = re.sub(r"\s*\([^()]{1,12}\)", " ", q)
     q = normalize_vn(q)

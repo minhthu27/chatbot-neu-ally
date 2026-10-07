@@ -13,3 +13,8 @@ __pycache__/
 *.before_*
 *.corrupt.*
 *.lock
+
+# [L0] bí mật — KHÔNG commit. Sau khi pull: git rm --cached .env (một lần)
+.env
+release_l0/
+release_l0b/

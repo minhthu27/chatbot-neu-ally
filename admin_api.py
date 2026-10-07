@@ -2174,6 +2174,20 @@ def _k2_abbr() -> dict:
         return {}
 
 
+def _k2_abbr_patterns(cfg=None):
+    """[L0b-P4] Mẫu viết tắt (k68 -> khóa 68) — CÙNG cấu hình api8018 dùng khi tra K2."""
+    try:
+        if cfg is None:
+            cfg = json.loads((BASE / "general_config.json").read_text(encoding="utf-8"))
+        rag = cfg.get("rag") if isinstance(cfg.get("rag"), dict) else {}
+        if rag.get("enable_abbreviation_patterns", True) is False:
+            return None
+        pats = cfg.get("abbreviation_patterns")
+        return pats if isinstance(pats, list) and pats else None
+    except Exception:
+        return None
+
+
 def _k2_table_checksum_fn():
     registry, cache = _k1_registry(), {}
 
@@ -2237,7 +2251,7 @@ def k2_approve():
 
     abbr = _k2_abbr()
     question = entry.get("question_display") or faq_key
-    qkey = k2.question_key(question, abbr)
+    qkey = k2.question_key(question, abbr, _k2_abbr_patterns())
     warnings = list(k2.content_warnings(answer))
 
     # Nguồn = citation của lần trả lời gần nhất; checksum lấy THEO DỮ LIỆU HIỆN TẠI
@@ -2272,7 +2286,7 @@ def k2_approve():
 
     record = {
         "key": qkey, "faq_key": faq_key, "question": question,
-        "variants": variants, "variant_keys": [k2.question_key(v, abbr) for v in variants],
+        "variants": variants, "variant_keys": [k2.question_key(v, abbr, _k2_abbr_patterns()) for v in variants],
         "answer": answer, "citations": entry.get("citations") or [],
         "sources": {"tables": tables, "chunks": chunks},
         "index_fp": k2.read_index_fingerprint(),
@@ -2392,7 +2406,22 @@ def _gc_check(cfg) -> list:
                 errors.append(f"Viết tắt '{k}': phải viết thường, 2–15 ký tự, không có khoảng trắng")
             if not isinstance(v, str) or not v.strip() or len(v) > 200:
                 errors.append(f"Viết tắt '{k}': tên đầy đủ phải là chuỗi 1–200 ký tự")
-    for k in ("matcher", "k1", "k2", "single_person"):
+    # [L0b-P4] mẫu viết tắt: regex phải biên dịch được
+    pats = cfg.get("abbreviation_patterns")
+    if pats is not None:
+        if not isinstance(pats, list):
+            errors.append("'abbreviation_patterns' phải là danh sách [{\"pattern\": regex, \"replace\": chuỗi}]")
+        else:
+            for i, p in enumerate(pats):
+                if not isinstance(p, dict) or not isinstance(p.get("pattern"), str) \
+                        or not isinstance(p.get("replace"), str):
+                    errors.append(f"abbreviation_patterns[{i}]: cần 'pattern' và 'replace' là chuỗi")
+                    continue
+                try:
+                    re.compile(p["pattern"])
+                except re.error as e:
+                    errors.append(f"abbreviation_patterns[{i}]: regex lỗi ({e})")
+    for k in ("matcher", "k1", "k2", "single_person", "rag"):
         if k in cfg and not isinstance(cfg[k], dict):
             errors.append(f"'{k}' phải là object")
     return errors
@@ -2405,10 +2434,13 @@ def _gc_warnings(old: dict, new: dict) -> list:
     if removed:
         warns.append(f"Xóa nhóm cấu hình: {', '.join(removed)} — chatbot sẽ dùng giá trị mặc định.")
     old_ab, new_ab = old.get("abbreviations") or {}, new.get("abbreviations") or {}
+    pat_changed = (old.get("abbreviation_patterns") != new.get("abbreviation_patterns")
+                   or (old.get("rag") or {}).get("enable_abbreviation_patterns")
+                   != (new.get("rag") or {}).get("enable_abbreviation_patterns"))
     gone = [k for k in old_ab if k not in new_ab]
     if gone:
         warns.append(f"Bỏ viết tắt: {', '.join(gone[:15])}{'…' if len(gone) > 15 else ''}")
-    if old_ab != new_ab:
+    if old_ab != new_ab or pat_changed:
         # Khóa K2 = câu hỏi đã mở rộng viết tắt -> đổi từ điển có thể làm câu đã duyệt hết khớp.
         try:
             data = read_json_safe(k2.APPROVED_PATH, dict)
@@ -2416,7 +2448,7 @@ def _gc_warnings(old: dict, new: dict) -> list:
             data = {}
         hit = [r.get("question") or "" for r in data.values()
                if not r.get("revoked") and r.get("question")
-               and k2.question_key(r["question"], new_ab) != r.get("key")]
+               and k2.question_key(r["question"], new_ab, _k2_abbr_patterns(new)) != r.get("key")]
         if hit:
             warns.append(f"{len(hit)} câu trả lời đã duyệt sẽ KHÔNG còn khớp vì đổi viết tắt "
                          f"(cần duyệt lại): " + "; ".join(hit[:5]) + ("…" if len(hit) > 5 else ""))

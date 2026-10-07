@@ -58,5 +58,40 @@
     "bđs": "Bất động sản",
     "bds": "Bất động sản",
     "tcnh": "Tài chính – Ngân hàng"
+  },
+  "abbreviation_patterns": [
+    {
+      "pattern": "(?<![\\w@./:\\-])k(\\d{2})(?![\\w@./:\\-])",
+      "replace": "khóa \\1",
+      "flags": "i",
+      "note": "K65/k68 -> khóa 65/khóa 68; không đổi K2 (1 chữ số), email, URL, mã có chữ liền sau"
+    }
+  ],
+  "rag": {
+    "enable_abbreviation_patterns": true,
+    "enable_router_column_fallback": true,
+    "keyword_columns": {
+      "hoc phi": [
+        "hocphi",
+        "hoc_phi",
+        "fee",
+        "lephi"
+      ],
+      "diem chuan": [
+        "diemchuan",
+        "diem_chuan"
+      ],
+      "chi tieu": [
+        "chitieu",
+        "chi_tieu"
+      ]
+    },
+    "enable_section_labels": true,
+    "section_label_max_chars": 60,
+    "enable_table_expansion": true,
+    "table_expansion_max_chars": 2500,
+    "table_expansion_max_tables": 2,
+    "table_expansion_trailing_chunks": 2,
+    "table_expansion_trailing_chars": 1000
   }
 }

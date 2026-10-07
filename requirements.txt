@@ -6,6 +6,7 @@ numpy
 langchain-core
 langchain-community
 langchain-ollama
+langchain-openai==1.6.2   # [L0] vLLM OpenAI-compatible; cùng langchain-core 1.6.2 (bản mới hơn sẽ nâng core)
 langchain-experimental
 faiss-cpu
 openai

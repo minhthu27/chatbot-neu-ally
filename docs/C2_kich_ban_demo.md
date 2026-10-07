@@ -50,12 +50,16 @@ Ký hiệu: `<CHAT>` = `http://101.96.66.222:8019/chat.html` (ngoài mạng) ho�
 
 ### Cảnh 2 — Hỏi quy chế, có trích nguồn
 - **Gõ:** `Điều kiện xét học bổng khuyến khích học tập là gì?`
-- **Màn hình (khoảng 5–10 giây):** "Theo Điều 5 của Quyết định số 110/QĐ-ĐHKTQD…", liệt kê: chỉ cấp trong 4 năm;
+- **Màn hình (khoảng 2–8 giây; từ 07/10 chạy vLLM qwen3.5):** "Theo Điều 5 của Quy chế… (Quyết định số 110…)", liệt kê: chỉ cấp trong 4 năm;
   học tập và rèn luyện từ khá trở lên, **không bị kỷ luật từ mức khiển trách trở lên**; đạt 4,5 điểm trở lên…;
   số tín chỉ đăng ký ≥ 15… Dòng **Nguồn:** "QĐ số 110 - Quy chế xét, cấp học bổng…".
 - **Nói (trong lúc chờ):** "Câu này không có trong bảng, hệ thống tìm trong văn bản quy chế đã nạp, rồi trả lời kèm
   điều khoản và tên văn bản để người hỏi tự đối chiếu."
 - **Câu phụ (nếu còn thời gian):** `Sinh viên bị kỷ luật ở mức nào thì không được xét học bổng?` → "từ mức khiển trách trở lên… Điều 5".
+- **[Đề xuất từ L0b — chỉ dùng SAU khi đã chạy `deploy_l0b.sh` lên 8018]** `học phí k68` → "880.000 đồng/tín chỉ" (hệ đại
+  trà, Khóa 68), có thể kèm E-BBA/E-BDB khóa 68 60 triệu; Nguồn: QĐ 985/QĐ-ĐHKTQD (~2–4 giây). Nói: "Gõ tắt k68 hệ thống
+  hiểu là khóa 68, lấy đúng bảng học phí trong quyết định." Đúng 4/4 lần chạy trên 8923 (07–08/10). Nếu CHƯA deploy
+  L0b thì KHÔNG dùng câu này (bản L0 trả "chưa có dữ liệu").
 
 ### Cảnh 3 — Giảng viên: dữ liệu bảng + tài liệu giới thiệu
 - **Gõ:** `Số điện thoại của TS. Nguyễn Quang Huy trường Công nghệ` → `0917561985` (từ bảng, ~0,3 giây).
