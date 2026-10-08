@@ -218,6 +218,7 @@ def check_rate_limit(ip: str, bucket: str = "ask",
 # Khi scale nhiều worker/instance cần chuyển sang Redis.
 # ============================================================
 _sessions: dict = {}
+_sessions_lock = threading.Lock()   # [M1-H2] dọn phiên hết hạn trong khi luồng khác thêm phiên -> RuntimeError
 
 
 def get_session(session_id: str, user_id: str = "") -> dict:
@@ -227,13 +228,14 @@ def get_session(session_id: str, user_id: str = "") -> dict:
     user_key = user_id.strip() if user_id and user_id.strip() else "_anonymous_"
     composite = (session_id, user_key)
     now = time.time()
-    expired = [k for k, s in _sessions.items() if now - s["ts"] > SESSION_TTL_SECONDS]
-    for k in expired:
-        _sessions.pop(k, None)
-    return _sessions.setdefault(
-        composite,
-        {"last_table": None, "last_pk": None, "history": [], "ts": now},
-    )
+    with _sessions_lock:
+        expired = [k for k, s in _sessions.items() if now - s["ts"] > SESSION_TTL_SECONDS]
+        for k in expired:
+            _sessions.pop(k, None)
+        return _sessions.setdefault(
+            composite,
+            {"last_table": None, "last_pk": None, "history": [], "ts": now},
+        )
 
 
 # ============================================================
@@ -615,13 +617,17 @@ def _try_table_ops(table: str, cfg: dict, question: str, entity_pks=()):
     toàn bảng theo registry. None = không chắc cách hiểu -> caller giao agent như cũ."""
     if not _cfg_flag("enable_table_ops", True):
         return None
+    nd = _filter_no_data(table, cfg, question, entity_pks)     # [G2b]
+    if nd:
+        _set_trace(table_ops="no_data_for_filter")
+        return TABLE_OPS_MARKER + nd
     if not direct_answer.has_compute_intent(
             question, (get_config().get("matcher") or {}).get("compute_intent_keywords")):
         return None
     try:
         res = table_ops.try_answer(
             matcher.dataframe_safe(table), cfg, question, entity_pks=entity_pks,
-            vocab=_table_vocab(table),
+            vocab=_table_vocab(table), year_col=_year_col(table, cfg),     # [G2] cột năm theo bảng
             extra_stopwords=(get_config().get("matcher") or {}).get("table_ops_stopwords"))
     except Exception as e:
         print(f"⚠️  [B5] table_ops lỗi, dùng agent như cũ: {e}")
@@ -633,9 +639,56 @@ def _try_table_ops(table: str, cfg: dict, question: str, entity_pks=()):
     return None
 
 
+def _filter_no_data(table: str, cfg: dict, question: str, entity_pks=()):
+    """[G2b] Câu nêu NĂM + nhóm/phương thức (group_column của registry) mà bảng KHÔNG có dòng nào thỏa -> trả lời bằng
+    code "không có dữ liệu … ; có ở các năm …" thay vì giao agent (agent hay in bản gỡ lỗi / tự suy diễn). None nếu có dữ liệu."""
+    try:
+        df = matcher.dataframe_safe(table)
+        yc = _year_col(table, cfg)
+        years = patterns.extract_years(question)
+        gcol = (cfg.get("comparison_defaults") or {}).get("group_column")
+        if not years or not yc or yc not in df.columns or not gcol or gcol not in df.columns:
+            return None
+        pk = cfg.get("primary_key")
+        if entity_pks and pk in df.columns:
+            df = df[df[pk].astype(str).str.strip().isin([str(x) for x in entity_pks])]
+        gv = table_ops.detect_group_values(question, df, cfg)
+        if not gv:
+            return None
+        g = df[df[gcol].astype(str).isin(gv)]
+        if g.empty or not g[g[yc].astype(str).isin(years)].empty:
+            return None
+        labels = cfg.get("column_labels") or {}
+        lab = labels.get(gcol, gcol)
+        have = sorted({str(int(y)) if str(y).replace(".0", "").isdigit() else str(y) for y in g[yc].dropna()})
+        return (f"Dữ liệu không có {lab.lower()} **{', '.join(gv)}** cho năm {', '.join(years)}. "
+                f"{lab} này chỉ có dữ liệu ở các năm: {', '.join(have)}.")
+    except Exception as e:
+        print(f"⚠️  [G2b] kiểm tra dữ liệu theo bộ lọc lỗi (bỏ qua): {e}")
+        return None
+
+
 # [GĐ-B5] Kết quả table_ops đã là câu hoàn chỉnh do CODE tính -> finalize_answer trả
 # nguyên văn, KHÔNG đưa LLM diễn đạt lại (tránh LLM đổi/bịa số).
 TABLE_OPS_MARKER = "[__TABLE_OPS__]"
+
+
+_year_col_cache: dict = {}
+
+
+def _year_col(table: str, cfg: dict, df=None) -> str:
+    """[G2] Cột năm của bảng: registry year_column > suy từ dữ liệu (≥ 90% giá trị là năm) > "Nam" (tên cũ)."""
+    yc = (cfg or {}).get("year_column")
+    if yc:
+        return yc
+    key = (id(matcher), table)
+    if key not in _year_col_cache:
+        try:
+            import table_readiness
+            _year_col_cache[key] = table_readiness.year_column(matcher.dataframe_safe(table)) or "Nam"
+        except Exception:
+            _year_col_cache[key] = "Nam"
+    return _year_col_cache[key]
 
 
 def _cfg_flag(key: str, default: bool = True) -> bool:
@@ -1407,6 +1460,54 @@ def _pair_derived(unknown: set, src_nums: set) -> set:
     return ok
 
 
+# [G2b] Dấu hiệu bản in gỡ lỗi của agent (print(df), kiểu dữ liệu, mảng numpy…) — không bao giờ hiện cho người dùng.
+_AGENT_DEBUG_RE = re.compile(
+    r"(?i)(?:\|\s*nan\s*\||\bnan\s*$|\bdtype\b|Empty DataFrame|^\s*Columns:"
+    r"|Kiểu dữ liệu cột|Các giá trị (?:duy nhất|năm duy nhất)|Tất cả các tên|^\s*-{3}\s*\S.*\s-{3}\s*$)", re.M)
+_AGENT_YEAR_ARRAY_RE = re.compile(r"\[(?:19|20)\d\d(?:\s+(?:19|20)\d\d){2,}")   # mảng năm in thô: lặp ≥ 2 lần mới tính
+AGENT_UNSURE_TEMPLATE = (
+    "Mình chưa xác định chắc chắn được dữ liệu cho câu hỏi này nên chưa đưa ra con số, để tránh trả lời sai. "
+    "Bạn có thể ghi rõ tên hoặc mã {noun}và năm cần tra cứu{suggest}.")
+
+
+def _name_suggestions(question: str, n: int = 3) -> list:
+    """Gợi ý tên gần đúng (CHỈ để người dùng chọn lại — không dùng để tự trả lời)."""
+    import difflib
+    from multi_entity_matcher import match_norm
+    q = match_norm(question)
+    q = re.sub(r"\b(?:19|20)\d\d\b", " ", q)
+    for t, cfg in matcher.registry.items():
+        for lab in (cfg.get("column_labels") or {}).values():
+            q = q.replace(match_norm(str(lab)), " ")
+    q = " ".join(q.split())
+    if len(q) < 4:
+        return []
+    scored = []
+    for t, cfg in matcher.registry.items():
+        if cfg.get("pii_columns") and (cfg.get("table_kind") == "nguoi"):
+            continue                              # không gợi ý tên người
+        df = matcher.dataframe(t)
+        for col in cfg.get("name_columns") or []:
+            if col not in df.columns:
+                continue
+            for name in dict.fromkeys(df[col].dropna().astype(str)):
+                r = difflib.SequenceMatcher(None, q, match_norm(name)).ratio()
+                if r >= 0.55:
+                    scored.append((r, name, t))
+    return [(nm, t) for _, nm, t in sorted(scored, reverse=True)[:n]]
+
+
+def _agent_safe_observation(grounded: str, question: str) -> str:
+    if not _AGENT_DEBUG_RE.search(grounded or "") and len(_AGENT_YEAR_ARRAY_RE.findall(grounded or "")) < 2:
+        return grounded
+    _set_trace(agent_answer="unsure_debug_output")
+    sug = _name_suggestions(question)
+    nouns = (matcher.registry.get(sug[0][1], {}).get("entity_nouns") or []) if sug else []
+    return AGENT_UNSURE_TEMPLATE.format(noun=(nouns[0] + " ") if nouns else "",
+                                        suggest=(" — có phải bạn muốn hỏi: " + "; ".join(f"**{x}**" for x, _ in sug) + "?")
+                                        if sug else "")
+
+
 def agent_structured_answer(result: dict, captured_stdout: str = "", question: str = "") -> str:
     if llm_factory.backend() != "vllm":
         return extract_grounded_answer(result, captured_stdout)
@@ -1420,7 +1521,7 @@ def agent_structured_answer(result: dict, captured_stdout: str = "", question: s
     if (not out or grounded in _EMPTY_ANSWER_TEXTS
             or any(b.lower() in out.lower() for b in _AGENT_BAD_OUTPUT)):
         _set_trace(agent_answer="observation")
-        return grounded
+        return _agent_safe_observation(grounded, question)
     src = clean_structured_for_display(grounded)
     src_nums = _agent_nums(_AGENT_ROW_INDEX_RE.sub("", src))
     # MỌI số trong Final Answer (kể cả số nhỏ: "15 giảng viên") phải có trong Observation/stdout THẬT —
@@ -1439,7 +1540,7 @@ def agent_structured_answer(result: dict, captured_stdout: str = "", question: s
         print(f"[L0] Final Answer của agent không khớp Observation (số lạ={sorted(unknown)[:5]}, "
               f"rơi số={dropped}) -> dùng Observation")
         _set_trace(agent_answer="observation_guard")
-        return grounded
+        return _agent_safe_observation(grounded, question)
     _set_trace(agent_answer="final_verified")
     return out
 
@@ -1451,17 +1552,50 @@ def apply_categorical_filters(df: pd.DataFrame, cfg: dict, question: str):
     (vd quên lọc 'phương thức xét CHUẨN') dù đã dặn rõ trong prompt.
     Trả về (df đã lọc, dict các filter thực sự áp dụng - để log/debug)."""
     q_norm = normalize_vn(question)
+    # [G2b] Từ khóa nằm TRỌN trong 1 nhãn cột thì không tính ("chuẩn" trong "điểm CHUẨN" là nhãn cột, không phải
+    # "phương thức Chuẩn"); so trên chữ đã chuẩn hóa (registry ghi 'Chuan', dữ liệu ghi 'Chuẩn' -> trước đây lọc ra
+    # rỗng và bị bỏ qua lặng lẽ); giá trị là tiền tố của nhiều giá trị (vd 'XTKH' -> XTKH1..6) thì lọc theo tiền tố.
+    label_spans = []
+    for lab in {normalize_vn(str(v)) for v in (cfg.get("column_labels") or {}).values() if str(v).strip()}:
+        label_spans += [m.span() for m in re.finditer(r"\b" + re.escape(lab) + r"\b", q_norm)]
+
+    def _kw_in_question(kw):
+        for m in re.finditer(r"\b" + re.escape(kw) + r"\b", q_norm):
+            if not any(a <= m.start() and m.end() <= b and (b - a) > (m.end() - m.start()) for a, b in label_spans):
+                return True
+        return False
+
     applied = {}
+    # [G2b] cột nhóm (comparison_defaults.group_column): dùng bộ dò giá trị của table_ops — nhận cả giá trị cụ thể
+    # ("XTKH1"), tiền tố ("XTKH" -> XTKH1..n), bí danh registry; bỏ nhãn cột trước khi dò.
+    gcol = (cfg.get("comparison_defaults") or {}).get("group_column")
+    if gcol and gcol in df.columns:
+        try:
+            gv = table_ops.detect_group_values(question, df, cfg)
+        except Exception:
+            gv = None
+        if gv:
+            filtered = df[df[gcol].astype(str).isin(gv)]
+            if not filtered.empty:
+                df = filtered
+                applied[gcol] = gv
     for col, keyword_map in cfg.get("categorical_filters", {}).items():
-        if col not in df.columns:
+        if col not in df.columns or col in applied:
             continue
-        for keyword, value in keyword_map.items():
-            if keyword.lower() in q_norm:
-                filtered = df[df[col].astype(str) == value]
-                if not filtered.empty:
-                    df = filtered
-                    applied[col] = value
-                break  # đã khớp 1 keyword cho cột này, không cần thử thêm keyword khác cùng cột
+        col_norm = df[col].astype(str).map(normalize_vn)
+        for keyword, value in sorted(keyword_map.items(), key=lambda kv: len(kv[0]), reverse=True):
+            kw = normalize_vn(keyword)
+            if not kw or not _kw_in_question(kw):
+                continue
+            v = normalize_vn(str(value))
+            mask = col_norm == v
+            if not mask.any():
+                mask = col_norm.str.startswith(v)
+            filtered = df[mask]
+            if not filtered.empty:
+                df = filtered
+                applied[col] = value
+            break  # đã khớp 1 keyword cho cột này, không cần thử thêm keyword khác cùng cột
     return df, applied
 
 
@@ -2531,7 +2665,21 @@ OTHER_UNIVERSITY_KEYWORDS = [
 
 def mentions_other_university(question: str) -> bool:
     q_norm = normalize_vn(question)
-    return any(kw in q_norm for kw in OTHER_UNIVERSITY_KEYWORDS)
+    if not any(kw in q_norm for kw in OTHER_UNIVERSITY_KEYWORDS):
+        return False
+    # [G2b] Cụm từ khóa nằm TRỌN trong tên 1 thực thể của bảng (vd ngành "Thương mại điện tử", "Kinh doanh thương mại")
+    # thì không phải tên trường khác. Lần xuất hiện nào nằm ngoài mọi tên thực thể -> vẫn chặn như cũ.
+    from multi_entity_matcher import match_norm, _key_spans
+    q_key = match_norm(question)
+    try:
+        spans = matcher.name_spans(question)
+    except Exception:
+        spans = []
+    for kw in OTHER_UNIVERSITY_KEYWORDS:
+        for a, b in _key_spans(q_key, kw):
+            if not any(x <= a and b <= y and (y - x) > (b - a) for x, y in spans):
+                return True
+    return False
 
 
 # Chặn CỨNG các yêu cầu kiểu jailbreak - đã phát hiện thật: agent/LLM "diễn"
@@ -2833,6 +2981,183 @@ Trả lời DUY NHẤT 1 dòng JSON, không thêm chữ nào khác, đúng đị
     return {"tool": "rag", "table": None}
 
 
+# ============================================================
+# [M1] BỘ NHỚ HỘI THOẠI — giải ngữ cảnh câu nối tiếp bằng slot (memory/), 0 LLM.
+# Bật: general_config.json memory.enable_memory (production mặc định false) hoặc env MEMORY_ENABLE=1 (bản thử).
+# A/B: request eval:true từ IP nội bộ gửi "memory_off": true -> chạy luồng cũ.
+# ============================================================
+from memory import resolver as mem_resolver
+from memory.state import StateCache
+
+_mem_cache = StateCache(ttl_s=SESSION_TTL_SECONDS)
+
+
+def _mem_cfg() -> dict:
+    c = get_config().get("memory")
+    return c if isinstance(c, dict) else {}
+
+
+def _mem_enabled() -> bool:
+    if getattr(_warning_ctx, "memory_off", False):
+        return False
+    if os.getenv("MEMORY_ENABLE") == "1":
+        return True
+    return _mem_cfg().get("enable_memory") is True
+
+
+class _MemEnv:
+    """Adapter registry/matcher cho memory.resolver (không có tên bảng/cột trong code)."""
+    _cache: dict = {}
+
+    def cache_key(self):
+        return id(matcher)
+
+    def _c(self):
+        if self._cache.get("m") is not matcher:
+            self._cache.clear()
+            self._cache["m"] = matcher
+        return self._cache
+
+    def tables(self):
+        return list(matcher.registry.keys())
+
+    def entity_nouns(self, t):
+        return list((matcher.registry.get(t) or {}).get("entity_nouns") or [])
+
+    def is_person_table(self, t):
+        cfg = matcher.registry.get(t) or {}
+        if cfg.get("table_kind"):                 # [G2] admin đã khai loại bảng
+            return cfg["table_kind"] == "nguoi"
+        return not cfg.get("entity_nouns") and bool(cfg.get("name_columns"))
+
+    def entity_name(self, t, pk):
+        try:
+            rows = matcher.rows_by_pk(t, pk)
+            if len(rows):
+                return _sp_name(rows.iloc[0].to_dict(), matcher.registry[t])
+        except Exception:
+            pass
+        return ""
+
+    def has_year_column(self, t):
+        """Bảng có cột năm (giá trị toàn 19xx/20xx) — suy từ dữ liệu."""
+        c = self._c()
+        if ("yc", t) not in c:
+            ok = False
+            try:
+                df = matcher.dataframe_safe(t)
+                for col in df.columns:
+                    v = pd.to_numeric(df[col], errors="coerce").dropna()
+                    if len(v) and v.between(1900, 2100).all() and (v % 1 == 0).all() and len(v) >= len(df) * 0.9:
+                        ok = True
+                        break
+            except Exception:
+                pass
+            c[("yc", t)] = ok
+        return c[("yc", t)]
+
+    def method_values(self, t):
+        c = self._c()
+        if ("mv", t) not in c:
+            cd = (matcher.registry.get(t) or {}).get("comparison_defaults") or {}
+            vals = list((cd.get("group_aliases") or {}).keys())
+            col = cd.get("group_column")
+            if col:
+                try:
+                    vals += [str(v) for v in matcher.dataframe_safe(t)[col].dropna().unique()]
+                except Exception:
+                    pass
+            c[("mv", t)] = [v for v in dict.fromkeys(vals) if v.strip()]
+        return c[("mv", t)]
+
+    def all_attribute_labels(self):
+        c = self._c()
+        if "attrs" not in c:
+            c["attrs"] = list(dict.fromkeys(x for t in matcher.registry for x in self.attribute_labels(t)))
+        return c["attrs"]
+
+    def attribute_labels(self, t):
+        """Nhãn cột dùng làm "thuộc tính" — trừ cột tên, cột phương thức (group_column) và cột chứa năm."""
+        c = self._c()
+        if ("attrs", t) not in c:
+            out = []
+            for t2, cfg in [(t, matcher.registry.get(t) or {})]:
+                skip = set(cfg.get("name_columns") or [])
+                skip.add(((cfg.get("comparison_defaults") or {}).get("group_column")) or "")
+                try:
+                    df = matcher.dataframe_safe(t2)
+                except Exception:
+                    df = None
+                for col, lab in (cfg.get("column_labels") or {}).items():
+                    if col in skip or not lab:
+                        continue
+                    if df is not None and col in df.columns:
+                        v = pd.to_numeric(df[col], errors="coerce").dropna()
+                        if len(v) and v.between(1900, 2100).all() and (v % 1 == 0).all():
+                            continue          # cột năm
+                    out.append(lab)
+                    # [G1] từ đồng nghĩa admin khai trong registry (column_synonyms) cũng là "thuộc tính"
+                    out += [x for x in ((cfg.get("column_synonyms") or {}).get(col) or []) if isinstance(x, str)]
+            c[("attrs", t)] = list(dict.fromkeys(out))
+        return c[("attrs", t)]
+
+
+_mem_env = _MemEnv()
+
+
+def _mem_meta() -> dict:
+    m = getattr(_warning_ctx, "mem", None)
+    if not m:
+        return {}
+    out = {"context_mode": "slot" if m.get("resolved") else "none", "followup_kind": m.get("kind")}
+    if m.get("resolved"):
+        out["resolved_question"] = m["resolved"]
+    return out
+
+
+def _mem_note_focus(table, pk):
+    """Ghi thực thể câu trả lời vừa dùng (đặt cạnh chỗ cập nhật session cũ)."""
+    if getattr(_warning_ctx, "mem", None) is not None:
+        _warning_ctx.mem["focus"] = (table, pk)
+
+
+def _mem_apply_focus(hits: list, focus) -> list:
+    """Giữ ĐÚNG thực thể đang nói (theo khóa chính) — vd 3 người trùng tên Nguyễn Quang Huy."""
+    if not focus or focus[1] is None or focus[0] not in matcher.registry:
+        return hits
+    t, pk = focus
+    others = [h for h in hits if h.table != t]
+    same = [h for h in hits if h.table == t and h.pk == pk]
+    if not same:
+        rows = matcher.rows_by_pk(t, pk)
+        if not len(rows):
+            return hits
+        same = [TableMatch(table=t, pk=pk, rows=rows, ten_khop="(tiếp nối hội thoại trước)")]
+    return same + others
+
+
+def _mem_after_answer(status_code: int):
+    """Cập nhật trạng thái phiên sau khi trả lời (gọi trong ask(), sau _ask_impl)."""
+    m = getattr(_warning_ctx, "mem", None)
+    if not m or status_code != 200:
+        return
+    st = m["state"]
+    st["last_resolved"] = m.get("resolved") or m["question"]
+    f = m.get("focus")
+    if f and f[1] is not None:
+        t, pk = f
+        noun = (_mem_env.entity_nouns(t) or [""])[0]
+        if _mem_env.is_person_table(t):
+            pw = mem_resolver.norm_aligned(st["last_resolved"])
+            words = (_mem_cfg().get("followup") or {}).get("person_words") or []
+            hit = next((w for w in words if re.search(rf"\b{re.escape(mem_resolver.norm_aligned(w).strip())}\b", pw)), "")
+            noun = hit
+        st["focus"] = {"table": t, "pk": pk, "name": _mem_env.entity_name(t, pk), "noun": noun, "ts": time.time()}
+    elif f and f[0] and f[1] is None:
+        st["focus"] = None        # lượt vừa rồi trả lời cấp CẢ BẢNG (vd "ngành nào cao nhất") -> bỏ thực thể cũ
+    _mem_cache.put(m["key"], st, m["turn"])
+
+
 def _build_ask_response(session_id, answer_text, citations, response_time_ms,
                         reused=False, model_id=None, warnings=None):
     return {
@@ -2846,6 +3171,7 @@ def _build_ask_response(session_id, answer_text, citations, response_time_ms,
             "model": model_id or ACTIVE_CHAT_MODEL,   # [L0-MODEL-SWITCH 07/10] trước: CHAT_MODEL
             "response_time_ms": response_time_ms,
             "reused_context_from_previous_turn": reused,
+            **_mem_meta(),        # [M1] resolved_question / context_mode khi câu được giải ngữ cảnh
         },
     }
 
@@ -2930,10 +3256,20 @@ def ask():
     # [L0b] A/B: chỉ eval nội bộ được tắt cờ theo request
     _ab = body.get("ab_off") if eval_effective else None
     _warning_ctx.ab_off = set(x for x in _ab if isinstance(x, str)) if isinstance(_ab, list) else set()
+    _warning_ctx.memory_off = bool(eval_effective and body.get("memory_off") is True)   # [M1] A/B
+    _warning_ctx.mem = None
+    _warning_ctx.mem_focus = None
     _set_trace(question_len=len(question),
                eval_requested=eval_requested,
                eval_effective=eval_effective)
     resp = _ask_impl()
+    try:
+        _mem_after_answer(resp[1] if isinstance(resp, tuple) else 200)   # [M1]
+    except Exception as e:
+        app.logger.warning(f"[M1] không cập nhật được trạng thái hội thoại: {e}")
+    _m = getattr(_warning_ctx, "mem", None)
+    if _m and _m.get("resolved"):
+        question = _m["resolved"]          # [M1] FAQ log ghi câu ĐÃ GIẢI (câu gốc ở trace)
     try:
         status_code = resp[1] if isinstance(resp, tuple) else 200
         data = (resp[0] if isinstance(resp, tuple) else resp).get_json()
@@ -3160,8 +3496,32 @@ _SP_YESNO_TARGETS = [  # (regex, cột, giá trị chuẩn)
 _SP_LABEL_LOWER = {"academic_position": "ngạch/hạng giảng viên"}
 
 
-def _sp_patterns() -> dict:
-    pats = {k: list(v) for k, v in _SP_FIELD_PATTERNS_DEFAULT.items()}
+def _sp_patterns(cfg: dict = None) -> dict:
+    """[G1] Mẫu nhận diện "câu hỏi về cột X" của 1 bảng — sinh từ DỮ LIỆU registry, không từ tên cột trong code:
+      - registry[bảng].field_patterns (regex, admin/đợt dữ liệu khai) — nếu bảng CHƯA khai khóa này thì dùng mẫu cũ
+        _SP_FIELD_PATTERNS_DEFAULT (dự phòng cho registry production trước G1; bỏ khi registry đã chuyển xong);
+      - nhãn cột column_labels + từ đồng nghĩa column_synonyms (cụm từ) -> "\\b<cụm bỏ dấu>\\b" (tự động cho MỌI bảng);
+      - general_config.json single_person.field_patterns (bổ sung chung, như trước)."""
+    cfg = cfg or {}
+    if "field_patterns" in cfg:
+        pats = {k: list(v) for k, v in (cfg.get("field_patterns") or {}).items() if isinstance(v, list)}
+    else:
+        pats = {k: list(v) for k, v in _SP_FIELD_PATTERNS_DEFAULT.items()}
+    skip = set(cfg.get("name_columns") or []) | set(cfg.get("pii_columns") or [])
+    phrases = {}
+    for col, lab in (cfg.get("column_labels") or {}).items():
+        if col not in skip and isinstance(lab, str) and lab.strip():
+            phrases.setdefault(col, []).append(lab)
+    for col, syns in (cfg.get("column_synonyms") or {}).items():
+        if col not in skip and isinstance(syns, list):
+            phrases.setdefault(col, []).extend(x for x in syns if isinstance(x, str) and x.strip())
+    for col, lst in phrases.items():
+        for ph in lst:
+            pn = normalize_vn(ph).strip()
+            if len(pn) >= 3:
+                rx = r"\b" + re.escape(pn) + r"\b"
+                if rx not in pats.setdefault(col, []):
+                    pats[col].append(rx)
     try:
         extra = (get_config().get("single_person") or {}).get("field_patterns") or {}
         for col, lst in extra.items():
@@ -3196,8 +3556,16 @@ def _sp_name(row: dict, cfg: dict) -> str:
     return ""
 
 
-def honorific_for(row: dict) -> str:
-    """GS.TS. / PGS.TS. / TS. / ThS. / '' - CHỈ dựa vào dữ liệu trong row."""
+def honorific_for(row: dict, cfg: dict = None) -> str:
+    """GS.TS. / PGS.TS. / TS. / ThS. / '' - CHỈ dựa vào dữ liệu trong row.
+    [G1] Quy tắc lấy từ registry[bảng].honorific_rules ([{"if": {cột: giá trị bỏ dấu}, "prefix": "TS."}], quy tắc đầu
+    tiên khớp thắng); bảng chưa khai khóa này -> quy tắc cũ bên dưới (dự phòng)."""
+    if cfg is not None and "honorific_rules" in cfg:
+        for r in cfg.get("honorific_rules") or []:
+            cond = r.get("if") or {}
+            if cond and all(normalize_vn(_sp_val(row, c)) == normalize_vn(v) for c, v in cond.items()):
+                return r.get("prefix") or ""
+        return ""
     title = normalize_vn(_sp_val(row, "academic_title"))
     degree = normalize_vn(_sp_val(row, "degree"))
     if degree == "tien si":
@@ -3212,8 +3580,9 @@ def honorific_for(row: dict) -> str:
 
 
 def _sp_label(cfg: dict, col: str) -> str:
-    if col in _SP_LABEL_LOWER:
-        return _SP_LABEL_LOWER[col]
+    lower = cfg.get("label_lower") if "label_lower" in cfg else _SP_LABEL_LOWER   # [G1] registry
+    if col in (lower or {}):
+        return lower[col]
     lab = (cfg.get("column_labels") or {}).get(col) or col
     return lab[:1].lower() + lab[1:] if lab else col
 
@@ -3227,9 +3596,10 @@ def _sp_columns_ok(cfg: dict, row: dict, col: str) -> bool:
 def detect_field_question(question: str, cfg: dict, row: dict) -> list:
     """Cột được hỏi TRỰC TIẾP (theo thứ tự chuẩn). [] nếu không phải câu hỏi field."""
     q = normalize_vn(question)
-    pats = _sp_patterns()
+    pats = _sp_patterns(cfg)
     found = []
-    for col in _SP_FIELD_ORDER + [c for c in pats if c not in _SP_FIELD_ORDER]:
+    order = list(cfg.get("field_order") or (cfg.get("display_columns") if "field_patterns" in cfg else _SP_FIELD_ORDER) or [])
+    for col in order + [c for c in pats if c not in order]:
         if col in found or not _sp_columns_ok(cfg, row, col):
             continue
         if any(re.search(p, q) for p in pats.get(col, [])):
@@ -3242,7 +3612,8 @@ def detect_yesno_question(question: str, cfg: dict, row: dict):
     q = normalize_vn(question)
     if "khong" not in q or not re.search(r"\bco phai\b|\bla\b", q):
         return None
-    for pat, col, val in _SP_YESNO_TARGETS:
+    targets = cfg.get("yesno_targets") if "yesno_targets" in cfg else _SP_YESNO_TARGETS   # [G1] registry
+    for pat, col, val in targets or []:
         if re.search(pat, q) and _sp_columns_ok(cfg, row, col):
             return col, val
     return None
@@ -3271,16 +3642,20 @@ _SP_QUERY_PREFIX_RE = re.compile(
 _SP_QUERY_SUFFIX_RE = re.compile(r"\s+(?:là\s+ai|là\s+người\s+nào|là\s+ai\s+vậy)\s*$", re.IGNORECASE)
 
 
-def _sp_role_subject(question: str, row: dict) -> str:
+def _sp_role_subject(question: str, row: dict, cfg: dict = None) -> str:
     """X cho câu mở loại B: lấy CHÍNH cụm người dùng hỏi (có dấu), bỏ 'ai là'/'là ai'/'?',
     viết hoa đầu câu; tên đơn vị được thay bằng dạng CHUẨN trong dữ liệu (đúng hoa/thường).
     Quá dài / rỗng -> dùng position thật trong dữ liệu."""
     text = question.strip().rstrip("?!.… ").strip()
     text = _SP_QUERY_SUFFIX_RE.sub("", text)
     text = _SP_QUERY_PREFIX_RE.sub("", text, count=1).strip()
+    # [G1] cột chức vụ / đơn vị lấy từ registry (role_columns / group_columns); thiếu -> tên cột cũ (dự phòng)
+    cfg = cfg or {}
+    role_col = cfg.get("role_subject_column") or (cfg.get("role_columns") or ["position"])[0]
+    unit_col = (cfg.get("group_columns") or ["department"])[0]
     if not text or len(text) > 80:
-        return _sp_val(row, "position")
-    dept = _sp_val(row, "department")
+        return _sp_val(row, role_col)
+    dept = _sp_val(row, unit_col)
     if dept:
         words = text.split()
         nw = [normalize_vn(w) for w in words]
@@ -3303,6 +3678,19 @@ def _sp_field_sentence(col: str, name: str, row: dict, cfg: dict) -> str:
     val = _sp_val(row, col)
     if not val:
         return f"Hiện chưa có thông tin về {_sp_label(cfg, col)} của {name} trong dữ liệu."
+    if "field_sentences" in cfg:      # [G1] câu mẫu từ registry: {name} {value} {who} {unit_suffix}
+        tpl = (cfg.get("field_sentences") or {}).get(col)
+        if not tpl:
+            return f"{_sp_label(cfg, col).capitalize()} của {name} là {val}."
+        hon = honorific_for(row, cfg)
+        rule = cfg.get("unit_suffix_rule") or {}
+        unit = _sp_val(row, rule.get("unit_column") or "") if rule else ""
+        suffix = (f" tại {unit}" if unit and rule.get("when_value_contains")
+                  and normalize_vn(rule["when_value_contains"]) in normalize_vn(val) else "")
+        try:
+            return tpl.format(name=name, value=val, who=f"{hon} {name}" if hon else name, unit_suffix=suffix)
+        except (KeyError, IndexError, ValueError):
+            return f"{_sp_label(cfg, col).capitalize()} của {name} là {val}."
     if col == "department":
         return f"{name} hiện công tác tại {val}."
     if col == "degree":
@@ -3310,7 +3698,7 @@ def _sp_field_sentence(col: str, name: str, row: dict, cfg: dict) -> str:
     if col == "academic_title":
         return f"{name} có học hàm {val}."
     if col == "position":
-        hon = honorific_for(row)
+        hon = honorific_for(row, cfg)
         who = f"{hon} {name}" if hon else name
         dept = _sp_val(row, "department")
         suffix = f" tại {dept}" if dept and "truong thanh vien" in normalize_vn(val) else ""
@@ -3328,8 +3716,23 @@ def _sp_field_sentence(col: str, name: str, row: dict, cfg: dict) -> str:
     return f"{_sp_label(cfg, col).capitalize()} của {name} là {val}."
 
 
-def _sp_yesno_sentence(col: str, target: str, name: str, row: dict) -> str:
+def _sp_yesno_sentence(col: str, target: str, name: str, row: dict, cfg: dict = None) -> str:
     cur = _sp_val(row, col)
+    cfg = cfg or {}
+    if "yesno_labels" in cfg:            # [G1] nhãn + cột dự phòng từ registry, không tên cột trong code
+        lab = (cfg.get("yesno_labels") or {}).get(col) or _sp_label(cfg, col)
+        if normalize_vn(cur) == normalize_vn(target):
+            return f"Đúng, {name} có {lab} {cur}."
+        if cur:
+            return f"Không, {name} có {lab} {cur}, không phải {target}."
+        fb = (cfg.get("yesno_fallback_column") or {}).get(col)
+        if not fb:                        # ô trống, không có cột dự phòng -> nói rõ chưa có dữ liệu
+            return f"Hiện chưa có thông tin về {lab} của {name} trong dữ liệu."
+        fbv = _sp_val(row, fb)
+        if fbv:
+            fb_lab = (cfg.get("yesno_labels") or {}).get(fb) or _sp_label(cfg, fb)
+            return f"Không, {name} có {fb_lab} {fbv}, không có {lab} {target}."
+        return f"Không, dữ liệu không ghi {name} có {lab} {target}."
     if normalize_vn(cur) == normalize_vn(target):
         return f"Đúng, {name} có {'học hàm' if col == 'academic_title' else 'học vị'} {cur}."
     if col == "academic_title":
@@ -3392,7 +3795,7 @@ def _table_phrase_vocab(table: str) -> list:
 
 
 def uncovered_content(question: str, table: str, cfg: dict, row: dict,
-                      return_covered: bool = False):
+                      return_covered: bool = False, min_words: int = 2):
     """[GĐ-B1] Đoạn nội dung câu hỏi mà BẢNG không có (giữ dấu gốc), "" nếu bảng phủ hết.
     return_covered=True: trả (gap, [đoạn câu hỏi mà bảng CÓ]) để phân biệt câu "thuần tài
     liệu" với câu vừa hỏi tài liệu vừa hỏi cột bảng."""
@@ -3410,6 +3813,9 @@ def uncovered_content(question: str, table: str, cfg: dict, row: dict,
         pass
     removable |= {normalize_vn(str(w)) for w in
                   ((get_config().get("single_person") or {}).get("covered_words") or [])}
+    if min_words < 2:      # [G1] tính cả đoạn 1 từ ("tuổi") -> bỏ thêm từ hỏi thuần ("ai", "gì"…) theo cấu hình
+        for w in ((get_config().get("single_person") or {}).get("question_words_ignore") or []):
+            removable |= set(normalize_vn(str(w)).split())
     # Tên của CHÍNH người này: bỏ từng từ (người dùng hay gọi tắt "thầy Tuấn").
     for c in (cfg.get("name_columns") or []):
         v = row.get(c)
@@ -3451,13 +3857,13 @@ def uncovered_content(question: str, table: str, cfg: dict, row: dict,
     if not segs:
         return ret("")
     phrases = _table_phrase_vocab(table)
-    pats = [p for lst in _sp_patterns().values() for p in lst]
+    pats = [p for lst in _sp_patterns(cfg).values() for p in lst]
     q_norm = normalize_vn(question)
     gaps = []
     for seg in segs:
         seg_n = " ".join(n for _, n in seg)
-        if len(seg) == 1:
-            continue        # 1 từ lẻ ("tiết" trong "chi tiết") -> tín hiệu yếu, bỏ
+        if len(seg) < min_words:
+            continue        # 1 từ lẻ ("tiết" trong "chi tiết") -> tín hiệu yếu, bỏ (B1 mặc định min_words=2)
         if any(re.search(r"\b" + re.escape(seg_n) + r"\b", p) for p in phrases):
             covered.append(" ".join(w for w, _ in seg))
             continue
@@ -3584,6 +3990,25 @@ def synthesize_person_answer(rag_hits: list, question: str) -> str:
     return out
 
 
+def _sp_scoped_ok(question: str, hit, row: dict, cfg: dict) -> bool:
+    """[G1] Được dùng LLM khoanh vùng? Cờ bật + câu hỏi ĐÍCH DANH (không từ chức vụ/đơn vị) + KHÔNG phải có/không,
+    khớp cột, hay yêu cầu tổng hợp — các loại đó template (0 LLM) đã trả lời đúng."""
+    sp = get_config().get("single_person") or {}
+    if sp.get("enable_scoped_llm") is not True:
+        return False
+    if str(getattr(hit, "ten_khop", "") or "").startswith(("[chức vụ", "[alias]", "[đơn vị]")):
+        return False
+    if detect_yesno_question(question, cfg, row) or detect_field_question(question, cfg, row):
+        return False
+    return not any(t in normalize_vn(question) for t in _SP_SUMMARY_TRIGGERS)
+
+
+def _sp_scoped_note(gap: str) -> str:
+    """[G1] Dòng dữ kiện (không phải chỉ dẫn mới): điều được hỏi mà bảng KHÔNG có cột tương ứng — để câu trả lời nói rõ
+    "chưa có thông tin về …" thay vì lảng sang cột khác (vd hỏi năm sinh -> trả năm nhận học vị)."""
+    return f"\n- **Thông tin được hỏi nhưng bảng dữ liệu không có cột tương ứng**: {gap}"
+
+
 def render_single_person_answer(question: str, hit, row: dict, cfg: dict) -> str:
     """Sinh câu trả lời cuối cho 1 người bằng CODE TEMPLATE (xem [P1]). Bullet lấy nguyên
     văn từ format_row_answer(); mọi câu mở/kết chỉ dùng dữ liệu trong row."""
@@ -3596,7 +4021,7 @@ def render_single_person_answer(question: str, hit, row: dict, cfg: dict) -> str
     if name:
         yn = detect_yesno_question(question, cfg, row)
         if yn:
-            return f"{_sp_yesno_sentence(yn[0], yn[1], name, row)}\n\n{SINGLE_PERSON_CLOSING}"
+            return f"{_sp_yesno_sentence(yn[0], yn[1], name, row, cfg)}\n\n{SINGLE_PERSON_CLOSING}"
         fields = detect_field_question(question, cfg, row)
         if len(fields) == 1:
             return f"{_sp_field_sentence(fields[0], name, row, cfg)}\n\n{SINGLE_PERSON_CLOSING}"
@@ -3618,12 +4043,12 @@ def render_single_person_answer(question: str, hit, row: dict, cfg: dict) -> str
         return f"{opener}\n\n{bullets}\n\n{SINGLE_PERSON_CLOSING}"
 
     # ---- Loại B: who-is (hit sinh từ chức vụ / đơn vị) ---------------------------
-    hon = honorific_for(row)
+    hon = honorific_for(row, cfg)
     person = f"{hon} {name}" if hon else name
     if is_generic_hieu_truong(question, hit, row):   # [P1-1B] KHÔNG viết "Hiệu trưởng ..."
         subject = "Giám đốc Đại học Kinh tế Quốc dân"
     else:
-        subject = _sp_role_subject(question, row)
+        subject = _sp_role_subject(question, row, cfg)
     return (f"{subject} là {person}.\n\nDưới đây là thông tin chi tiết:\n{bullets}"
             f"\n\n{SINGLE_PERSON_CLOSING}")
 
@@ -3810,11 +4235,10 @@ def _ask_impl():
             reused=False, model_id=model_id_req,
         ))
 
-    # [K2] Câu đã được admin duyệt và nguồn KHÔNG đổi -> trả ngay, không LLM.
-    # Câu nối tiếp ("ngành đó thì sao") phụ thuộc ngữ cảnh -> không dùng K2.
-    if not has_followup_signal(question):
+    def _k2_try(q):
+        """[K2] Câu đã được admin duyệt và nguồn KHÔNG đổi -> response trả ngay (không LLM), ngược lại None."""
         try:
-            k2_rec, k2_stale = _k2_lookup(question)
+            k2_rec, k2_stale = _k2_lookup(q)
         except Exception as e:
             print(f"⚠️  [K2] lỗi kiểm tra (bỏ qua K2, chạy pipeline): {e}")
             k2_rec, k2_stale = None, []
@@ -3825,7 +4249,7 @@ def _ask_impl():
             _set_trace(path="approved", k2_key=k2_rec.get("key"),
                        k2_version=k2_rec.get("version"))
             answer_text = k2_rec["answer"]
-            session["history"] = (session["history"] + [(question, answer_text)])[-SESSION_MAX_HISTORY:]
+            session["history"] = (session["history"] + [(q, answer_text)])[-SESSION_MAX_HISTORY:]
             resp = _build_ask_response(
                 session_id, answer_text, k2_rec.get("citations") or [],
                 (time.time() - start_time) * 1000, reused=False, model_id=model_id_req)
@@ -3833,9 +4257,47 @@ def _ask_impl():
             resp["meta"]["approved_version"] = k2_rec.get("version")
             resp["meta"]["approved_at"] = k2_rec.get("approved_at")
             return jsonify(resp)
+        return None
+
+    # [M1] Bộ nhớ hội thoại: trạng thái phiên + dấu hiệu nối tiếp bề mặt (không cần matcher)
+    mem_on = _mem_enabled()
+    if mem_on:
+        _mkey = (session_id, user_id_req or "_anonymous_")
+        _mstate = _mem_cache.get(_mkey)
+        _warning_ctx.mem = {"key": _mkey, "state": _mstate, "turn": _mstate["turn"] + 1,
+                            "question": question, "resolved": None, "focus": None, "kind": "standalone"}
+        _msurface = mem_resolver.surface_signal(question, _mem_cfg(), _mem_env)
+        skip_k2 = _msurface
+    else:
+        # Câu nối tiếp ("ngành đó thì sao") phụ thuộc ngữ cảnh -> không dùng K2.
+        skip_k2 = has_followup_signal(question)
+    if not skip_k2:
+        _r = _k2_try(question)
+        if _r is not None:
+            return _r
 
     try:
         hits = matcher.match(question)
+
+        # [M1] Giải ngữ cảnh: câu nối tiếp -> câu độc lập (slot, 0 LLM), rồi đi tiếp pipeline như câu mới
+        mem_focus = None
+        if mem_on:
+            _res = mem_resolver.resolve(question, hits, _mstate, _mem_env, _mem_cfg())
+            _warning_ctx.mem["kind"] = _res.kind
+            _set_trace(memory_kind=_res.kind, memory_reason=_res.reason or None)
+            if _res.mode == "slot" and _res.question != question:
+                print(f"[M1] {_res.kind}: {question!r} -> {_res.question!r} ({_res.reason})")
+                question = _res.question
+                _warning_ctx.mem["resolved"] = question
+                _set_trace(resolved_question=question, memory_slots=_res.slots_used)
+                if not mem_resolver.surface_signal(question, _mem_cfg(), _mem_env):
+                    _r = _k2_try(question)          # câu đã giải vẫn hưởng câu trả lời đã duyệt
+                    if _r is not None:
+                        return _r
+                hits = matcher.match(question)
+            mem_focus = _res.focus if _res.mode == "slot" else None
+            if mem_focus:
+                hits = _mem_apply_focus(hits, mem_focus)
 
         # [FIX-3] "Ai đạt/giữ/thuộc Y" mà bảng không có cột/giá trị Y (vd giải Nobel)
         # -> ngoài phạm vi NGAY, không để router/agent/LLM tự đoán.
@@ -3849,8 +4311,10 @@ def _ask_impl():
 
         # Câu hỏi nối tiếp ("kể thêm chi tiết đi") — tầng 0 không khớp entity
         # MỚI nào trong câu này, nhưng phiên trước đã xác định 1 entity -> dùng lại.
-        reused_from_session = False
-        if not hits and session["last_table"] and has_followup_signal(question):
+        reused_from_session = False   # [M1] câu đã giải chứa tên thực thể -> RAG ưu tiên theo thực thể như câu thường
+        # [M1-H4] last_pk=None (sau agent toàn bảng) không được dựng TableMatch rỗng; bật memory thì không dùng cơ chế cũ
+        if (not mem_on and not hits and session["last_table"] and session["last_pk"] is not None
+                and has_followup_signal(question)):
             table, pk = session["last_table"], session["last_pk"]
             hits = [TableMatch(table=table, pk=pk,
                                 rows=matcher.rows_by_pk(table, pk),
@@ -3870,6 +4334,7 @@ def _ask_impl():
             _set_trace(path="refused:pii",
                        entities=[(hits[0].table, _hash_pii(hits[0].pk))]) 
             session["last_table"], session["last_pk"] = hits[0].table, hits[0].pk
+            _mem_note_focus(hits[0].table, hits[0].pk)
             session["history"] = (session["history"] + [(question, PII_REFUSAL_TEMPLATE)])[-SESSION_MAX_HISTORY:]
             return jsonify(_build_ask_response(
                 session_id, PII_REFUSAL_TEMPLATE, [],
@@ -4036,12 +4501,35 @@ def _ask_impl():
                                  else PERSON_SECTION_MARKER)
                                 + f"[{table}]\n" + format_row_answer(row, cfg)
                                 + PERSON_RAG_SEP + sp_text)
+                        elif _sp_scoped_ok(question, m, row, cfg):
+                            # [G1] Không có tài liệu của người này -> LLM KHOANH VÙNG chỉ với dòng dữ liệu của
+                            # đúng thực thể (trước: trả thẻ đầy đủ; "loại hình" ~ cột Ngạch giờ LLM đọc được từ dòng)
+                            _set_trace(person_scoped=gap)
+                            structured_parts.append(PERSON_RAG_MARKER + f"[{table}]\n" + format_row_answer(row, cfg)
+                                                    + _sp_scoped_note(gap) + PERSON_RAG_SEP + sp_text)
                         else:
                             # Không có tài liệu của người này -> giữ template như cũ (độ phủ
                             # kiểm bằng từ vựng có thể báo nhầm, vd "loại hình" ~ cột Ngạch)
                             structured_parts.append(SINGLE_PERSON_MARKER + sp_text)
                     else:
-                        structured_parts.append(SINGLE_PERSON_MARKER + sp_text)
+                        # [G1] Không khớp cột/mục nào nhưng câu vẫn hỏi 1 điều cụ thể (vd "bao nhiêu tuổi") ->
+                        # LLM khoanh vùng (dòng dữ liệu + tài liệu của đúng thực thể); câu chỉ-tên / tổng hợp /
+                        # khớp cột / có-không -> template như cũ (0 LLM).
+                        g1 = ""
+                        if _sp_scoped_ok(question, m, row, cfg):
+                            try:
+                                g1 = uncovered_content(question, table, cfg, row, min_words=1)
+                            except Exception as e:
+                                print(f"⚠️  [G1] uncovered_content lỗi (bỏ qua): {e}")
+                        if g1:
+                            p_chunks = _entity_chunks_ranked(m.pk, g1) or []
+                            rag_hits_all = rag_hits_all[:_n_rag_before] + p_chunks
+                            _set_trace(person_scoped=g1, person_chunks=len(p_chunks))
+                            print(f"[G1] câu hỏi chưa khớp cột/mục: {g1!r} -> LLM khoanh vùng ({len(p_chunks)} chunk)")
+                            structured_parts.append(PERSON_RAG_MARKER + f"[{table}]\n" + format_row_answer(row, cfg)
+                                                    + _sp_scoped_note(g1) + PERSON_RAG_SEP + sp_text)
+                        else:
+                            structured_parts.append(SINGLE_PERSON_MARKER + sp_text)
                 else:
                     # Gộp dữ liệu của TẤT CẢ thực thể khớp được trước khi đưa
                     # vào agent, để agent có đủ dữ liệu khi so sánh nhiều đối tượng.
@@ -4051,8 +4539,9 @@ def _ask_impl():
                     )
                     years = patterns.extract_years(question)
                     years_missing = False
-                    if years and "Nam" in agent_df.columns:
-                        filtered = agent_df[agent_df["Nam"].astype(str).isin(years)]
+                    _yc = _year_col(table, cfg, agent_df)        # [G2] cột năm từ registry/dữ liệu (trước: "Nam")
+                    if years and _yc in agent_df.columns:
+                        filtered = agent_df[agent_df[_yc].astype(str).isin(years)]
                         if not filtered.empty:
                             agent_df = filtered
                         else:
@@ -4062,7 +4551,7 @@ def _ask_impl():
                     print(f"[table branch] entity={entity_ids} years_filter={years} "
                           f"categorical_filter={matched_categories} "
                           f"-> {len(agent_df)} dòng đưa vào agent, "
-                          f"các năm thực tế: {sorted(agent_df['Nam'].unique().tolist()) if 'Nam' in agent_df.columns else 'N/A'}")  
+                          f"các năm thực tế: {sorted(agent_df[_yc].unique().tolist()) if _yc in agent_df.columns else 'N/A'}")  
                     # [N1.5] Câu tra cứu đơn giản (không tính toán, ít dòng) -> trả
                     # TRỰC TIẾP từ dữ liệu, không qua agent/LLM (agent hay trả giá trị
                     # trần "25.89" -> LLM diễn đạt lại thành "không có thông tin").
@@ -4073,7 +4562,7 @@ def _ask_impl():
                                 question, (get_config().get("matcher") or {}).get("compute_intent_keywords"))):
                         try:
                             direct = direct_answer.render_direct(
-                                agent_df, cfg, question,
+                                agent_df, cfg, question, year_col=_yc,
                                 max_rows=_cfg_int("max_direct_rows", direct_answer.DEFAULT_MAX_DIRECT_ROWS))
                         except Exception as e:
                             print(f"⚠️  [N1.5] render_direct lỗi, dùng agent như cũ: {e}")
@@ -4158,6 +4647,7 @@ def _ask_impl():
 
         session["last_table"] = used_table_for_session
         session["last_pk"] = used_pk_for_session
+        _mem_note_focus(used_table_for_session, used_pk_for_session)
         session["history"] = (session["history"] + [(question, answer_text)])[-SESSION_MAX_HISTORY:]
         # [GĐ1-K5-c] Trace đầy đủ: thêm top_k_chunks + index_version
         _set_trace(
@@ -4201,6 +4691,185 @@ def reload_index():
     stats_matcher = reload_matcher()
     stats_faiss = load_rag_index()
     return jsonify({**stats_config, **stats_matcher, **stats_faiss})
+
+# ============================================================
+# [G2] KIỂM TRA SẴN SÀNG khi admin đưa bảng vào: sinh câu hỏi TỪ CHÍNH DỮ LIỆU và chạy bằng đường trả lời thật
+# của chatbot (matcher + template/direct, 0 LLM). Dùng matcher TẠM (registry hiện có + bảng mới từ CSV staging) —
+# không ghi dữ liệu thật. Gọi bởi admin_api /admin/table-readiness.
+# ============================================================
+import table_readiness
+
+
+def _rd_num_in(answer: str, value) -> bool:
+    """Giá trị ô có trong câu trả lời? số -> so theo giá trị (35.6 == 35.60), chữ -> chuỗi con (bỏ dấu, thường)."""
+    try:
+        f = float(str(value).replace(",", "."))
+        nums = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", answer or "")]
+        return any(abs(f - n) < 1e-6 for n in nums)
+    except ValueError:
+        return normalize_vn(str(value)).strip() in normalize_vn(answer or "")
+
+
+def readiness_run(table: str, cfg: dict, csv_rel: str, sample_n: int = 15, seed: int = 7) -> dict:
+    import random, shutil, tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="rd_", dir=str(BASE / "data" / "staging")))
+    try:
+        reg = json.loads(Path(REGISTRY_PATH).read_text(encoding="utf-8"))
+        reg[table] = {**cfg, "path": csv_rel}
+        (tmp / "registry.json").write_text(json.dumps(reg, ensure_ascii=False), encoding="utf-8")
+        mt = MultiEntityMatcher(str(tmp / "registry.json"), base_dir=str(BASE))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    tcfg = mt.registry[table]
+    df = mt.dataframe(table)
+    rng = random.Random(seed)
+    pk_col = tcfg["primary_key"]
+    names = tcfg.get("name_columns") or []
+    if not names or pk_col not in df.columns:
+        return {"ok": False, "error": "Bảng chưa có cột tên hoặc khóa chính — chưa kiểm tra được."}
+    pii = set(tcfg.get("pii_columns") or []) | set(tcfg.get("hidden_columns") or [])
+    labels = tcfg.get("column_labels") or {}
+    yc = tcfg.get("year_column") or table_readiness.year_column(df)
+    skip = set(names) | pii | {pk_col, yc} | set(tcfg.get("disambiguating_columns") or [])
+    cols = [c for c in (tcfg.get("display_columns") or list(df.columns)) if c in df.columns and c not in skip and labels.get(c)]
+    kind = tcfg.get("table_kind") or ("chuoi_thoi_gian" if df[pk_col].duplicated().any() else "thuc_the")
+    noun = ((tcfg.get("entity_nouns") or [""])[0] or "").strip()
+    results, warns, dup_names = [], [], 0
+
+    def check(q, ok, reason, kind_q):
+        results.append({"q": q, "ok": bool(ok), "reason": "" if ok else reason, "loai": kind_q})
+
+    pks = list(dict.fromkeys(df[pk_col].astype(str).str.strip()))
+    rng.shuffle(pks)
+    picked = 0
+    for pk in pks:
+        if picked >= sample_n:
+            break
+        rows = mt.rows_by_pk(table, pk)
+        if not len(rows):
+            continue
+        row = rows.iloc[0].to_dict()
+        name = _sp_name(row, tcfg)
+        if not name:
+            continue
+        hits = [h for h in mt.match(name) if h.table == table]
+        if len({h.pk for h in hits}) > 1:
+            dup_names += 1          # trùng tên -> người dùng phải nêu thêm thông tin phân biệt; không chấm
+            continue
+        picked += 1
+        check(name, any(h.pk == pk for h in hits), "không nhận ra thực thể theo tên", "tên")
+        if not any(h.pk == pk for h in hits):
+            continue
+        # [G2b] tên khác của cùng thực thể (đổi tên theo năm) + bí danh (tự sinh / admin khai) cũng phải nhận ra
+        others = {str(v).strip() for c in (tcfg.get("name_columns") or []) if c in rows.columns
+                  for v in rows[c].dropna()} - {name}
+        for alt in sorted(others)[:3]:
+            ha = {h.pk for h in mt.match(alt) if h.table == table}
+            if len(ha) > 1:
+                continue
+            check(alt, pk in ha, "tên ở năm/dòng khác của cùng thực thể không nhận ra", "tên khác")
+        for al in mt.name_aliases(table, pk)[:3]:
+            ha = {h.pk for h in mt.match(al) if h.table == table}
+            check(al, ha == {pk}, "bí danh không nhận ra đúng thực thể", "bí danh")
+        hit = next(h for h in hits if h.pk == pk)
+        if kind != "chuoi_thoi_gian":
+            for c in cols:
+                v = _sp_val(row, c)
+                if not v:
+                    continue
+                q = f"{labels[c]} của {name}"
+                hq = [h for h in mt.match(q) if h.table == table]
+                if not any(h.pk == pk for h in hq):
+                    check(q, False, "câu có nhãn cột làm sai thực thể", "cột")
+                    continue
+                if c not in detect_field_question(q, tcfg, row):
+                    check(q, False, f"không nhận ra cột '{c}' từ nhãn '{labels[c]}' (thêm từ đồng nghĩa?)", "cột")
+                    continue
+                ans = render_single_person_answer(q, hit, row, tcfg)
+                check(q, _rd_num_in(ans, v), "câu trả lời không chứa đúng giá trị ô", "cột")
+        else:
+            sub, y = rows, None
+            if yc and yc in rows.columns:
+                yrs = [y for y in rows[yc].dropna().astype(str).unique()]
+                if not yrs:
+                    continue
+                y = rng.choice(yrs)
+                sub = rows[rows[yc].astype(str) == y]
+            r0 = sub.iloc[0].to_dict()
+            for c in cols:
+                v = _sp_val(r0, c)
+                if not v:
+                    continue
+                q = f"{labels[c]} {noun} {name}".replace("  ", " ") + (f" năm {y}" if y else "")
+                hq = [h for h in mt.match(q) if h.table == table]
+                if not any(h.pk == pk for h in hq):
+                    check(q, False, "câu có nhãn cột làm sai thực thể", "cột")
+                    continue
+                try:
+                    ans = direct_answer.render_direct(sub, tcfg, q, year_col=yc or "Nam",
+                                                      max_rows=_cfg_int("max_direct_rows", direct_answer.DEFAULT_MAX_DIRECT_ROWS))
+                except Exception as e:
+                    ans = None
+                check(q, ans and _rd_num_in(ans, v),
+                      "không trả trực tiếp được (sẽ phải qua agent) — kiểm tra nhãn cột/cột phân biệt" if not ans
+                      else "câu trả lời không chứa đúng giá trị ô", "cột")
+    # Không làm hỏng bảng cũ: tên thực thể của bảng khác vẫn khớp đúng bảng đó
+    regress = []
+    for t, c2 in mt.registry.items():
+        if t == table or not c2.get("name_columns"):
+            continue
+        try:
+            d2 = mt.dataframe(t)
+        except Exception:
+            continue
+        pks2 = list(dict.fromkeys(d2[c2["primary_key"]].astype(str).str.strip()))[:400]
+        rng.shuffle(pks2)
+        for pk2 in pks2[:8]:
+            r2 = mt.rows_by_pk(t, pk2)
+            if not len(r2):
+                continue
+            nm = _sp_name(r2.iloc[0].to_dict(), c2)
+            if not nm:
+                continue
+            hh = mt.match(nm)
+            ok = any(h.table == t for h in hh)
+            if not ok and not any(h.table == t for h in matcher.match(nm)):
+                # đã trượt với matcher đang chạy (chưa có bảng mới) -> lỗi dữ liệu có sẵn, không tính cho bảng mới
+                warns.append(f"'{nm}' (bảng {t}) vốn đã không khớp theo tên — lỗi có sẵn, không do bảng mới")
+                continue
+            regress.append({"q": nm, "ok": ok, "reason": "" if ok else f"tên của bảng '{t}' không còn khớp", "loai": "bảng cũ"})
+            if any(h.table == table for h in hh):
+                warns.append(f"'{nm}' (bảng {t}) cũng khớp bảng mới")
+    allr = results + regress
+    passed = sum(r["ok"] for r in allr)
+    score = passed / len(allr) if allr else 0.0
+    thr = float((get_config().get("table_readiness") or {}).get("min_score", 0.95))
+    return {"ok": True, "table": table, "kind": kind, "score": round(score, 4), "threshold": thr,
+            "pass": bool(allr) and score >= thr, "total": len(allr), "passed": passed,
+            "n_entities": picked, "n_dup_names_skipped": dup_names,
+            "failures": [r for r in allr if not r["ok"]][:40], "warnings": list(dict.fromkeys(warns))[:20],
+            "samples": [r for r in allr if r["ok"]][:6]}
+
+
+@app.route("/admin/readiness-check", methods=["POST"])
+@require_admin_auth
+def admin_readiness_check():
+    body = request.get_json(silent=True) or {}
+    table = str(body.get("table") or "").strip()
+    cfg = body.get("cfg") or {}
+    csv_rel = str(body.get("csv_path") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", table) or not isinstance(cfg, dict) or not csv_rel:
+        return jsonify({"error": "Thiếu/không hợp lệ: table, cfg, csv_path"}), 400
+    p = (BASE / csv_rel).resolve()
+    if not str(p).startswith(str((BASE / "data").resolve())) or not p.is_file():
+        return jsonify({"error": "csv_path phải là file trong data/"}), 400
+    try:
+        return jsonify(readiness_run(table, cfg, str(p.relative_to(BASE)),
+                                     sample_n=int(body.get("sample_n") or 15)))
+    except Exception as e:
+        app.logger.exception("[G2] readiness lỗi")
+        return jsonify({"ok": False, "error": f"Lỗi kiểm tra: {e}"}), 500
+
 
 @app.route("/admin/search-chunks", methods=["POST"])
 @require_admin_auth

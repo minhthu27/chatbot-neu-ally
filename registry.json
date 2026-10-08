@@ -70,7 +70,9 @@
         "nhóm xét tuyển"
       ],
       "default_measure": "Diemchuan"
-    }
+    },
+    "table_kind": "chuoi_thoi_gian",
+    "year_column": "Nam"
   },
   "giangvien": {
     "path": "data/processed/tables/giangvien.csv",
@@ -118,7 +120,9 @@
       "position": "Chức vụ",
       "mobile": "Số điện thoại",
       "department": "Đơn vị công tác",
-      "linh_vuc_chuyen_sau": "Lĩnh vực chuyên sâu"
+      "linh_vuc_chuyen_sau": "Lĩnh vực chuyên sâu",
+      "degree_year": "Năm nhận học vị",
+      "academic_title_year": "Năm nhận học hàm"
     },
     "role_columns": [
       "academic_position",
@@ -159,6 +163,157 @@
       "official_name_en": "string",
       "official_name_en_unique": "string",
       "name_extension": "string"
-    }
+    },
+    "table_kind": "nguoi",
+    "column_synonyms": {
+      "mobile": [
+        "sđt",
+        "điện thoại",
+        "số di động"
+      ],
+      "department": [
+        "đơn vị",
+        "nơi công tác"
+      ],
+      "linh_vuc_chuyen_sau": [
+        "chuyên môn",
+        "lĩnh vực nghiên cứu"
+      ],
+      "degree": [
+        "bằng cấp",
+        "trình độ"
+      ]
+    },
+    "field_order": [
+      "department",
+      "degree",
+      "academic_title",
+      "position",
+      "email",
+      "mobile",
+      "gender",
+      "academic_position",
+      "linh_vuc_chuyen_sau"
+    ],
+    "field_patterns": {
+      "department": [
+        "\\bcong tac (?:tai|o)\\b",
+        "\\bthuoc (?:don vi|khoa|vien|phong|bo mon|truong)\\b",
+        "\\bdon vi cong tac\\b",
+        "\\blam viec (?:tai|o)\\b"
+      ],
+      "degree": [
+        "\\bhoc vi (?:gi|la gi|nao|cua)\\b",
+        "\\bbang cap gi\\b",
+        "\\btrinh do gi\\b"
+      ],
+      "academic_title": [
+        "\\bhoc ham (?:gi|la gi|nao|cua)\\b"
+      ],
+      "position": [
+        "\\bchuc vu (?:gi|la gi|nao|quan ly|lanh dao|cua)\\b",
+        "\\bgiu chuc vu\\b",
+        "\\bdam nhiem chuc vu\\b"
+      ],
+      "email": [
+        "\\bemail\\b",
+        "\\bmail\\b"
+      ],
+      "mobile": [
+        "\\bso dien thoai\\b",
+        "\\bsdt\\b",
+        "\\bdien thoai\\b",
+        "\\bso di dong\\b"
+      ],
+      "gender": [
+        "\\bgioi tinh\\b",
+        "\\bnam hay nu\\b"
+      ],
+      "academic_position": [
+        "\\bngach\\b",
+        "\\bhang giang vien\\b"
+      ],
+      "linh_vuc_chuyen_sau": [
+        "\\blinh vuc chuyen sau\\b",
+        "\\bchuyen mon\\b",
+        "\\blinh vuc nghien cuu\\b"
+      ]
+    },
+    "field_sentences": {
+      "department": "{name} hiện công tác tại {value}.",
+      "degree": "{name} có học vị {value}.",
+      "academic_title": "{name} có học hàm {value}.",
+      "position": "{who} hiện giữ chức vụ {value}{unit_suffix}.",
+      "email": "Email của {name} là {value}.",
+      "mobile": "Số điện thoại của {name} là {value}.",
+      "gender": "Giới tính của {name} là {value}.",
+      "academic_position": "Ngạch/hạng giảng viên của {name} là {value}.",
+      "linh_vuc_chuyen_sau": "Lĩnh vực chuyên sâu của {name} là {value}."
+    },
+    "honorific_rules": [
+      {
+        "if": {
+          "degree": "tien si",
+          "academic_title": "giao su"
+        },
+        "prefix": "GS.TS."
+      },
+      {
+        "if": {
+          "degree": "tien si",
+          "academic_title": "pho giao su"
+        },
+        "prefix": "PGS.TS."
+      },
+      {
+        "if": {
+          "degree": "tien si"
+        },
+        "prefix": "TS."
+      },
+      {
+        "if": {
+          "degree": "thac si"
+        },
+        "prefix": "ThS."
+      }
+    ],
+    "label_lower": {
+      "academic_position": "ngạch/hạng giảng viên"
+    },
+    "role_subject_column": "position",
+    "unit_suffix_rule": {
+      "unit_column": "department",
+      "when_value_contains": "truong thanh vien"
+    },
+    "yesno_fallback_column": {
+      "academic_title": "degree"
+    },
+    "yesno_labels": {
+      "academic_title": "học hàm",
+      "degree": "học vị"
+    },
+    "yesno_targets": [
+      [
+        "\\bpho giao su\\b|\\bpgs\\b",
+        "academic_title",
+        "Phó giáo sư"
+      ],
+      [
+        "(?<!pho )\\bgiao su\\b|(?<!p)\\bgs\\b",
+        "academic_title",
+        "Giáo sư"
+      ],
+      [
+        "\\btien si\\b|\\bts\\b",
+        "degree",
+        "Tiến sĩ"
+      ],
+      [
+        "\\bthac si\\b|\\bths\\b",
+        "degree",
+        "Thạc sĩ"
+      ]
+    ]
   }
 }

@@ -18,3 +18,14 @@ __pycache__/
 .env
 release_l0/
 release_l0b/
+# [Đợt G] bản chốt deploy + file tạm của deploy/rollback
+release_g/
+.deploy_g_last
+*.wip_*
+*.tmp_g
+*.g_20*
+.env
+.env.*
+*.wip_*
+*.l0b_wip_*
+*.deploy_*

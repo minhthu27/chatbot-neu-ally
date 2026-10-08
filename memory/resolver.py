@@ -1,0 +1,330 @@
+"""[M1] Nhận biết câu PHỤ THUỘC NGỮ CẢNH và viết lại thành câu ĐỘC LẬP bằng slot (0 LLM).
+
+Không có từ khóa nghiệp vụ trong code: danh sách từ ở general_config.json khóa memory.followup, danh từ thực thể /
+nhãn cột / giá trị phương thức lấy từ registry qua `env` (adapter do api8018 cung cấp).
+
+Loại câu (kind):
+  standalone — tự đứng được (đi pipeline như cũ)
+  dependent  — phụ thuộc rõ: đại từ sau danh từ thực thể ("ngành đó", "thầy ấy"), tỉnh lược ("còn năm 2024 thì sao?",
+               "2024?"), yêu cầu mở rộng ("kể thêm") — viết lại được bằng slot
+  soft       — chỉ có thuộc tính, không có thực thể ("học phí bao nhiêu?") và vừa nói về 1 thực thể → gắn thực thể đó
+  ambiguous  — có dấu hiệu phụ thuộc nhưng slot không đủ để viết lại chắc chắn (M1: đi pipeline như câu độc lập)
+"""
+import re
+import time
+import unicodedata
+from dataclasses import dataclass, field
+
+YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+
+
+def norm_aligned(s: str) -> str:
+    """Bỏ dấu + chữ thường, GIỮ NGUYÊN độ dài (mỗi ký tự → 1 ký tự) để cắt lại câu gốc theo vị trí."""
+    out = []
+    for ch in s or "":
+        d = "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c))
+        d = d.replace("đ", "d").replace("Đ", "D").lower()
+        out.append(d[:1] if d else " ")
+    return "".join(out)
+
+
+def _alt(words) -> str:
+    ws = sorted({norm_aligned(w).strip() for w in words if isinstance(w, str) and w.strip()}, key=len, reverse=True)
+    return "|".join(re.escape(w) for w in ws) if ws else r"(?!x)x"
+
+
+@dataclass
+class Resolution:
+    kind: str = "standalone"
+    question: str = ""                # câu dùng cho pipeline (đã viết lại nếu dependent/soft)
+    mode: str = "none"                # none | slot
+    focus: tuple = None               # (table, pk) thực thể phải giữ (lọc hit của matcher), hoặc None
+    reason: str = ""
+    slots_used: list = field(default_factory=list)
+
+
+def surface_signal(question: str, cfg: dict, env) -> bool:
+    """Dấu hiệu bề mặt (KHÔNG cần matcher, < 1 ms) — dùng để quyết định có bỏ qua K2 với câu gốc hay không."""
+    nq = norm_aligned(question)
+    p = _patterns(cfg, env)
+    return bool(p["pronoun"].search(nq) or p["expand"].search(nq) or _has_ellipsis(nq, cfg, env, p))
+
+
+def _entity_spans(nq, hits, env) -> list:
+    """Vị trí tên thực thể (matcher khớp) + danh từ thực thể trong câu — không tính là "từ nội dung"."""
+    out = []
+    for h in hits or []:
+        nm = norm_aligned(env.entity_name(h.table, h.pk)).strip()
+        if nm:
+            out += [m.span() for m in re.finditer(rf"\b{re.escape(nm)}\b", nq)]
+        for w in env.entity_nouns(h.table):
+            out += [m.span() for m in re.finditer(rf"\b{re.escape(norm_aligned(w).strip())}\b", nq)]
+    return out
+
+
+def _has_ellipsis(nq, cfg, env, p, hits=None) -> bool:
+    """Mở đầu "còn/thế còn…", câu CHỈ gồm slot, hoặc đuôi "thì sao…" khi câu ngắn (câu dài có đuôi đó vẫn là câu độc lập)."""
+    if p["lead"].search(nq) or _is_pure_slot(nq, cfg, env, p):
+        return True
+    max_tail = int(((cfg or {}).get("followup") or {}).get("tail_max_content_words", 3))
+    return bool(p["tail"].search(nq)) and len(_content_words(nq, p, _entity_spans(nq, hits, env))) <= max_tail
+
+
+_PCACHE = {}
+
+
+def _patterns(cfg: dict, env) -> dict:
+    fu = (cfg or {}).get("followup") or {}
+    key = (repr(sorted(fu.items())), env.cache_key())
+    if key in _PCACHE:
+        return _PCACHE[key]
+    nouns = set(fu.get("person_words") or []) | set(fu.get("generic_nouns") or [])
+    for t in env.tables():
+        nouns |= set(env.entity_nouns(t))
+    dem = _alt(fu.get("demonstratives") or [])
+    p = {
+        "pronoun": re.compile(rf"\b({_alt(nouns)})\s+({dem})\b"),
+        "expand": re.compile(rf"\b({_alt(fu.get('expand_phrases') or [])})\b"),
+        "lead": re.compile(rf"^\s*({_alt(fu.get('ellipsis_leads') or [])})\b"),
+        "tail": re.compile(rf"\b({_alt(fu.get('ellipsis_tails') or [])})\s*[?.!]*\s*$"),
+        "filler": re.compile(rf"\b({_alt(fu.get('question_fillers') or [])})\b"),
+        "attr": re.compile(rf"\b({_alt(list(fu.get('attribute_keywords') or []) + list(fu.get('person_attribute_keywords') or []) + env.all_attribute_labels())})\b"),
+        "attr_kw_entity": {norm_aligned(w).strip() for w in fu.get("attribute_keywords") or []},
+        "attr_kw_person": {norm_aligned(w).strip() for w in fu.get("person_attribute_keywords") or []},
+        "drop_noun": {norm_aligned(w).strip() for w in fu.get("pronoun_replace_whole") or []},
+        "slotword": re.compile(rf"\b({_alt(fu.get('slot_words') or [])})\b"),
+        "person_words": {norm_aligned(w).strip() for w in fu.get("person_words") or []},
+        # so trên chữ CÓ DẤU (bỏ dấu thì "có" = "cô") — xem HANDOFF bẫy [B]
+        "bare_person": re.compile(r"(?<!\w)(" + "|".join(re.escape(w.strip().lower()) for w in
+                                  sorted(fu.get("bare_person_words") or [], key=len, reverse=True) if w.strip())
+                                  + r")(?!\w)") if fu.get("bare_person_words") else re.compile(r"(?!x)x"),
+    }
+    if len(_PCACHE) > 50:
+        _PCACHE.clear()
+    _PCACHE[key] = p
+    return p
+
+
+_PAREN_RE = re.compile(r"\([^()]{1,12}\)")     # "(cntt)" do expand_abbreviations thêm vào
+
+
+def _content_words(nq: str, p: dict, extra_spans=()) -> list:
+    s = list(nq)
+    for a, b in extra_spans:
+        s[a:b] = " " * (b - a)
+    s = _PAREN_RE.sub(" ", "".join(s))
+    for rx in (p["lead"], p["tail"], p["slotword"], p["filler"]):
+        s = rx.sub(" ", s)
+    return re.findall(r"[a-z0-9]+", s)
+
+
+def _attr_fits(attr_n: str, table, env, p) -> bool:
+    """Thuộc tính hợp loại thực thể: nhãn cột của chính bảng đó, hoặc từ khóa thuộc tính đúng loại (người / thực thể)."""
+    if attr_n in {norm_aligned(x).strip() for x in env.attribute_labels(table)}:
+        return True
+    return attr_n in (p["attr_kw_person"] if env.is_person_table(table) else p["attr_kw_entity"])
+
+
+def _method_spans(nq: str, env, table, p=None) -> list:
+    vals = env.method_values(table) if table else []
+    out = []
+    blocked = [m.span() for m in p["attr"].finditer(nq)] if p else []
+    for v in sorted(vals, key=len, reverse=True):
+        nv = norm_aligned(v).strip()
+        for m in re.finditer(rf"\b{re.escape(nv)}\b", nq):
+            if not any(a <= m.start() < b for a, b, _ in out) and \
+                    not any(a <= m.start() < b for a, b in blocked):
+                out.append((m.start(), m.end(), v))
+    return out
+
+
+def _is_pure_slot(nq: str, cfg, env, p) -> bool:
+    """Câu chỉ gồm năm / giá trị phương thức (+ từ đệm), vd "2024?", "năm 2023?", "XTKH1 thì sao"."""
+    spans = [(m.start(), m.end()) for m in YEAR_RE.finditer(nq)]
+    for t in env.tables():
+        spans += [(a, b) for a, b, _ in _method_spans(nq, env, t, p)]
+    if not spans:
+        return False
+    return not _content_words(nq, p, spans)
+
+
+def _person_conflict(word_n: str, focus: dict, cfg) -> bool:
+    """Danh xưng trái với danh xưng đang dùng cho thực thể (thầy ↔ cô…) -> có thể là người khác."""
+    fn = norm_aligned(focus.get("noun") or "").strip()
+    for pair in ((cfg or {}).get("followup") or {}).get("person_word_conflicts") or []:
+        ns = {norm_aligned(x).strip() for x in pair}
+        if word_n in ns and fn in ns and word_n != fn:
+            return True
+    return False
+
+
+def _label(focus: dict, env) -> str:
+    noun = focus.get("noun") or ""
+    return f"{noun} {focus['name']}".strip()
+
+
+def _find_norm(hay: str, needle: str):
+    nh, nn = norm_aligned(hay), norm_aligned(needle).strip()
+    if not nn:
+        return None
+    m = re.search(rf"\b{re.escape(nn)}\b", nh)
+    return (m.start(), m.end()) if m else None
+
+
+def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float = None) -> Resolution:
+    now = time.time() if now is None else now
+    p = _patterns(cfg, env)
+    nq = norm_aligned(question)
+    focus = (state or {}).get("focus")
+    last = (state or {}).get("last_resolved") or ""
+    res = Resolution(question=question)
+
+    # 1) Đại từ sau danh từ: "ngành đó", "thầy ấy", "người này"
+    m = p["pronoun"].search(nq)
+    if m:
+        noun_n = m.group(1)
+        if not focus:
+            return Resolution("ambiguous", question, reason="đại từ nhưng chưa có thực thể trước đó")
+        ok_nouns = {norm_aligned(x).strip() for x in env.entity_nouns(focus["table"])}
+        if env.is_person_table(focus["table"]):
+            ok_nouns |= p["person_words"]
+        if noun_n not in ok_nouns:
+            return Resolution("ambiguous", question, reason=f"'{noun_n}' không chỉ loại thực thể đang nói")
+        if _person_conflict(noun_n, focus, cfg):
+            return Resolution("ambiguous", question, reason=f"danh xưng '{noun_n}' khác với câu trước")
+        a, b = m.span()
+        noun_orig = question[a:a + len(noun_n)]
+        repl = focus["name"] if noun_n in p["drop_noun"] else f"{noun_orig} {focus['name']}"
+        rq = question[:a] + repl + question[b:]
+        return Resolution("dependent", rq, "slot", (focus["table"], focus["pk"]), "đại từ", ["focus"])
+
+    # 2) Yêu cầu mở rộng: "kể thêm đi", "chi tiết hơn"
+    m = p["expand"].search(nq)
+    if m and len(_content_words(nq, p, [m.span()])) <= 1:
+        if not focus:
+            return Resolution("ambiguous", question, reason="mở rộng nhưng chưa có thực thể")
+        phrase = question[m.start():m.end()]
+        return Resolution("dependent", f"{phrase} về {_label(focus, env)}", "slot",
+                          (focus["table"], focus["pk"]), "mở rộng", ["focus"])
+
+    if _has_ellipsis(nq, cfg, env, p, hits):
+        return _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p)
+
+    # 3b) Danh xưng TRẦN không kèm tên ("thầy bao nhiêu tuổi", "kinh nghiệm làm việc của thầy") khi đang nói về 1 người
+    window = float(((cfg or {}).get("soft_followup_window_s")) or 600)
+    if (not hits and focus and env.is_person_table(focus["table"])
+            and now - float(focus.get("ts") or 0) <= window):
+        bm = p["bare_person"].search(question.lower())
+        if bm:
+            word_n = norm_aligned(bm.group(1)).strip()
+            if _person_conflict(word_n, focus, cfg):
+                return Resolution("ambiguous", question, reason=f"danh xưng '{bm.group(1)}' khác với câu trước")
+            spans = [bm.span()] + [m.span() for m in p["attr"].finditer(nq)]
+            mx = int(((cfg or {}).get("followup") or {}).get("bare_person_max_content_words", 4))
+            if len(_content_words(nq, p, spans)) <= mx:
+                a, b = bm.span()
+                rq = question[:a] + f"{question[a:b]} {focus['name']}" + question[b:]
+                return Resolution("dependent", rq, "slot", (focus["table"], focus["pk"]), "danh xưng không kèm tên",
+                                  ["focus"])
+
+    # 4) Câu mềm: chỉ có thuộc tính (+ từ đệm), không thực thể, vừa nói về 1 thực thể
+    am = p["attr"].search(nq)
+    ok_left = set(p["person_words"]) | ({norm_aligned(x).strip() for x in env.entity_nouns(focus["table"])}
+                                        if focus else set())
+    if (not hits and focus and am and _attr_fits(am.group(1), focus["table"], env, p)
+            and now - float(focus.get("ts") or 0) <= window
+            and all(w in ok_left for w in _content_words(
+                nq, p, [am.span()] + [m.span() for m in YEAR_RE.finditer(nq)]
+                + [(x, y) for x, y, _ in _method_spans(nq, env, focus["table"], p)]))):
+        a, b = am.span()
+        nm = re.search(rf"\b({_alt(ok_left)})\b", nq[b:]) if ok_left else None
+        if nm and _person_conflict(nm.group(1), focus, cfg):
+            return Resolution("ambiguous", question, reason=f"danh xưng '{nm.group(1)}' khác với câu trước")
+        if nm:            # "email của thầy" -> thay "thầy" bằng nhãn đầy đủ (không nhân đôi)
+            x, y = b + nm.start(), b + nm.end()
+            rq = question[:x] + _label(focus, env) + question[y:]
+        else:
+            rq = question[:b] + f" của {_label(focus, env)}" + question[b:]
+        used = ["focus"]
+        # mang theo NĂM của câu trước (đúng 1 năm) nếu câu này không nêu năm: "chỉ tiêu bao nhiêu?" sau "… năm 2024"
+        old_years = YEAR_RE.findall(norm_aligned(last))
+        is_col = am.group(1) in {norm_aligned(x).strip() for x in env.attribute_labels(focus["table"])}
+        if (is_col and not YEAR_RE.search(nq) and len(set(old_years)) == 1
+                and env.has_year_column(focus["table"])):
+            rq = re.sub(r"\s*([?.!]*)\s*$", lambda mm: f" năm {old_years[0]}{mm.group(1)}", rq, count=1)
+            used.append("year")
+        return Resolution("soft", rq, "slot", (focus["table"], focus["pk"]), "chỉ có thuộc tính", used)
+    return res
+
+
+def _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p) -> Resolution:
+    if not last:
+        return Resolution("ambiguous", question, reason="tỉnh lược nhưng không có câu trước")
+    table = focus["table"] if focus else None
+    rq, used, spans = last, [], []
+    # chỉ giữ thực thể cũ khi câu trước THẬT SỰ nói về nó (vd "Ngành nào cao nhất năm 2024?" -> "còn năm 2025?" là câu
+    # cả bảng, KHÔNG được ép thực thể còn sót từ lượt trước nữa — lỗi người dùng gặp 07/10)
+    new_focus = (focus["table"], focus["pk"]) if focus and _find_norm(last, focus["name"]) else None
+
+    # thực thể mới cùng bảng ("còn ngành Marketing?") → thay tên trong câu trước
+    ent_hits = [h for h in hits or [] if h.table == table] if table else []
+    if hits and not ent_hits:
+        return Resolution("ambiguous", question, reason="thực thể khác loại với câu trước")
+    if ent_hits:
+        if len({h.pk for h in ent_hits}) != 1 or not focus:
+            return Resolution("ambiguous", question, reason="nhiều thực thể")
+        h = ent_hits[0]
+        new_name = env.entity_name(h.table, h.pk)
+        sp = _find_norm(rq, focus["name"])
+        if not sp or not new_name:
+            return Resolution("ambiguous", question, reason="câu trước không chứa tên thực thể")
+        rq = rq[:sp[0]] + new_name + rq[sp[1]:]
+        new_focus = (h.table, h.pk)
+        used.append("focus")
+        ns = _find_norm(question, new_name)
+        spans += [ns] if ns else []
+        for w in env.entity_nouns(table):
+            spans += [m.span() for m in re.finditer(rf"\b{re.escape(norm_aligned(w).strip())}\b", nq)]
+
+    years = YEAR_RE.findall(nq)
+    if years:
+        spans += [m.span() for m in YEAR_RE.finditer(nq)]
+        old = YEAR_RE.findall(norm_aligned(rq))
+        new = " và ".join(dict.fromkeys(years))
+        if len(old) > 1:
+            return Resolution("ambiguous", question, reason="câu trước có nhiều năm")
+        rq = YEAR_RE.sub(new, rq, count=1) if old else f"{rq.rstrip(' ?.')} năm {new}"
+        used.append("year")
+
+    ms = _method_spans(nq, env, table, p)
+    if not ms and not table:                       # câu trước không có 1 thực thể (vd "ngành nào cao nhất")
+        for t in env.tables():
+            ms = _method_spans(nq, env, t, p)
+            if ms:
+                table = t
+                break
+    if ms:
+        spans += [(a, b) for a, b, _ in ms]
+        new_m = ms[0][2]
+        old_ms = _method_spans(norm_aligned(rq), env, table, p)
+        if old_ms:
+            a, b, _ = old_ms[0]
+            rq = rq[:a] + new_m + rq[b:]
+        else:
+            rq = f"{rq.rstrip(' ?.')} phương thức {new_m}"
+        used.append("method")
+
+    am = list(p["attr"].finditer(nq))
+    if am:
+        spans += [m.span() for m in am]
+        old = list(p["attr"].finditer(norm_aligned(rq)))
+        if not old:
+            return Resolution("ambiguous", question, reason="câu trước không có thuộc tính để thay")
+        a, b = old[0].span()
+        rq = rq[:a] + question[am[0].start():am[0].end()] + rq[b:]
+        used.append("attribute")
+
+    rest = _content_words(nq, p, spans)
+    if not used or rest:
+        return Resolution("ambiguous", question, reason=f"tỉnh lược còn từ không hiểu: {' '.join(rest)[:40]}")
+    return Resolution("dependent", rq, "slot", new_focus, "tỉnh lược", used)

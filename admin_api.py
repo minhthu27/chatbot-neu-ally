@@ -65,7 +65,11 @@ if not ADMIN_TOKEN:
         "hãy set 1 token tạm rồi dùng nó khi test (vd qua curl header X-API-Key).\n"
         + "=" * 70
     )
-app = Flask(__name__, static_folder=str(BASE / "frontend"), static_url_path="")
+# [M0] FRONTEND_DIR (tùy chọn, chỉ đặt cho bản thử 8924, vd frontend_dev): mặc định frontend/ như cũ (8019).
+_FRONTEND_DIR = os.getenv("FRONTEND_DIR", "frontend").strip() or "frontend"
+if not (BASE / _FRONTEND_DIR).is_dir() or ".." in Path(_FRONTEND_DIR).parts:
+    raise SystemExit(f"FRONTEND_DIR={_FRONTEND_DIR!r} không phải thư mục con hợp lệ của {BASE}")
+app = Flask(__name__, static_folder=str(BASE / _FRONTEND_DIR), static_url_path="")
 CORS(app)
 
 
@@ -1686,6 +1690,9 @@ def update_table_config():
     metadata = body.get("metadata")
     if not name or metadata is None:
         return jsonify({"error": "Thiếu name hoặc metadata"}), 400
+    _g = _trd_gate("existing", name, None, [], metadata)       # [G2] sửa metadata cũng phải đạt kiểm tra sẵn sàng
+    if _g is not None:
+        return _g
 
     meta_file = PROCESSED / "conflict" / f"newconfig_{name}_{uuid.uuid4().hex[:8]}.json"
     meta_file.parent.mkdir(parents=True, exist_ok=True)
@@ -3053,6 +3060,135 @@ def recheck_cross_rag():
     return jsonify({"ok": True, "job_id": job_id})
 
 
+# ============================================================
+# [G2] KIỂM TRA SẴN SÀNG + CHẶN ÁP DỤNG khi đưa bảng vào chatbot (chỉ bảng; văn bản chưa áp dụng).
+#   POST /admin/table-readiness {mode, table_name, staging_token?, key_cols?, metadata?}
+#     mode = "suggest"  : gợi ý loại bảng + nhãn cột (tách tên cột, không LLM) cho form bảng mới
+#            "upload"   : file vừa phân tích (tables_staging/<staging_token>) — bảng mới (metadata form) hoặc cập nhật bảng có sẵn
+#            "existing" : sửa metadata bảng đang có (CSV production)
+#   -> bảng kiểm bắt buộc + kiểm tra sẵn sàng (gọi chatbot API8018_BASE_URL/admin/readiness-check, 0 LLM).
+#   Kết quả ĐẠT (≥ general_config.table_readiness.min_score) được ghi theo dấu vân tay (file + metadata); Áp dụng /
+#   Lưu metadata chỉ được khi có kết quả đạt đúng dấu vân tay đó.
+# ============================================================
+import table_readiness as _trd
+import hashlib as _hashlib
+
+_readiness_ok: dict = {}            # fingerprint -> kết quả đạt (trong RAM; admin restart -> kiểm tra lại)
+_READINESS_LOG = PROCESSED / "conflict" / "readiness_log.jsonl"
+
+
+def _trd_cfg() -> dict:
+    try:
+        cfg = json.loads((BASE / "general_config.json").read_text(encoding="utf-8"))
+        c = cfg.get("table_readiness")
+        return c if isinstance(c, dict) else {}
+    except Exception:
+        return {}
+
+
+def _trd_sources(mode, table_name, staging_token, key_cols, metadata):
+    """(csv_path tương đối, df, primary_key, cfg đầy đủ cho chatbot, meta dùng cho dấu vân tay, bảng mới?)"""
+    import pandas as pd
+    registry = _k1_registry()
+    exists = table_name in registry
+    if mode == "existing":
+        if not exists:
+            raise ValueError(f"Bảng '{table_name}' không tồn tại")
+        csv_rel = registry[table_name]["path"]
+    else:
+        if not re.fullmatch(r"[\w.\-]+\.csv", staging_token or ""):
+            raise ValueError("staging_token không hợp lệ")
+        csv_rel = f"data/processed/tables_staging/{staging_token}"
+    p = BASE / csv_rel
+    if not p.is_file():
+        raise ValueError(f"Không thấy file {csv_rel}")
+    df = pd.read_csv(p)
+    if exists:
+        base = dict(registry[table_name])
+        pk = base.get("primary_key")
+    else:
+        base = {}
+        pk = key_cols[0] if key_cols and len(key_cols) == 1 else key_cols
+    meta = metadata or {}
+    cfg = {**base, **{k: v for k, v in meta.items() if v not in (None, "")}, "primary_key": pk}
+    if meta.get("pii_columns") is not None:
+        cfg["display_columns"] = [c for c in (meta.get("display_columns") or list(df.columns))
+                                  if c not in set(meta.get("pii_columns") or []) | set(meta.get("hidden_columns") or [])]
+    return csv_rel, df, pk, cfg, meta, (not exists), p.read_bytes()
+
+
+@app.route("/admin/table-readiness", methods=["POST"])
+def table_readiness_check():
+    err = _check_auth()
+    if err: return err
+    body = request.get_json(silent=True) or {}
+    mode = body.get("mode") or "upload"
+    table_name = (body.get("table_name") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", table_name):
+        return jsonify({"error": "table_name không hợp lệ"}), 400
+    try:
+        csv_rel, df, pk, cfg, meta, is_new, raw = _trd_sources(
+            mode if mode != "suggest" else "upload", table_name, body.get("staging_token"),
+            body.get("key_cols") or [], body.get("metadata"))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+    if mode == "suggest":
+        return jsonify({"ok": True, **_trd.suggest_metadata(df, pk, _k1_registry().get(table_name))})
+    # Bảng kiểm: bảng MỚI / sửa metadata dùng metadata form; cập nhật dữ liệu bảng có sẵn dùng registry hiện tại
+    check_meta = cfg if not is_new and mode == "upload" and not meta else {**cfg, **meta}
+    if not is_new and "pii_confirmed" not in check_meta:
+        check_meta = {**check_meta, "pii_confirmed": True}     # bảng đang chạy: PII đã được duyệt khi tạo bảng
+    items = _trd.checklist(check_meta, df, pk)
+    warns = _trd.warnings(check_meta, _k1_registry(), table_name, df, pk)
+    fp = _trd.fingerprint(table_name, raw, meta)
+    out = {"ok": True, "fingerprint": fp, "checklist": items, "warnings": warns, "pass": False,
+           "threshold": float(_trd_cfg().get("min_score", 0.95))}
+    if not all(i["ok"] for i in items):
+        out["message"] = "Chưa đủ mục bắt buộc — bổ sung rồi kiểm tra lại."
+        return jsonify(out)
+    api_base = os.getenv("API8018_BASE_URL", "http://127.0.0.1:8018").rstrip("/")
+    try:
+        import urllib.request as _ur
+        req = _ur.Request(api_base + "/admin/readiness-check", method="POST",
+                          data=json.dumps({"table": table_name, "cfg": cfg, "csv_path": csv_rel,
+                                           "sample_n": int(_trd_cfg().get("sample_n", 15))},
+                                          ensure_ascii=False).encode("utf-8"),
+                          headers={"Content-Type": "application/json", "X-API-Key": ADMIN_TOKEN})
+        rd = json.loads(_ur.urlopen(req, timeout=600).read().decode("utf-8"))
+    except Exception as e:
+        out["message"] = f"Không gọi được kiểm tra trên chatbot ({api_base}): {e}"
+        return jsonify(out), 502
+    out["readiness"] = rd
+    out["pass"] = bool(rd.get("pass"))
+    if out["pass"]:
+        _readiness_ok[fp] = {"table": table_name, "score": rd.get("score"), "at": time.time()}
+    try:
+        with open(_READINESS_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "table": table_name, "mode": mode,
+                                "fingerprint": fp, "score": rd.get("score"), "pass": out["pass"],
+                                "total": rd.get("total"), "n_fail": len(rd.get("failures") or [])},
+                               ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+    return jsonify(out)
+
+
+def _trd_gate(mode, table_name, staging_token, key_cols, metadata):
+    """None nếu được Áp dụng; ngược lại (response, code). Tắt: general_config.table_readiness.enabled=false."""
+    if _trd_cfg().get("enabled") is False:
+        return None
+    try:
+        *_, raw = _trd_sources(mode, table_name, staging_token, key_cols, metadata)
+    except Exception as e:
+        return jsonify({"error": f"Kiểm tra sẵn sàng: {e}"}), 400
+    fp = _trd.fingerprint(table_name, raw, metadata or {})
+    if fp in _readiness_ok:
+        return None
+    return jsonify({"error": "Chưa có kết quả 'Kiểm tra sẵn sàng' ĐẠT cho đúng file + cấu hình này "
+                             f"(ngưỡng {float(_trd_cfg().get('min_score', 0.95)):.0%}). Bấm 'Kiểm tra sẵn sàng' trước.",
+                    "need_readiness": True, "fingerprint": fp}), 409
+
+
 @app.route("/admin/apply-structured-decisions", methods=["POST"])
 def apply_structured_decisions():
     err = _check_auth()
@@ -3063,6 +3199,10 @@ def apply_structured_decisions():
     decisions = body.get("decisions")
     if not table_name or decisions is None:
         return jsonify({"error": "Thiếu table_name hoặc decisions"}), 400
+    _g = _trd_gate("upload", table_name, (decisions or {}).get("staging_token"),
+                   (decisions or {}).get("key_cols") or [], (decisions or {}).get("metadata"))   # [G2]
+    if _g is not None:
+        return _g
 
     dec_file = PROCESSED / "conflict" / f"decisions_table_{table_name}_{uuid.uuid4().hex[:8]}.json"
     dec_file.parent.mkdir(parents=True, exist_ok=True)

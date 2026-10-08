@@ -1,0 +1,722 @@
+/* ============================================================
+ * common.css — Style dùng chung cho chat.html và admin.html
+ * Bao gồm: theme (dark/light), reset, button, form, modal, banner,
+ * badge, chip, spinner, scrollbar, theme toggle.
+ *
+ * KHÔNG chứa style layout riêng của từng trang:
+ *   - chat.css: sidebar, bubble, msg, input-area, greeting...
+ *   - admin.css: adm-sidebar, adm-main, file-row, split-view...
+ * ============================================================ */
+
+/* ============================================================
+ * 1. THEME VARIABLES
+ * Dark = mặc định (data-theme="dark" hoặc không set gì)
+ * Light = data-theme="light" (được set bởi inline script trong <head>)
+ * ============================================================ */
+:root,
+html[data-theme="dark"] {
+  /* Canonical color palette */
+  --bg:             #0f1117;
+  --bg-elevated:    #171a23;   /* panel / card */
+  --bg-elevated-2:  #1d2029;   /* panel lồng trong panel */
+  --bg-hover:       #252936;
+
+  --border:         #2a2e3a;
+  --border-strong:  #3a3f4d;
+
+  --text:           #e6e8ee;
+  --text-muted:     #8b90a0;
+  --text-dim:       #64748b;
+
+  --primary:        #3b82f6;
+  --primary-hover:  #2563eb;
+  --primary-soft:   rgba(59, 130, 246, .15);
+
+  --danger:         #ef4444;
+  --danger-hover:   #dc2626;
+  --danger-soft:    rgba(239, 68, 68, .14);
+
+  --success:        #22c55e;
+  --success-soft:   rgba(34, 197, 94, .14);
+
+  --warning:        #f59e0b;
+  --warning-soft:   rgba(245, 158, 11, .14);
+
+  --code-bg:        #1e293b;
+  --code-text:      #e2e8f0;
+
+  --overlay:        rgba(0, 0, 0, .55);
+  --shadow-sm:      0 1px 2px rgba(0, 0, 0, .2);
+  --shadow-md:      0 8px 24px rgba(0, 0, 0, .35);
+  --shadow-lg:      0 12px 32px rgba(0, 0, 0, .5);
+
+  --radius-sm:      5px;
+  --radius:         8px;
+  --radius-lg:      12px;
+  --radius-pill:    999px;
+
+  /* ---------- Alias cho chat.html (tên biến cũ) ---------- */
+  --panel:          var(--bg-elevated);
+  --panel2:         var(--bg-elevated-2);
+  --muted:          var(--text-muted);
+
+  /* ---------- Alias cho admin.html (tên biến cũ) ---------- */
+  --adm-bg:         var(--bg);
+  --adm-panel:      var(--bg-elevated);
+  --adm-panel2:     var(--bg-elevated-2);
+  --adm-border:     var(--border);
+  --adm-text:       var(--text);
+  --adm-muted:      var(--text-muted);
+  --adm-primary:    var(--primary);
+  --adm-danger:     var(--danger);
+  --adm-warn:       var(--warning);
+  --adm-ok:         var(--success);
+
+  /* Aliases dùng ở vài chỗ cũ của admin.html */
+  --card:           var(--bg-elevated);
+  --primary-hover-adm: var(--primary-hover);
+}
+
+html[data-theme="light"] {
+  --bg:             #f5f7fa;
+  --bg-elevated:    #ffffff;
+  --bg-elevated-2:  #eef1f6;
+  --bg-hover:       #e2e6ed;
+
+  --border:         #e1e5eb;
+  --border-strong:  #cbd2dc;
+
+  --text:           #1a1f2e;
+  --text-muted:     #5b6472;
+  --text-dim:       #94a3b8;
+
+  --primary:        #2563eb;
+  --primary-hover:  #1d4ed8;
+  --primary-soft:   rgba(37, 99, 235, .10);
+
+  --danger:         #dc2626;
+  --danger-hover:   #b91c1c;
+  --danger-soft:    rgba(220, 38, 38, .10);
+
+  --success:        #16a34a;
+  --success-soft:   rgba(22, 163, 74, .10);
+
+  --warning:        #d97706;
+  --warning-soft:   rgba(217, 119, 6, .12);
+
+  --code-bg:        #1e293b;
+  --code-text:      #e2e8f0;
+
+  --overlay:        rgba(15, 20, 30, .35);
+  --shadow-sm:      0 1px 2px rgba(15, 23, 42, .06);
+  --shadow-md:      0 4px 14px rgba(15, 23, 42, .10);
+  --shadow-lg:      0 12px 32px rgba(15, 23, 42, .16);
+
+  /* Aliases (kế thừa từ :root nhưng gán lại để đảm bảo) */
+  --panel:          var(--bg-elevated);
+  --panel2:         var(--bg-elevated-2);
+  --muted:          var(--text-muted);
+
+  --adm-bg:         var(--bg);
+  --adm-panel:      var(--bg-elevated);
+  --adm-panel2:     var(--bg-elevated-2);
+  --adm-border:     var(--border);
+  --adm-text:       var(--text);
+  --adm-muted:      var(--text-muted);
+  --adm-primary:    var(--primary);
+  --adm-danger:     var(--danger);
+  --adm-warn:       var(--warning);
+  --adm-ok:         var(--success);
+
+  --card:           var(--bg-elevated);
+}
+
+/* ============================================================
+ * 2. RESET + BASE
+ * ============================================================ */
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
+               "Noto Sans", "Apple Color Emoji", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Smooth theme transition (không áp cho layout để tránh lag) */
+body, button, input, select, textarea, .card, .modal, .banner, .badge, .chip {
+  transition: background-color .18s ease, color .18s ease, border-color .18s ease;
+}
+
+/* ============================================================
+ * 3. TYPOGRAPHY HELPERS
+ * ============================================================ */
+.hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.muted { color: var(--text-muted); }
+.text-small { font-size: 12.5px; }
+.text-xs { font-size: 11.5px; }
+
+code {
+  background: rgba(255, 255, 255, .07);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: .92em;
+}
+html[data-theme="light"] code { background: rgba(15, 23, 42, .06); }
+
+pre {
+  background: var(--code-bg);
+  color: var(--code-text);
+  padding: 12px;
+  border-radius: var(--radius);
+  overflow-x: auto;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ============================================================
+ * 4. BUTTON
+ * ============================================================ */
+button {
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background .12s, border-color .12s, color .12s, box-shadow .12s;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--bg-hover);
+}
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button svg { flex: none; }
+
+/* Variants */
+button.btn-primary {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+button.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+button.btn-danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
+button.btn-danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
+
+button.btn-success {
+  background: var(--success);
+  color: #fff;
+  border-color: var(--success);
+}
+button.btn-warn {
+  background: var(--warning);
+  color: #fff;
+  border-color: var(--warning);
+}
+
+button.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+button.btn-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+  border-color: transparent;
+}
+
+/* ============================================================
+ * 5. FORM CONTROLS
+ * ============================================================ */
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="search"],
+input[type="url"],
+select,
+textarea {
+  font-family: inherit;
+  font-size: 13px;
+  padding: 8px 10px;
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+  transition: border-color .12s, box-shadow .12s, background .12s;
+  width: 100%;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+input::placeholder, textarea::placeholder { color: var(--text-muted); }
+textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
+select { cursor: pointer; }
+
+label {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: 10px 0 4px;
+}
+label > input[type="checkbox"],
+label > input[type="radio"] {
+  width: auto;
+  margin-right: 6px;
+  vertical-align: middle;
+  accent-color: var(--primary);
+}
+
+/* ============================================================
+ * 6. MODAL
+ * ============================================================ */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay);
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  backdrop-filter: blur(2px);
+  animation: modalFadeIn .15s ease;
+}
+@keyframes modalFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.modal {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  width: 100%;
+  max-width: 1200px;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  animation: modalSlideIn .18s ease;
+}
+@keyframes modalSlideIn {
+  from { transform: translateY(6px) scale(.99); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+
+.modal-header {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--bg-elevated);
+}
+.modal-header h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text);
+  word-break: break-word;
+}
+.modal-header .meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+.modal-header .btn-close {
+  background: transparent;
+  border: none;
+  font-size: 18px;
+  color: var(--text-muted);
+  padding: 4px 8px;
+  line-height: 1;
+  border-radius: var(--radius-sm);
+}
+.modal-header .btn-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+  border-color: transparent;
+}
+
+.modal-tabs {
+  display: flex;
+  gap: 0;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated-2);
+  overflow-x: auto;
+  flex: none;
+}
+.modal-tab {
+  padding: 10px 14px;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.modal-tab:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg-hover);
+  border-color: transparent;
+  border-bottom-color: transparent;
+}
+.modal-tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+.modal-tab:disabled { opacity: .35; cursor: not-allowed; }
+
+.modal-body {
+  padding: 18px 20px;
+  overflow: auto;
+  flex: 1;
+}
+
+.modal-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  background: var(--bg-elevated);
+}
+
+.modal textarea.code-editor,
+.modal textarea.editor {
+  width: 100%;
+  min-height: 420px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 13px;
+  padding: 12px;
+  line-height: 1.55;
+}
+
+/* ============================================================
+ * 7. BANNER
+ * ============================================================ */
+.banner {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  border: 1px solid transparent;
+}
+.banner:last-child { margin-bottom: 0; }
+
+.banner-info {
+  background: var(--primary-soft);
+  border-color: rgba(59, 130, 246, .35);
+  color: var(--text);
+}
+html[data-theme="light"] .banner-info { color: #1e40af; }
+
+.banner-warn {
+  background: var(--warning-soft);
+  border-color: rgba(245, 158, 11, .40);
+  color: var(--text);
+}
+html[data-theme="light"] .banner-warn { color: #92400e; }
+
+.banner-ok {
+  background: var(--success-soft);
+  border-color: rgba(34, 197, 94, .40);
+  color: var(--text);
+}
+html[data-theme="light"] .banner-ok { color: #065f46; }
+
+.banner-error {
+  background: var(--danger-soft);
+  border-color: rgba(239, 68, 68, .40);
+  color: var(--text);
+}
+html[data-theme="light"] .banner-error { color: #991b1b; }
+
+/* ============================================================
+ * 8. BADGE + STATUS PILL
+ * ============================================================ */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  line-height: 1.4;
+}
+.badge.ok,
+.badge.success {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: rgba(34, 197, 94, .35);
+}
+.badge.prod,
+.badge.info {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: rgba(59, 130, 246, .35);
+}
+.badge.step,
+.badge.warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: rgba(245, 158, 11, .40);
+}
+.badge.error,
+.badge.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: rgba(239, 68, 68, .40);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  flex: none;
+  font-weight: 500;
+}
+.status-pill.chua_sua,
+.status-pill.chua_xu_ly,
+.status-pill.pending {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.status-pill.da_sua,
+.status-pill.da_xu_ly,
+.status-pill.done {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.status-pill.da_phu_hop,
+.status-pill.info {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+/* ============================================================
+ * 9. CHIP (dùng cho upload bảng: chọn cột khóa)
+ * ============================================================ */
+.chip-zone {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px;
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated-2);
+  transition: .15s;
+}
+.chip-zone.drag-over {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+.chip-zone.chip-zone-key {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.chip {
+  padding: 5px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  cursor: grab;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+.chip:hover { border-color: var(--primary); }
+.chip:active { cursor: grabbing; }
+.chip.dragging { opacity: .4; }
+.chip .chip-x {
+  color: var(--text-muted);
+  cursor: pointer;
+  font-weight: 700;
+  line-height: 1;
+}
+.chip.key-chip {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+.chip.key-chip .chip-x { color: #fff; }
+
+.col-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  margin: 2px;
+  background: var(--bg-elevated);
+  cursor: pointer;
+  color: var(--text);
+}
+.col-check:hover { border-color: var(--primary); }
+.col-check input { margin: 0; accent-color: var(--primary); }
+
+/* ============================================================
+ * 10. SPINNER
+ * ============================================================ */
+.spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+  vertical-align: middle;
+  margin-right: 6px;
+  flex: none;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ============================================================
+ * 11. THEME TOGGLE BUTTON
+ * ============================================================ */
+.theme-toggle {
+  background: transparent !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text-muted) !important;
+  border-radius: var(--radius-sm) !important;
+  padding: 5px 8px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0 !important;
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.theme-toggle:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text) !important;
+  border-color: var(--primary) !important;
+}
+.theme-toggle svg { display: block; }
+
+/* ============================================================
+ * 12. SCROLLBAR (subtle, đồng bộ cả 2 theme)
+ * ============================================================ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+  background-clip: content-box;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: #c8d0db;
+  background-clip: content-box;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: #9aa5b3;
+  background-clip: content-box;
+}
+
+/* ============================================================
+ * 13. UTILITY
+ * ============================================================ */
+.hidden { display: none !important; }
+.flex-row { display: flex; gap: 8px; align-items: center; }
+.flex-col { display: flex; flex-direction: column; gap: 8px; }
+.flex-wrap { flex-wrap: wrap; }
+.mt-1 { margin-top: 4px; }
+.mt-2 { margin-top: 8px; }
+.mt-3 { margin-top: 14px; }
+.mb-1 { margin-bottom: 4px; }
+.mb-2 { margin-bottom: 8px; }
+.mb-3 { margin-bottom: 14px; }
+
+/* ============================================================
+ * 14. RESPONSIVE — nhỏ gọn cho modal/banner/button (dùng chung)
+ * ============================================================ */
+@media (max-width: 768px) {
+  .modal-backdrop { padding: 8px; }
+  .modal { max-height: 96vh; }
+  .modal-header { padding: 12px 14px; }
+  .modal-body   { padding: 14px; }
+  .modal-footer { padding: 10px 14px; }
+  .modal-tabs   { padding: 0 12px; }
+  .modal-tab    { padding: 9px 11px; font-size: 12.5px; }
+  .modal textarea.code-editor,
+  .modal textarea.editor { min-height: 260px; }
+  .banner { padding: 9px 12px; font-size: 12.5px; }
+  button { padding: 6px 10px; font-size: 12.5px; }
+}

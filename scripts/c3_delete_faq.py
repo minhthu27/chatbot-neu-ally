@@ -27,6 +27,8 @@ FAQ = ROOT / "data/processed/conflict/faq_log.json"
 ap = argparse.ArgumentParser()
 ap.add_argument("--groups", default="A,B,C,D")
 ap.add_argument("--extra-keys", default="")
+ap.add_argument("--new-since", default="",
+                help="thêm câu KHÔNG có trong file nhóm 06/10 (xuất hiện sau đó) và hỏi lần cuối từ mốc này, vd 2026-10-07T04:40")
 ap.add_argument("--apply", action="store_true")
 ap.add_argument("--admin", default="http://127.0.0.1:8019")
 args = ap.parse_args()
@@ -48,6 +50,12 @@ for k in [x for x in args.extra_keys.split("|") if x.strip()]:
 
 current = json.loads(FAQ.read_text(encoding="utf-8"))
 items = [r for r in items if r["key"] in current]       # đã bị xóa/đổi -> bỏ qua
+if args.new_since:
+    k2keys = {r["key"] for r in groups.get("K", [])}
+    for k, v in current.items():
+        if k not in known and k not in k2keys and (v.get("last_asked_at") or "") >= args.new_since:
+            items.append({"key": k, "question": v.get("question_display") or k,
+                          "count": v.get("count"), "last_asked": (v.get("last_asked_at") or "")[:19]})
 print(f"Nhóm {wanted}: {len(items)} câu còn trong FAQ log (tổng hiện có {len(current)}).")
 for r in items:
     print(f"  [{r['last_asked']}] x{r['count']} {r['question'][:90]}")

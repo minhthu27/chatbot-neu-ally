@@ -39,6 +39,49 @@ def normalize_vn(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
+# [G2b] Dạng chuẩn để KHỚP TÊN: bỏ dấu câu tách từ ( ) [ ] & / , ; : + – … (trước đây tên kết thúc bằng ")" không bao
+# giờ khớp vì ranh giới \b — 23/115 tên ngành). GIỮ "*" (có nghĩa, vd "Quản trị khách sạn**" là chương trình riêng) và
+# "-" nối 2 chữ ("e-som"); "-" đứng riêng giữa 2 khoảng trắng coi như dấu câu.
+_MATCH_PUNCT_RE = re.compile(r"[()\[\]{}&/,;:+|\"“”‘’–—…?!]")
+
+
+def match_norm(text: str) -> str:
+    s = _MATCH_PUNCT_RE.sub(" ", normalize_vn(text))
+    s = re.sub(r"(?:^|\s)-+(?=\s|$)", " ", s)
+    s = re.sub(r"(?<=\w)\.(?=\s|$)", " ", s)          # dấu chấm cuối câu / sau từ
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def name_key_variants(raw: str) -> set:
+    """Các dạng khóa của 1 tên: chuẩn khớp; "&" -> "và"; "e-som" -> "e som" / "esom"."""
+    base = match_norm(raw)
+    out = {base, match_norm(str(raw).replace("&", " và "))}
+    for s in list(out):
+        if re.search(r"\w-\w", s):
+            out.add(re.sub(r"(?<=\w)-(?=\w)", " ", s))
+            out.add(re.sub(r"(?<=\w)-(?=\w)", "", s))
+    return {s for s in out if s}
+
+
+def _key_spans(q: str, key: str) -> list:
+    """Vị trí khớp NGUYÊN CỤM (không cắt ngang từ). Khác \\b: khóa được phép bắt đầu/kết thúc bằng ký tự không phải chữ."""
+    return [m.span() for m in re.finditer(r"(?<!\w)" + re.escape(key) + r"(?!\w)", q)]
+
+
+def auto_alias_candidates(raw: str) -> set:
+    """[G2b] Bí danh sinh từ CẤU TRÚC tên (không liệt kê tên nào): nội dung trong ngoặc ("E-SOM", "BBAE"),
+    tên bỏ phần ngoặc ("Quản trị điều hành thông minh"), tên bỏ đuôi "/…" ("…(BBAE)/ngành QTKD")."""
+    raw = str(raw or "")
+    cands = set(re.findall(r"\(([^()]+)\)", raw))
+    no_suffix = re.sub(r"\s*/[^/()]*$", "", raw).strip()
+    cands.add(no_suffix)
+    cands.add(re.sub(r"\s*\([^()]*\)", " ", no_suffix).strip())
+    out = set()
+    for c in cands:
+        out |= name_key_variants(c)
+    return {c for c in out if c and c not in name_key_variants(raw)}
+
+
 # ---------------------------------------------------------------------------
 # [FIX-1] Ngưỡng chống match quá rộng. Đọc từ general_config.json (khóa
 # "matcher"), thiếu -> default an toàn. Không phụ thuộc file config tồn tại.
@@ -192,6 +235,7 @@ class MultiEntityMatcher:
         self._truong_thanh_vien_pks: set = set()   # {(table, pk)} có position chứa "(truong thanh vien)"
 
         self._role_keys: list[str] = []
+        self._name_aliases: dict = {}              # [G2b] (table, pk) -> [bí danh đã nhận]
         self._load_all()
 
     def _has_truong_cu_the(self, q_norm: str) -> bool:
@@ -215,6 +259,7 @@ class MultiEntityMatcher:
 
             pk_col = cfg["primary_key"]
             name_cols = cfg["name_columns"]
+            alias_cands: dict = {}                 # [G2b] bí danh tự sinh -> {pk}
 
             for _, row in df.iterrows():
                 pk_val = clean_cell(row.get(pk_col))
@@ -224,12 +269,12 @@ class MultiEntityMatcher:
                     raw = row.get(col)
                     if not isinstance(raw, str) or not raw.strip():
                         continue
-                    key = normalize_vn(raw)
-                    if not key:
-                        continue
-                    self._lookup.setdefault(key, []).append((table_name, pk_val))
+                    for key in name_key_variants(raw):
+                        self._lookup.setdefault(key, []).append((table_name, pk_val))
+                    for al in auto_alias_candidates(raw):
+                        alias_cands.setdefault(al, set()).add(pk_val)
                 # cho phép tra cứu thẳng bằng khóa chính (mã ngành, email...)
-                pk_key = normalize_vn(pk_val)
+                pk_key = match_norm(pk_val)
                 self._lookup.setdefault(pk_key, []).append((table_name, pk_val))
 
                 # role_columns: chức vụ/học hàm - dùng cho câu hỏi KHÔNG nêu tên
@@ -284,6 +329,10 @@ class MultiEntityMatcher:
                     if key:
                         self._group_lookup.setdefault(key, []).append((table_name, pk_val))
 
+            self._add_aliases(table_name, cfg, alias_cands)
+
+        # mỗi khóa chỉ giữ 1 lần mỗi (bảng, pk) — tên giống nhau qua nhiều năm/nhiều dòng
+        self._lookup = {k: list(dict.fromkeys(v)) for k, v in self._lookup.items()}
         self._keys_sorted = sorted(self._lookup.keys(), key=len, reverse=True)
         self._build_weak_keys()
         # role keys giữ nguyên thứ tự - ở đây ta kiểm tra "candidate NGẮN từ
@@ -291,6 +340,40 @@ class MultiEntityMatcher:
         self._role_keys = list(self._role_lookup.keys())
         self._group_keys = list(self._group_lookup.keys())
         self._alias_keys = sorted(self._alias_lookup.keys(), key=len, reverse=True)
+
+    def _add_aliases(self, table_name: str, cfg: dict, alias_cands: dict):
+        """[G2b] Bí danh: (1) registry `entity_aliases` {khóa_chính: [bí danh]} admin khai — luôn nhận;
+        (2) tự sinh từ cấu trúc tên (cờ general_config matcher.auto_aliases, mặc định bật) — CHỈ nhận khi bí danh trỏ
+        đúng 1 khóa chính và không trùng tên/khóa đã có của thực thể khác (nhập nhằng -> bỏ, không đoán)."""
+        for pk_val, als in (cfg.get("entity_aliases") or {}).items():
+            for al in als or []:
+                for key in name_key_variants(str(al)):
+                    self._lookup.setdefault(key, []).append((table_name, str(pk_val)))
+                    self._name_aliases.setdefault((table_name, str(pk_val)), []).append(key)
+        if _matcher_cfg().get("auto_aliases", True) is False:
+            return
+        min_len = _as_int(_matcher_cfg().get("auto_alias_min_len"), 3)
+        for al, pks in alias_cands.items():
+            if len(pks) != 1 or len(al) < min_len or al.isdigit():
+                continue
+            pk_val = next(iter(pks))
+            if any(sig != (table_name, pk_val) for sig in self._lookup.get(al, [])):
+                continue
+            self._lookup.setdefault(al, []).append((table_name, pk_val))
+            self._name_aliases.setdefault((table_name, pk_val), []).append(al)
+
+    def name_aliases(self, table: str, pk_val: str) -> list:
+        return sorted(set(self._name_aliases.get((table, pk_val), [])))
+
+    def name_spans(self, question: str) -> list:
+        """[G2b] Vùng (theo match_norm) của các tên thực thể có trong câu — để bộ chặn "trường khác" không chặn nhầm
+        tên ngành (vd "Thương mại điện tử")."""
+        q = match_norm(question)
+        spans = []
+        for key in self._keys_sorted:
+            if len(key) >= 4 and key in q:
+                spans += _key_spans(q, key)
+        return spans
 
     # ------------------------------------------------------------------
     def _build_weak_keys(self):
@@ -301,14 +384,14 @@ class MultiEntityMatcher:
             df = self._tables.get(table_name)
             if df is None or cfg.get("primary_key") not in df.columns:
                 continue
-            pk_keys |= {normalize_vn(clean_cell(v)) for v in df[cfg["primary_key"]].dropna()}
+            pk_keys |= {match_norm(clean_cell(v)) for v in df[cfg["primary_key"]].dropna()}
         self._weak_keys: set = {k for k in self._lookup
                                 if _WEAK_KEY_RE.fullmatch(k) and k not in pk_keys}
         self._anchor_phrases: dict = {}
         for table_name, cfg in self.registry.items():
             nouns = cfg.get("entity_nouns") or cfg.get("subject_nouns") or []
             labels = list((cfg.get("column_labels") or {}).values())
-            phrases = {normalize_vn(str(x)) for x in list(nouns) + labels if str(x).strip()}
+            phrases = {match_norm(str(x)) for x in list(nouns) + labels if str(x).strip()}
             self._anchor_phrases[table_name] = sorted((p for p in phrases if p),
                                                       key=len, reverse=True)
             weak_here = [k for k in self._weak_keys
@@ -318,8 +401,14 @@ class MultiEntityMatcher:
                       f"registry thiếu 'entity_nouns' -> câu 'ngành X' chỉ khớp nhờ nhãn cột",
                       file=sys.stderr)
 
-    def _weak_key_anchored(self, q_norm: str, span: tuple, tables: set) -> bool:
+    def _weak_key_anchored(self, q_norm: str, span: tuple, tables: set, taken: list = ()) -> bool:
         if not _matcher_cfg().get("weak_key_anchor", True):
+            return True
+        # [G2b] (4) phần tiếp của DANH SÁCH: "các ngành Kinh tế quốc tế và Marketing" — ngay trước là "và/hoặc/," nối
+        # với 1 tên ĐÃ khớp của cùng bảng
+        before_raw = q_norm[:span[0]].rstrip()
+        stripped = re.sub(r"(?:\s|^)(?:va|hoac|voi|cung)$", "", before_raw).rstrip()
+        if any(b == len(stripped) and t in tables for (a, b, t) in taken):     # dấu phẩy đã bị bỏ khi chuẩn hóa
             return True
         phrases = sorted({p for t in tables for p in self._anchor_phrases.get(t, [])},
                          key=len, reverse=True)
@@ -366,14 +455,17 @@ class MultiEntityMatcher:
 
     def match(self, question: str) -> list[TableMatch]:
         q_norm = normalize_vn(question)
+        q_key = match_norm(question)                 # [G2b] khớp tên trên dạng bỏ dấu câu
         hits: list[TableMatch] = []
         seen = set()
 
         taken_spans: list = []   # [GĐ-B4] vùng đã khớp bởi khóa DÀI hơn
+        taken_tabled: list = []  # [G2b] (đầu, cuối, bảng) — neo danh sách cho khóa yếu
+        weak_retry: list = []    # [G2b] khóa yếu chưa có neo -> xét lại sau khi đã biết mọi tên khác trong câu
         for key in self._keys_sorted:
-            if len(key) < 4 or not _contains_word(q_norm, key):
+            if len(key) < 4 or key not in q_key:
                 continue
-            spans = [mm.span() for mm in re.finditer(r"\b" + re.escape(key) + r"\b", q_norm)]
+            spans = _key_spans(q_key, key)
             # Khóa ngắn nằm TRỌN trong khóa dài đã khớp ("luat" trong "luat kinh te") -> bỏ
             spans = [sp for sp in spans
                      if not any(a <= sp[0] and sp[1] <= b for a, b in taken_spans)]
@@ -381,11 +473,12 @@ class MultiEntityMatcher:
                 continue
             if key in self._weak_keys:
                 tables = {t for t, _ in self._lookup[key]}
-                spans = [sp for sp in spans if self._weak_key_anchored(q_norm, sp, tables)]
+                spans = [sp for sp in spans if self._weak_key_anchored(q_key, sp, tables, taken_tabled)]
                 if not spans:
-                    print(f"[matcher] khóa yếu '{key}' không có điểm neo -> bỏ")
+                    weak_retry.append(key)
                     continue
             taken_spans.extend(spans)
+            taken_tabled.extend((a, b, t) for a, b in spans for t in {t for t, _ in self._lookup[key]})
             for table, pk_val in self._lookup[key]:
                 sig = (table, pk_val)
                 if sig in seen:
@@ -393,6 +486,27 @@ class MultiEntityMatcher:
                 seen.add(sig)
                 hits.append(TableMatch(table=table, pk=pk_val,
                                         rows=self.rows_by_pk(table, pk_val), ten_khop=key))
+
+        changed = True
+        while weak_retry and changed:
+            changed = False
+            for key in list(weak_retry):
+                tables = {t for t, _ in self._lookup[key]}
+                spans = [sp for sp in _key_spans(q_key, key)
+                         if not any(a <= sp[0] and sp[1] <= b for a, b in taken_spans)
+                         and self._weak_key_anchored(q_key, sp, tables, taken_tabled)]
+                if not spans:
+                    continue
+                weak_retry.remove(key)
+                changed = True
+                taken_spans.extend(spans)
+                taken_tabled.extend((a, b, t) for a, b in spans for t in tables)
+                for table, pk_val in self._lookup[key]:
+                    if (table, pk_val) not in seen:
+                        seen.add((table, pk_val))
+                        hits.append(TableMatch(table=table, pk=pk_val, rows=self.rows_by_pk(table, pk_val), ten_khop=key))
+        for key in weak_retry:
+            print(f"[matcher] khóa yếu '{key}' không có điểm neo -> bỏ")
 
         # Cơ chế A: thu hẹp danh sách trùng tên bằng ngữ cảnh đơn vị đã nêu
         # trong câu hỏi - vd "Nguyễn Quang Huy Hiệu trưởng trường Công nghệ"

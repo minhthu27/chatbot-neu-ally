@@ -42,11 +42,13 @@ _THRESH_RE = re.compile(
     r"(\d+(?:[.,]\d+)?)\s*(?:diem\s*)?(tro len|tro xuong)?")
 # Từ ngữ pháp/hỏi được phép còn lại trong câu (ngoài từ vựng bảng). Bổ sung qua
 # general_config.json: matcher.table_ops_stopwords.
+# [G2c] Chỉ từ ngữ pháp / từ hỏi CHUNG ở đây; từ của miền dữ liệu cụ thể (vd "điểm", "thpt", "xét tuyển") nằm trong
+# general_config.json -> matcher.table_ops_stopwords (thêm bảng mới không phải sửa code).
 _OPS_STOPWORDS = set(DEFAULT_WEAK_KEY_STOPWORDS) | set(
     "nao co cao thap nhat hon lon nho nhieu it so sanh chenh lech trung binh bao may "
-    "theo trong nhom phuong thuc xet tuyen ket hop tat ca cac truong dai hoc neu ktqd "
-    "giua hai 2 ca deu dat tren duoi tu tro len xuong diem muc thi thpt chuan "
-    "nguoi bang khi luc dung dau toi thieu khong qua tong so luong dem tuyen sinh".split())
+    "theo trong nhom tat ca cac giua hai 2 ca deu dat tren duoi tu tro len xuong muc "
+    "nguoi bang khi luc dung dau toi thieu khong qua tong so luong dem".split())
+DEFAULT_MAX_COMPARE_ENTITIES = 6
 
 
 def _norm_q(question: str) -> str:
@@ -316,8 +318,9 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
     if target is None:
         target = year_col if (len(entity_pks) == 1 and has_year) else name_col
 
-    # ---------------- (1) So sánh 2 thực thể ----------------
-    if len(set(entity_pks)) == 2 and is_cmp and not (is_max or is_min):
+    # ---------------- (1) So sánh 2..N thực thể ----------------
+    n_ent = len(set(entity_pks))
+    if 2 <= n_ent <= _max_compare(cfg) and is_cmp and not (is_max or is_min):
         if (not measures and _default_measure(comp, numeric)
                 and not _has_unknown_phrase(q, df_full, cfg, extra_stopwords)):
             measures = [_default_measure(comp, numeric)]
@@ -325,8 +328,9 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
         if len(measures) != 1:
             return None
         meas = measures[0]
-        return _compare_two(df_full, cfg, q, entity_pks, meas, years, group_vals, comp,
-                            name_col, pk, gcol, year_col, labels, notes, finish, max_rows)
+        cmp_fn = _compare_two if n_ent == 2 else _compare_many        # 2 thực thể: giữ NGUYÊN đầu ra cũ
+        return cmp_fn(df_full, cfg, q, list(dict.fromkeys(entity_pks)), meas, years, group_vals, comp,
+                      name_col, pk, gcol, year_col, labels, notes, finish, max_rows)
 
     # ---------------- (2) Cao nhất / thấp nhất ----------------
     if (is_max or is_min) and not (is_max and is_min):
@@ -501,6 +505,93 @@ def _extreme(d, cfg, meas, target, is_max, years, gcol, group_vals, name_col, ye
     return finish("max" if is_max else "min", text)
 
 
+def _max_compare(cfg: dict) -> int:
+    v = (cfg.get("comparison_defaults") or {}).get("max_compare_entities", DEFAULT_MAX_COMPARE_ENTITIES)
+    try:
+        return max(2, int(v))
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_COMPARE_ENTITIES
+
+
+def _compare_many(df_full, cfg, q, entity_pks, meas, years, group_vals, comp, name_col, pk,
+                  gcol, year_col, labels, notes, finish, max_rows):
+    """[G2c] So sánh >= 3 thực thể — cùng quy tắc với _compare_two (đọc registry: cột đo, cột năm, group_column,
+    cross_entity_exclude_nonnull), không có gì riêng của 1 bảng. Mỗi (năm, nhóm): liệt kê giá trị NGUYÊN VĂN từng
+    thực thể, nêu cao nhất / thấp nhất + chênh lệch; dòng bị loại trừ ghi rõ lý do và không xếp hạng; thiếu dữ liệu
+    nói rõ. Không chắc -> None (caller dùng đường cũ)."""
+    d = df_full[df_full[pk].astype(str).isin(entity_pks)]
+    if years and year_col in d.columns:
+        d = d[d[year_col].astype("Int64").isin(years)]
+    if gcol and group_vals:
+        d = d[d[gcol].astype(str).isin(group_vals)]
+    if d.empty:
+        return None
+    names = {}
+    for p in entity_pks:
+        nm = d[d[pk].astype(str) == p][name_col].dropna().astype(str)
+        if not len(nm):      # [G2c] không có dòng trong năm/nhóm được hỏi -> lấy tên từ toàn bảng (không hiện mã trần)
+            nm = df_full[df_full[pk].astype(str) == p][name_col].dropna().astype(str).iloc[::-1]
+        names[p] = nm.iloc[0] if len(nm) else p
+    dup = {n for n in names.values() if list(names.values()).count(n) > 1}
+    names = {p: (f"{n} (mã {p})" if n in dup else n) for p, n in names.items()}   # trùng tên hiển thị -> kèm mã
+    keys = [c for c in (year_col, gcol) if c and c in d.columns]
+    excl_cols = [c for c in (comp.get("cross_entity_exclude_nonnull") or []) if c in d.columns
+                 and not any(_contains_word(q, p) for p in _label_phrases(labels.get(c, c)))]
+    pairs = list(d.groupby(keys, sort=True)) if keys else [((), d)]
+    if len(pairs) > max_rows:
+        return None
+    lines, tops, skipped = [], [], False
+    for key, g in pairs:
+        key = key if isinstance(key, tuple) else (key,)
+        ctx = " · ".join(_fmt(k) for k in key)
+        vals, parts = {}, []
+        for p in entity_pks:
+            rows = g[g[pk].astype(str) == p]
+            ok = rows
+            for c in excl_cols:
+                if len(ok):          # [G2c] DataFrame rỗng + mask rỗng -> pandas hiểu là chọn cột -> KeyError
+                    ok = ok[ok[c].map(_is_empty).astype(bool)]
+            if not ok[meas].dropna().empty:
+                vals[p] = float(ok[meas].dropna().iloc[0])
+                parts.append(f"{names[p]} {_fmt(vals[p])}")
+            elif not rows[meas].dropna().empty:
+                r = rows.dropna(subset=[meas]).iloc[0]
+                why = "; ".join(str(r[c]) for c in excl_cols if not _is_empty(r[c]))
+                parts.append(f"{names[p]} {_fmt(r[meas])}" + (f" ({why} — không so trực tiếp)" if why else ""))
+                skipped = True
+            else:
+                parts.append(f"{names[p]} không có dữ liệu")
+        if not vals:
+            continue
+        verdict = ""
+        if len(vals) >= 2:
+            hi_v, lo_v = max(vals.values()), min(vals.values())
+            his = [names[p] for p in entity_pks if vals.get(p) == hi_v]
+            los = [names[p] for p in entity_pks if vals.get(p) == lo_v]
+            if hi_v == lo_v:
+                verdict = " → bằng nhau"
+            else:
+                verdict = (f" → cao nhất **{', '.join(his)}**, thấp nhất **{', '.join(los)}** "
+                           f"(chênh {_fmt(round(hi_v - lo_v, 2))})")
+                tops.append(tuple(his))
+        lines.append(f"- {ctx + ': ' if ctx else ''}{' — '.join(parts)}{verdict}")
+    if not lines:
+        return None
+    lab = _label(labels, meas).lower()
+    if tops and len(set(tops)) == 1 and len(tops[0]) == 1:
+        head = f"**{tops[0][0]}** có {lab} cao nhất" + (" ở mọi mục so được" if len(tops) > 1 else "")
+    elif tops:
+        head = f"Kết quả so sánh {lab} khác nhau theo từng " + (" và ".join(_label(labels, k).lower() for k in keys) or "mục")
+    else:
+        head = f"Không có mục nào so sánh trực tiếp được {lab}"
+    if keys:
+        head += " (ghép cùng " + " và ".join(_label(labels, k).lower() for k in keys) + ")"
+    head += ":"
+    if skipped and comp.get("cross_entity_exclude_note"):
+        notes.append(comp["cross_entity_exclude_note"])
+    return finish("compare", head + "\n\n" + "\n".join(lines))
+
+
 def _compare_two(df_full, cfg, q, entity_pks, meas, years, group_vals, comp, name_col, pk,
                  gcol, year_col, labels, notes, finish, max_rows):
     """So sánh 2 thực thể: ghép cặp CÙNG năm, CÙNG nhóm (phương thức); bỏ dòng loại trừ
@@ -515,6 +606,8 @@ def _compare_two(df_full, cfg, q, entity_pks, meas, years, group_vals, comp, nam
     names = {}
     for p in entity_pks:
         nm = d[d[pk].astype(str) == p][name_col].dropna().astype(str)
+        if not len(nm):      # [G2c] không có dòng trong năm/nhóm được hỏi -> lấy tên từ toàn bảng (không hiện mã trần)
+            nm = df_full[df_full[pk].astype(str) == p][name_col].dropna().astype(str).iloc[::-1]
         names[p] = nm.iloc[0] if len(nm) else p
     keys = [c for c in (year_col, gcol) if c and c in d.columns]
     excl_cols = [c for c in (comp.get("cross_entity_exclude_nonnull") or []) if c in d.columns
@@ -531,7 +624,8 @@ def _compare_two(df_full, cfg, q, entity_pks, meas, years, group_vals, comp, nam
             rows = g[g[pk].astype(str) == p]
             ok = rows
             for c in excl_cols:
-                ok = ok[ok[c].map(_is_empty)]
+                if len(ok):          # [G2c] DataFrame rỗng + mask rỗng -> pandas hiểu là chọn cột -> KeyError
+                    ok = ok[ok[c].map(_is_empty).astype(bool)]
             if not ok[meas].dropna().empty:
                 vals[p] = float(ok[meas].dropna().iloc[0])
             elif not rows[meas].dropna().empty:

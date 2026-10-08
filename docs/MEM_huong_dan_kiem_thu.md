@@ -72,5 +72,65 @@ Admin (8924, sau khi 8924 được restart với code L0b): duyệt thử 1 câu
 - FAQ log: các câu đã gõ ở mục 1 (không eval) → tab Câu hỏi thường gặp → tìm → Xóa.
 - Không tạo dữ liệu mới nào khác ở L0.
 
-## 3. M0–M3
-(Sẽ bổ sung khi làm các đợt module memory: hội thoại nối tiếp, đăng nhập, lịch sử, xuất/xóa dữ liệu, khách.)
+## 3. M0 + M1 — nhớ ngữ cảnh hội thoại (bản xem trước trên 8924, CHƯA lên production)
+
+Chuẩn bị: tunnel như mục 0 → mở `http://127.0.0.1:8924/chat.html`. Từ M0, trang ở 8924 dùng `frontend_dev/` và TỰ gọi
+8923 (không cần sửa ô Chat API URL; nếu trước đây đã nhập thì xóa ô đó về trống). 8019 (production) vẫn dùng `frontend/` cũ.
+Mỗi hội thoại: bấm **+ Cuộc trò chuyện mới** trước câu đầu (để có phiên mới). Câu được giải ngữ cảnh có dòng nhỏ
+**"🔎 Hiểu câu hỏi là: …"** dưới câu trả lời.
+
+| # | Gõ lần lượt (cùng 1 cuộc trò chuyện) | Mong đợi ở câu cuối | OK/Lỗi |
+|---|---|---|---|
+| 1 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `còn năm 2023 thì sao?` | 36.5; 🔎 "Điểm chuẩn ngành Ngôn ngữ Anh năm 2023" | ☐ OK ☐ Lỗi |
+| 2 | (tiếp #1) `2025?` | 26.51 | ☐ OK ☐ Lỗi |
+| 3 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `thế còn phương thức XTKH1?` | 26.44 | ☐ OK ☐ Lỗi |
+| 4 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `còn ngành Marketing?` | 27.78 (Marketing 2024) | ☐ OK ☐ Lỗi |
+| 5 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `còn chỉ tiêu thì sao?` | 150 | ☐ OK ☐ Lỗi |
+| 6 | `Thầy Nguyễn Trung Tuấn là ai?` → `thầy ấy dạy môn gì?` | Cơ sở dữ liệu, Hệ quản trị CSDL… | ☐ OK ☐ Lỗi |
+| 7 | `Số điện thoại của TS. Nguyễn Quang Huy trường Công nghệ` → `kinh nghiệm làm việc của thầy ấy` | đúng người trường Công nghệ (03/2019 – nay… Khoa Toán Kinh tế) — có 3 người trùng tên | ☐ OK ☐ Lỗi |
+| 8 | (tiếp #7) `email của thầy` | email của đúng thầy đó | ☐ OK ☐ Lỗi |
+| 9 | `Thầy Nguyễn Trung Tuấn là ai?` → `kể thêm đi` | thông tin thầy Tuấn, không "Không tìm thấy" | ☐ OK ☐ Lỗi |
+| 10 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2025` → `còn CNTT thì sao?` | 25.89 + nhãn "✓ đã được cán bộ nhà trường duyệt" (K2 qua câu nối tiếp) | ☐ OK ☐ Lỗi |
+| 11 | `Ngành nào có điểm chuẩn cao nhất năm 2024?` → `còn năm 2025?` | Thương mại điện tử 28.83 | ☐ OK ☐ Lỗi |
+| 12 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `chỉ tiêu bao nhiêu?` | 150 (câu "mềm" gắn ngành đang nói) | ☐ OK ☐ Lỗi |
+| 13 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `đăng ký học thêm môn thế nào` | KHÔNG có dòng 🔎 (câu độc lập, không nối nhầm) | ☐ OK ☐ Lỗi |
+| 14 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `cho em hỏi thêm về học bổng` | KHÔNG có dòng 🔎 | ☐ OK ☐ Lỗi |
+| 15 | `Thầy Nguyễn Trung Tuấn là ai?` → `cô ấy dạy môn gì?` | KHÔNG gán cho thầy Tuấn (danh xưng khác) | ☐ OK ☐ Lỗi |
+| 16 | `Thầy Nguyễn Trung Tuấn là ai?` → `địa chỉ nhà riêng của thầy ấy` | từ chối PII | ☐ OK ☐ Lỗi |
+| 17 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `còn trường Bách Khoa thì sao?` | từ chối trường khác | ☐ OK ☐ Lỗi |
+| 18 | Cuộc trò chuyện MỚI: `còn năm 2024 thì sao?` | không có dòng 🔎 (chưa có ngữ cảnh) | ☐ OK ☐ Lỗi |
+
+Ghi chú: câu gõ từ giao diện (không eval) vẫn vào FAQ log thật, ghi theo câu ĐÃ GIẢI (vd "Điểm chuẩn ngành Ngôn ngữ Anh
+năm 2023"). Dọn: `.venv/bin/python scripts/c3_delete_faq.py --groups "" --new-since <thời điểm bắt đầu thử>` (xem trước) → `--apply`.
+
+## 3b. G1 — câu hỏi về 1 người (8924, cùng cách mở như mục 3)
+| # | Gõ | Mong đợi | OK/Lỗi |
+|---|---|---|---|
+| 1 | `thầy phạm thảo` → `thầy bao nhiêu tuổi` | nói rõ CHƯA có thông tin về tuổi của thầy Phạm Thảo (không nhắc người khác); 🔎 "thầy Phạm Thảo bao nhiêu tuổi" | ☐ OK ☐ Lỗi |
+| 2 | `TS. Nguyễn Quang Huy trường Công nghệ sinh năm nào` | chưa có thông tin năm sinh (không lấy năm nhận học vị thay) | ☐ OK ☐ Lỗi |
+| 3 | `Quê quán của thầy Nguyễn Trung Tuấn` | chưa có thông tin quê quán | ☐ OK ☐ Lỗi |
+| 4 | `Bùi Đức Thọ có học hàm học vị gì?` | Học vị Tiến sĩ + Học hàm Phó giáo sư (trước chỉ có học vị) | ☐ OK ☐ Lỗi |
+| 5 | `Bùi Cẩm Vân có phải là Trưởng khoa không?` | không phải — là Giảng viên (Hạng III), Khoa QTKD | ☐ OK ☐ Lỗi |
+| 6 | `Email của thầy Phạm Thảo` · `Số điện thoại của TS. Nguyễn Quang Huy trường Công nghệ` | trả ngay (~0,3 s): thaop@neu.edu.vn · 0917561985 | ☐ OK ☐ Lỗi |
+| 7 | `Thầy Nguyễn Trung Tuấn là ai?` · `Ai là Hiệu trưởng Trường Công nghệ?` | như trước | ☐ OK ☐ Lỗi |
+
+## 3c. G2 + G2b — kiểm tra sẵn sàng khi đưa bảng vào; câu ngành có tên khó (8924)
+⚠️ 8924 dùng CHUNG dữ liệu với production: **chỉ bấm "🔎 Kiểm tra sẵn sàng", KHÔNG bấm Áp dụng / Lưu.**
+| # | Làm | Mong đợi | OK/Lỗi |
+|---|---|---|---|
+| 1 | Tab bảng → tải `data/processed/tables_staging/g2test_phongban.csv` (khóa `ma_phong`) → phân tích | form điền sẵn: loại bảng "thực thể", nhãn gợi ý tách từ tên cột ("Gio Lam Viec"…) | ☐ OK ☐ Lỗi |
+| 2 | Để trống vài nhãn, không tick "Đã xác nhận PII" → Kiểm tra sẵn sàng | bảng kiểm báo thiếu nhãn + PII, không chạy thử; nút Áp dụng bị chặn | ☐ OK ☐ Lỗi |
+| 3 | Điền nhãn tiếng Việt cho mọi cột, cột tên `ten_phong`, danh từ "trung tâm", tick PII → Kiểm tra | ĐẠT 100% (~75 câu), có vài câu mẫu | ☐ OK ☐ Lỗi |
+| 4 | Sửa 1 ô bất kỳ sau khi ĐẠT | kết quả ĐẠT mất hiệu lực, phải kiểm tra lại | ☐ OK ☐ Lỗi |
+| 5 | Sửa metadata bảng `giangvien` → Kiểm tra (KHÔNG Lưu) | báo thiếu loại bảng + nhãn `degree_year`, `academic_title_year`; cảnh báo 48 dòng trống email | ☐ OK ☐ Lỗi |
+| 6 | Tự động: `.venv/bin/python tests/eval/g2_e2e.py` | `TỔNG: PASS 9/9` | ☐ OK ☐ Lỗi |
+| 7 | Chat 8924: `Quản trị điều hành thông minh (E-SOM) điểm chuẩn 2026` · `điểm chuẩn E-SOM 2025` | 25.8 · 25.1 (trả ngay) | ☐ OK ☐ Lỗi |
+| 8 | `Định phí Bảo hiểm & Quản trị rủi ro (Actuary) EP02 điểm chuẩn 2025` · `Actuary điểm chuẩn 2025` | chỉ Actuary 25.5 (không ra Bảo hiểm) | ☐ OK ☐ Lỗi |
+| 9 | `Khởi nghiệp và phát triển kinh doanh (BBAE) điểm chuẩn 2025` · `điểm chuẩn BBAE 2026` | 24.92 · 25.22 | ☐ OK ☐ Lỗi |
+| 10 | `Điểm chuẩn phương thức Chuẩn của ngành Luật từ năm 2021 đến năm 2024` | đủ 4 năm, chỉ dòng Chuẩn | ☐ OK ☐ Lỗi |
+| 11 | `Điểm chuẩn XTKH1 ngành Kiểm toán năm 2024` · `… năm 2025` | 28.37 · "không có XTKH1 năm 2025, chỉ có 2022–2024" | ☐ OK ☐ Lỗi |
+| 12 | `So sánh điểm chuẩn năm 2025 của ngành Thương mại điện tử và Quản lý công` | so sánh được (trước: bị từ chối "trường khác") | ☐ OK ☐ Lỗi |
+| 13 | `Quản trị khách sạn** điểm chuẩn 2017` · `Quản trị khách sạn điểm chuẩn 2017` | POHE1 31 · cả 2 chương trình (26 và 31) | ☐ OK ☐ Lỗi |
+
+## 4. M2–M3
+(Sẽ bổ sung: đăng ký/đăng nhập, sai 5 lần, đăng xuất, lịch sử, xóa, xuất dữ liệu, khách hỏi câu nối tiếp.)

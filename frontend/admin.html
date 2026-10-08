@@ -225,6 +225,12 @@
         <div id="csv-cheo-list" class="files-list"></div>
       </div>
 
+      <!-- [G2] Kiểm tra sẵn sàng: bắt buộc ĐẠT trước khi Áp dụng -->
+      <div class="col-picker-group" style="margin-top:14px">
+        <div class="col-picker-title">🔎 Kiểm tra sẵn sàng <span class="hint">— hệ thống tự sinh câu hỏi từ chính dữ liệu và chạy thử chatbot (không gọi LLM). Phải ĐẠT mới được Áp dụng.</span></div>
+        <button type="button" onclick="runReadiness('csvmeta')">🔎 Kiểm tra sẵn sàng</button>
+        <div id="csvmeta-readiness" style="margin-top:8px"></div>
+      </div>
       <button onclick="applyStructuredDecisions()" class="btn-primary" id="csv-apply-btn" style="margin-top:14px">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
         Áp dụng quyết định &amp; ghi vào production
@@ -2718,6 +2724,11 @@ async function loadTableConfig(modal, name){
       cột nào là <b>PII cần ẩn</b>, và <b>nhãn tiếng Việt</b> của từng cột để model đọc hiểu.
     </div>
     <div id="editmeta-root"></div>
+    <div class="col-picker-group" style="margin-top:10px">
+      <div class="col-picker-title">🔎 Kiểm tra sẵn sàng <span class="hint">— bắt buộc ĐẠT với cấu hình mới trước khi Lưu</span></div>
+      <button type="button" onclick="runReadiness('editmeta')">🔎 Kiểm tra sẵn sàng</button>
+      <div id="editmeta-readiness" style="margin-top:8px"></div>
+    </div>
     <button class="btn-primary" id="editmeta-save-btn" style="margin-top:10px">
       ${ICON.save} Lưu cấu hình
     </button>
@@ -2739,11 +2750,17 @@ async function loadTableConfig(modal, name){
     return;
   }
 
+  window.__trdTable = window.__trdTable || {};
+  window.__trdTable.editmeta = name;
   const saveBtn = panel.querySelector('#editmeta-save-btn');
   if(saveBtn) saveBtn.onclick = () => saveTableConfig(name);
 }
 
 async function saveTableConfig(name){
+  if(!window.__trdPass.editmeta){
+    alert('Cần bấm "🔎 Kiểm tra sẵn sàng" và ĐẠT với cấu hình mới trước khi Lưu.');
+    return;
+  }
   const metadata = collectMetadataFrom('editmeta');
   if(!metadata.description){ alert('Nhập mô tả bảng trước khi lưu.'); return; }
   const status = document.getElementById('editmeta-save-status');
@@ -3137,6 +3154,8 @@ let csvMetadata = {};
 
 function renderCsvReview(result){
   csvAnalyzeResult = result;
+  window.__trdPass.csvmeta = null;               // [G2] file mới -> phải kiểm tra sẵn sàng lại
+  const _rb = document.getElementById('csvmeta-readiness'); if(_rb) _rb.innerHTML = '';
   csvThayDoiActions = {}; csvCheoActions = {};
   csvMetadata = {description: '', name_columns: [], role_columns: [], group_columns: [],
                  pii_columns: [], hidden_columns: [], has_related_text_corpus: false, extra_instructions: ''};
@@ -3174,6 +3193,7 @@ function renderCsvReview(result){
       true,
       result.dtype_info || {}          // ← THÊM ĐỐI SỐ THỨ 6
     );
+    setTimeout(suggestNewTableMeta, 0);        // [G2] gợi ý loại bảng + nhãn cột (tách tên cột)
   } else {
     metaSection.style.display = 'none';
   }
@@ -3284,6 +3304,12 @@ function collectCatFilters(prefix){
 function renderMetadataFormInto(prefix, cols, distinctValues, existing, showRecheck, dtypeSuggest){
   const root = document.getElementById(`${prefix}-root`);
   if(!root) return;
+  // [G2] sửa bất kỳ ô nào sau khi kiểm tra -> kết quả ĐẠT hết hiệu lực (server cũng chặn theo dấu vân tay)
+  if(!root.dataset.trdBound){
+    const inval = () => { if(window.__trdPass) window.__trdPass[prefix] = null; };
+    root.addEventListener('input', inval); root.addEventListener('change', inval);
+    root.dataset.trdBound = '1';
+  }
   existing = existing || {};
   distinctValues = distinctValues || {};
   dtypeSuggest = dtypeSuggest || {};        
@@ -3295,6 +3321,25 @@ function renderMetadataFormInto(prefix, cols, distinctValues, existing, showRech
     <div class="banner banner-info">Các thông tin dưới đây quyết định chatbot có tra được bảng này không, có ẩn được dữ liệu nhạy cảm không, và có đối chiếu được với văn bản không.</div>
     <label style="display:block;margin:8px 0 4px">Mô tả bảng (chatbot dùng để biết KHI NÀO nên tra bảng này) <span style="color:var(--adm-danger)">*</span></label>
     <textarea id="${prefix}-description" placeholder="vd: Danh sách giảng viên: họ tên, học hàm/học vị, chức vụ, đơn vị công tác, liên hệ." style="width:100%;min-height:50px;padding:6px 8px;border:1px solid var(--adm-border);border-radius:5px;font-family:inherit">${escHtml(existing.description||'')}</textarea>
+    <div class="col-picker-group" style="margin-top:10px">
+      <div class="col-picker-title">Thông tin bắt buộc để chatbot trả lời được <span class="hint">— [G2]</span></div>
+      <label style="display:block;margin:6px 0 2px">Loại bảng <span style="color:var(--adm-danger)">*</span></label>
+      <select id="${prefix}-kind" style="padding:5px">
+        <option value="">— chọn —</option>
+        ${[['nguoi','Người — 1 dòng / 1 người (giảng viên, cán bộ…)'],['thuc_the','Thực thể — 1 dòng / 1 thực thể (phòng ban, học phần…)'],
+           ['chuoi_thoi_gian','Theo thời gian — nhiều dòng / 1 thực thể theo năm (điểm chuẩn ngành…)']].map(([v,t]) =>
+          `<option value="${v}" ${existing.table_kind===v?'selected':''}>${t}</option>`).join('')}
+      </select>
+      <label style="display:block;margin:8px 0 2px">Danh từ chỉ loại thực thể <span class="hint">(cách nhau dấu phẩy; vd: ngành, chuyên ngành — bắt buộc với bảng thực thể/theo thời gian; để chatbot hiểu "ngành đó", "còn ngành X")</span></label>
+      <input id="${prefix}-entity-nouns" value="${escHtml((existing.entity_nouns||[]).join(', '))}" style="width:100%;padding:5px">
+      <label style="display:block;margin:8px 0 2px">Cột năm <span class="hint">(bảng theo thời gian; để trống = tự nhận)</span></label>
+      <select id="${prefix}-year-col" style="padding:5px"><option value="">(tự nhận)</option>
+        ${cols.map(c => `<option value="${escHtml(c)}" ${existing.year_column===c?'selected':''}>${escHtml(c)}</option>`).join('')}</select>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-top:8px">
+        <input type="checkbox" id="${prefix}-pii-confirmed" ${existing.pii_confirmed?'checked':''}>
+        Tôi đã kiểm tra và đánh dấu đủ cột dữ liệu cá nhân (🔒 PII) và cột ẩn <span style="color:var(--adm-danger)">*</span>
+      </label>
+    </div>
     <div id="${prefix}-columns-pickers"></div>
     <div class="col-picker-group" style="margin-top:14px">
       <div class="col-picker-title">Cấu hình từng cột
@@ -3303,9 +3348,10 @@ function renderMetadataFormInto(prefix, cols, distinctValues, existing, showRech
       <div class="col-editor-wrap">
         <table class="col-editor" id="${prefix}-col-editor">
           <thead><tr>
-            <th style="width:20%">Cột gốc</th>
-            <th style="width:30%">Nhãn / ý nghĩa (tiếng Việt)</th>
-            <th style="width:14%">Kiểu dữ liệu</th>
+            <th style="width:16%">Cột gốc</th>
+            <th style="width:24%">Nhãn / ý nghĩa (tiếng Việt) *</th>
+            <th style="width:20%">Từ đồng nghĩa <span class="hint">(phẩy)</span></th>
+            <th style="width:12%">Kiểu dữ liệu</th>
             <th style="width:12%;text-align:center">🔒 PII</th>
             <th style="width:12%;text-align:center">🙈 Ẩn</th>
           </tr></thead>
@@ -3322,6 +3368,9 @@ function renderMetadataFormInto(prefix, cols, distinctValues, existing, showRech
                 <td><input type="text" class="col-label-input"
                           value="${escHtml(label)}"
                           placeholder="vd: Họ tên giảng viên"></td>
+                <td><input type="text" class="col-syn-input"
+                          value="${escHtml(((existing.column_synonyms||{})[c]||[]).join(', '))}"
+                          placeholder="vd: sđt, điện thoại"></td>
                 <td>
                   <select class="col-dtype-select" data-col="${escHtml(c)}">
                     ${['string','int','float','bool'].map(t =>
@@ -3398,6 +3447,7 @@ function collectMetadataFrom(prefix){
   ).map(el => el.value);
 
   const columnLabels = {};
+  const columnSynonyms = {};
   const piiCols = [];
   const hiddenCols = [];
   document.querySelectorAll(`#${prefix}-col-editor tbody tr`).forEach(tr => {
@@ -3405,6 +3455,8 @@ function collectMetadataFrom(prefix){
     if(!col) return;
     const label = (tr.querySelector('.col-label-input')?.value || '').trim();
     if(label) columnLabels[col] = label;
+    const syn = (tr.querySelector('.col-syn-input')?.value || '').split(',').map(x => x.trim()).filter(Boolean);
+    if(syn.length) columnSynonyms[col] = syn;
     if(tr.querySelector('.col-pii-check')?.checked)    piiCols.push(col);
     if(tr.querySelector('.col-hidden-check')?.checked) hiddenCols.push(col);
   });
@@ -3428,6 +3480,12 @@ function collectMetadataFrom(prefix){
     categorical_filters:    collectCatFilters(prefix),
     has_related_text_corpus: document.getElementById(`${prefix}-has-rag`).checked,
     extra_instructions:      document.getElementById(`${prefix}-extra-instructions`).value.trim(),
+    // [G2]
+    table_kind:   document.getElementById(`${prefix}-kind`)?.value || '',
+    entity_nouns: (document.getElementById(`${prefix}-entity-nouns`)?.value || '').split(',').map(x => x.trim()).filter(Boolean),
+    column_synonyms: columnSynonyms,
+    year_column:  document.getElementById(`${prefix}-year-col`)?.value || '',
+    pii_confirmed: !!document.getElementById(`${prefix}-pii-confirmed`)?.checked,
   };
 }
 
@@ -3509,9 +3567,76 @@ function bulkSetThayDoi(action){
   });
 }
 
+// ============ [G2] KIỂM TRA SẴN SÀNG ============
+window.__trdPass = {};
+function _trdBody(prefix){
+  if(prefix === 'editmeta'){
+    return {mode: 'existing', table_name: (window.__trdTable||{}).editmeta, metadata: collectMetadataFrom('editmeta')};
+  }
+  const r = csvAnalyzeResult || {};
+  return {mode: 'upload', table_name: r.table_name, staging_token: r.staging_token, key_cols: r.key_cols,
+          metadata: r.bang_moi ? collectMetadataFrom('csvmeta') : null};
+}
+async function runReadiness(prefix){
+  const box = document.getElementById(prefix + '-readiness');
+  const body = _trdBody(prefix);
+  if(!body.table_name){ box.textContent = 'Chưa có bảng để kiểm tra.'; return; }
+  box.innerHTML = '<span class="spinner"></span>Đang sinh câu hỏi từ dữ liệu và chạy thử chatbot...';
+  window.__trdPass[prefix] = null;
+  const c = getCfg();
+  let d;
+  try{
+    const rr = await fetch(c.adminUrl + '/admin/table-readiness', {method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-API-Key': c.apiKey}, body: JSON.stringify(body)});
+    d = await rr.json();
+    if(!rr.ok && !d.checklist){ box.innerHTML = `<div class="banner banner-error">Lỗi: ${escHtml(d.error || d.message || rr.status)}</div>`; return; }
+  }catch(e){ box.innerHTML = `<div class="banner banner-error">Lỗi: ${escHtml(e.message)}</div>`; return; }
+  let html = '<ul style="margin:4px 0 6px 18px;padding:0">' + (d.checklist || []).map(i =>
+    `<li style="color:${i.ok ? 'var(--adm-ok)' : 'var(--adm-danger)'}">${i.ok ? '✓' : '✗'} ${escHtml(i.msg)}</li>`).join('') + '</ul>';
+  (d.warnings || []).forEach(w => { html += `<div class="banner banner-warn" style="font-size:12px">${escHtml(w)}</div>`; });
+  const rd = d.readiness;
+  if(rd && rd.ok){
+    const pct = Math.round((rd.score || 0) * 1000) / 10;
+    html += `<div class="banner ${d.pass ? 'banner-ok' : 'banner-error'}"><b>${d.pass ? 'ĐẠT' : 'CHƯA ĐẠT'}</b>: ${rd.passed}/${rd.total} câu đúng (${pct}% — ngưỡng ${Math.round(rd.threshold*100)}%)`
+      + ` · ${rd.n_entities} thực thể mẫu${rd.n_dup_names_skipped ? ` · bỏ qua ${rd.n_dup_names_skipped} tên trùng` : ''}</div>`;
+    if((rd.failures || []).length){
+      html += '<details open><summary>Câu chưa đạt (sửa nhãn / từ đồng nghĩa / dữ liệu rồi kiểm tra lại)</summary><table class="col-editor"><tr><th>Câu hỏi</th><th>Lý do</th></tr>'
+        + rd.failures.map(f => `<tr><td>${escHtml(f.q)}</td><td>${escHtml(f.reason)}</td></tr>`).join('') + '</table></details>';
+    }
+    if((rd.samples || []).length) html += `<div class="hint">Ví dụ câu đạt: ${rd.samples.map(x => escHtml(x.q)).join(' · ')}</div>`;
+  } else if(d.message || (rd && rd.error)){
+    html += `<div class="banner banner-warn">${escHtml(d.message || rd.error)}</div>`;
+  }
+  box.innerHTML = html;
+  if(d.pass) window.__trdPass[prefix] = d.fingerprint;
+}
+async function suggestNewTableMeta(){
+  const r = csvAnalyzeResult; if(!r || !r.bang_moi) return;
+  const c = getCfg();
+  try{
+    const rr = await fetch(c.adminUrl + '/admin/table-readiness', {method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-API-Key': c.apiKey},
+      body: JSON.stringify({mode: 'suggest', table_name: r.table_name, staging_token: r.staging_token, key_cols: r.key_cols})});
+    const d = await rr.json(); if(!d.ok) return;
+    const kind = document.getElementById('csvmeta-kind');
+    if(kind && !kind.value && d.table_kind) kind.value = d.table_kind;
+    const yc = document.getElementById('csvmeta-year-col');
+    if(yc && !yc.value && d.year_column) yc.value = d.year_column;
+    document.querySelectorAll('#csvmeta-col-editor tbody tr').forEach(tr => {
+      const inp = tr.querySelector('.col-label-input');
+      const sug = (d.column_labels_suggest || {})[tr.dataset.col];
+      if(inp && !inp.value && sug){ inp.value = sug; inp.style.background = 'rgba(234,179,8,.12)'; inp.title = 'Gợi ý tự động từ tên cột — hãy sửa thành tiếng Việt có dấu'; }
+    });
+  }catch(e){ console.warn('[G2] gợi ý metadata lỗi', e); }
+}
+
 async function applyStructuredDecisions(){
   if(!csvAnalyzeResult) return;
   const r = csvAnalyzeResult;
+  if(!window.__trdPass.csvmeta){
+    alert('Cần bấm "🔎 Kiểm tra sẵn sàng" và ĐẠT trước khi Áp dụng (sửa cấu hình sau khi kiểm tra thì phải kiểm tra lại).');
+    return;
+  }
   let metadata = null;
   if(r.bang_moi){
     metadata = collectMetadataFrom('csvmeta');

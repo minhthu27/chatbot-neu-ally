@@ -209,10 +209,13 @@ const ICONS = {
 // ============ CẤU HÌNH / DANH TÍNH ============
 // [N1] URL mặc định suy ra từ host đang mở trang (máy ngoài mạng không gọi nhầm
 // 127.0.0.1 của chính họ). Mở bằng file:// thì rơi về 127.0.0.1.
+// [M0] Trang mở từ bản thử 8924 -> gọi API bản thử 8923 (production 8019 -> 8018 như cũ).
+const PORT_MAP = {'8924': {8018: 8923, 8019: 8924}};
 function defaultUrl(port){
   const h = location.hostname;
-  if(!h) return 'http://127.0.0.1:' + port;
-  return (location.protocol === 'https:' ? 'https:' : 'http:') + '//' + h + ':' + port;
+  const p = (PORT_MAP[location.port] || {})[port] || port;
+  if(!h) return 'http://127.0.0.1:' + p;
+  return (location.protocol === 'https:' ? 'https:' : 'http:') + '//' + h + ':' + p;
 }
 function getCfg(){
   return {
@@ -441,7 +444,7 @@ async function submitDislike(){
   try{
     await fetch(c.chatUrl + '/feedback', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-API-Key': c.apiKey},
+      headers: {'Content-Type': 'application/json'},   // [M0] /feedback công khai: không gửi khóa admin
       body: JSON.stringify({
         question: m.question || '', answer: m.answer || '', reason,
         citations: m.citations || [],
@@ -479,7 +482,8 @@ async function handleSend(e){
   const c = getCfg();
   try{
     const r = await fetch(c.chatUrl + '/ask', {
-      method: 'POST', headers: {'Content-Type': 'application/json', 'X-API-Key': c.apiKey},
+      // [M0] /ask công khai: KHÔNG gửi khóa admin (X-API-Key) kèm câu hỏi
+      method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({prompt: q, session_id: currentSessionId || undefined,
                             user_name: c.userName || 'Khách', user_email: c.userEmail || ''})
     });
@@ -500,6 +504,11 @@ const html = safeHtml(rawHtml);   // ← sanitize ngay sau khi parse
         ? 'Bảng dữ liệu ' + (ct.table || '')
         : [ct.loai_van_ban, ct.so_hieu, ct.source_file].filter(Boolean).join(' - ')).filter(Boolean))];
       if(labels.length) citeHtml = '<div class="citations">Nguồn: ' + labels.map(escHtml).join(' · ') + '</div>';
+    }
+    // [M1] Câu nối tiếp đã được giải ngữ cảnh -> cho người hỏi thấy hệ thống hiểu câu là gì
+    if(data.meta && data.meta.resolved_question){
+      citeHtml = '<div class="citations" style="opacity:.8">🔎 Hiểu câu hỏi là: <i>' + escHtml(data.meta.resolved_question)
+               + '</i></div>' + citeHtml;
     }
     // [K2] Câu trả lời do admin duyệt -> gắn nhãn
     if(data.meta && data.meta.source === 'approved'){

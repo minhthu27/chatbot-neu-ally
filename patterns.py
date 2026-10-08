@@ -11,7 +11,8 @@ import re
 YEAR = re.compile(r"\b(20[12]\d)\b")
 
 # Khoảng năm dạng "2018-2022", "2018 - 2022", "2018 đến 2022", "giai đoạn 2018 tới 2022"
-YEAR_RANGE = re.compile(r"\b(20[12]\d)\s*(?:-|–|đến|tới)\s*(20[12]\d)\b")
+# [G2b] thêm "từ năm 2021 đến năm 2024", "2021 đến hết năm 2024", "2021 - 2024"
+YEAR_RANGE = re.compile(r"\b(20[12]\d)\s*(?:-|–|—|đến|tới|den|toi)\s*(?:(?:hết\s+)?năm\s+)?(20[12]\d)\b", re.IGNORECASE)
 
 # Mã ngành kiểu NEU: 7 chữ số, có thể kèm hậu tố "_1","_2" (nhóm xét tuyển)
 MANGANH_CODE = re.compile(r"\b7\d{6}(_\d+)?\b")

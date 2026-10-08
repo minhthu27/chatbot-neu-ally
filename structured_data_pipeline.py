@@ -426,6 +426,7 @@ def ap_dung_quyet_dinh_upload_web(table_name: str, decisions: dict) -> dict:
             "column_dtypes": {k: v for k, v in (meta.get("column_dtypes") or {}).items()
                                 if k in final_df.columns and v in ("string", "int", "float", "bool")},
             "extra_instructions": (meta.get("extra_instructions") or "").strip(),
+            **_g2_extra_meta(meta, list(final_df.columns)),
 
         }
         scd.save_registry(registry)
@@ -732,6 +733,26 @@ def doc_metadata_bang_web(table_name: str) -> dict:
             "dtype_info": dtype_info}
 
 
+def _g2_extra_meta(meta: dict, cols: list) -> dict:
+    """[G2] Khóa registry mới admin khai ở form: loại bảng, danh từ thực thể, từ đồng nghĩa cột, cột năm, xác nhận PII."""
+    out = {}
+    if meta.get("table_kind") in ("nguoi", "thuc_the", "chuoi_thoi_gian"):
+        out["table_kind"] = meta["table_kind"]
+    nouns = [str(x).strip() for x in (meta.get("entity_nouns") or []) if str(x).strip()]
+    if nouns:
+        out["entity_nouns"] = nouns
+    syn = {c: [str(x).strip() for x in v if str(x).strip()] for c, v in (meta.get("column_synonyms") or {}).items()
+           if c in cols and isinstance(v, list)}
+    syn = {c: v for c, v in syn.items() if v}
+    if syn:
+        out["column_synonyms"] = syn
+    if meta.get("year_column") in cols:
+        out["year_column"] = meta["year_column"]
+    if meta.get("pii_confirmed") is True:
+        out["pii_confirmed"] = True
+    return out
+
+
 def cap_nhat_metadata_bang_web(table_name: str, metadata: dict) -> dict:
     """Cập nhật CHỈ metadata (registry.json) của 1 bảng ĐÃ CÓ - KHÔNG đụng
     tới dữ liệu .csv. Tự backup registry.json trước khi ghi (phòng
@@ -770,6 +791,7 @@ def cap_nhat_metadata_bang_web(table_name: str, metadata: dict) -> dict:
             c: t for c, t in (metadata.get("column_dtypes") or {}).items()
             if c in cols and t in ("string", "int", "float", "bool")
         },
+        **_g2_extra_meta(metadata, cols),      # [G2] chỉ GHI ĐÈ khóa admin có gửi; khóa cũ (vd field_patterns) giữ nhờ **cfg
     }
     registry_path = scd.BASE / "registry.json"
     if registry_path.exists():

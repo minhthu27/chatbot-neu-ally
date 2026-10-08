@@ -93,5 +93,185 @@
     "table_expansion_max_tables": 2,
     "table_expansion_trailing_chunks": 2,
     "table_expansion_trailing_chars": 1000
+  },
+  "memory": {
+    "enable_memory": false,
+    "enable_llm_rewrite": false,
+    "guest_policy": "legacy",
+    "soft_followup_window_s": 600,
+    "followup": {
+      "demonstratives": [
+        "đó",
+        "này",
+        "ấy",
+        "kia",
+        "trên"
+      ],
+      "person_words": [
+        "thầy",
+        "cô",
+        "anh",
+        "chị",
+        "ông",
+        "bà",
+        "người",
+        "giảng viên"
+      ],
+      "generic_nouns": [
+        "khoa",
+        "trường",
+        "chương trình",
+        "văn bản",
+        "quy định",
+        "quyết định"
+      ],
+      "ellipsis_leads": [
+        "còn",
+        "thế còn",
+        "vậy còn",
+        "thế thì",
+        "còn với"
+      ],
+      "ellipsis_tails": [
+        "thì sao",
+        "thì thế nào",
+        "thì như thế nào",
+        "thì ra sao",
+        "thì sao nhỉ"
+      ],
+      "tail_max_content_words": 3,
+      "expand_phrases": [
+        "kể thêm",
+        "nói thêm",
+        "chi tiết hơn",
+        "cụ thể hơn",
+        "còn gì nữa",
+        "thêm thông tin",
+        "nói rõ hơn"
+      ],
+      "attribute_keywords": [
+        "học phí",
+        "điểm chuẩn",
+        "chỉ tiêu",
+        "tổ hợp môn",
+        "mã ngành",
+        "cơ hội việc làm",
+        "chương trình đào tạo"
+      ],
+      "slot_words": [
+        "năm",
+        "phương thức",
+        "xét tuyển",
+        "phương thức xét tuyển"
+      ],
+      "question_fillers": [
+        "bao nhiêu",
+        "là bao nhiêu",
+        "là gì",
+        "là ai",
+        "như thế nào",
+        "thế nào",
+        "ra sao",
+        "không",
+        "nhỉ",
+        "ạ",
+        "vậy",
+        "thì",
+        "của",
+        "cho",
+        "em",
+        "mình",
+        "hỏi",
+        "xem",
+        "đi",
+        "nhé",
+        "với",
+        "gì",
+        "là",
+        "có",
+        "được"
+      ],
+      "person_attribute_keywords": [
+        "số điện thoại",
+        "email",
+        "chức vụ",
+        "học vị",
+        "học hàm",
+        "đơn vị công tác",
+        "môn giảng dạy",
+        "kinh nghiệm",
+        "công bố khoa học",
+        "lĩnh vực nghiên cứu",
+        "kinh nghiệm làm việc",
+        "quá trình công tác",
+        "các môn giảng dạy",
+        "tuổi",
+        "năm sinh"
+      ],
+      "pronoun_replace_whole": [
+        "người"
+      ],
+      "person_word_conflicts": [
+        [
+          "thầy",
+          "cô"
+        ],
+        [
+          "anh",
+          "chị"
+        ],
+        [
+          "ông",
+          "bà"
+        ]
+      ],
+      "bare_person_words": [
+        "thầy",
+        "cô"
+      ],
+      "bare_person_max_content_words": 4
+    }
+  },
+  "single_person": {
+    "enable_scoped_llm": true,
+    "question_words_ignore": [
+      "ai",
+      "gì",
+      "nào",
+      "người nào",
+      "đó",
+      "này",
+      "vậy",
+      "nhỉ",
+      "ạ",
+      "không",
+      "hả",
+      "thế"
+    ]
+  },
+  "table_readiness": {
+    "enabled": true,
+    "min_score": 0.95,
+    "sample_n": 15
+  },
+  "matcher": {
+    "table_ops_stopwords": [
+      "phuong",
+      "thuc",
+      "xet",
+      "tuyen",
+      "ket",
+      "hop",
+      "truong",
+      "dai",
+      "hoc",
+      "neu",
+      "ktqd",
+      "diem",
+      "thi",
+      "thpt",
+      "chuan",
+      "sinh"
+    ]
   }
 }
