@@ -18,3 +18,4 @@ pytesseract  # CHỈ cần nếu dùng OCR_BACKEND=tesseract trong .env (pipelin
              # còn cần cài binary hệ thống riêng (không cài được qua pip):
              #   Ubuntu/Debian: sudo apt install tesseract-ocr tesseract-ocr-vie
              #   Windows: github.com/UB-Mannheim/tesseract/wiki (tick chọn Vietnamese)
+PyJWT==2.10.1

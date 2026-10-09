@@ -12,8 +12,20 @@
 </script>
 <link rel="stylesheet" href="css/common.css">
 <link rel="stylesheet" href="css/admin.css">
-<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="vendor/marked-9.1.2.min.js"></script>
+<script src="vendor/purify-3.1.6.min.js"></script>
+<!-- [M3] Chốt trang quản trị: khi chatbot bật đăng nhập, ẩn toàn bộ nội dung tới khi xác minh tài khoản vai trò admin -->
+<script>document.documentElement.classList.add('adm-locked');</script>
+<style>
+  html.adm-locked body > *:not(#adm-gate) { visibility: hidden; }
+  #adm-gate { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10000;
+    background: var(--bg, #0f1117); }
+  #adm-gate .gate-box { max-width: 420px; width: calc(100vw - 32px); background: var(--bg-elevated, #171a23);
+    border: 1px solid var(--border, #2a2e3a); border-radius: 12px; padding: 24px; text-align: left; }
+  #adm-gate h3 { margin: 0 0 8px; font-size: 18px; }
+  #adm-gate p { margin: 0 0 16px; color: var(--text-muted, #8b90a0); font-size: 13.5px; line-height: 1.55; }
+  #adm-gate .gate-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>
 </head>
 <body class="admin-shell">
 
@@ -40,6 +52,10 @@
     <div class="adm-nav-item" data-tab="gconfig">
       <div class="t1"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>Cấu hình chatbot</div>
       <div class="t2">Viết tắt · follow-up · từ khóa PII</div>
+    </div>
+    <div class="adm-nav-item" data-tab="users">
+      <div class="t1"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Người dùng &amp; thống kê</div>
+      <div class="t2">Tài khoản · phân vai trò · chỉ số sử dụng</div>
     </div>
   </div>
   <div class="adm-sidebar-foot">
@@ -227,8 +243,8 @@
 
       <!-- [G2] Kiểm tra sẵn sàng: bắt buộc ĐẠT trước khi Áp dụng -->
       <div class="col-picker-group" style="margin-top:14px">
-        <div class="col-picker-title">🔎 Kiểm tra sẵn sàng <span class="hint">— hệ thống tự sinh câu hỏi từ chính dữ liệu và chạy thử chatbot (không gọi LLM). Phải ĐẠT mới được Áp dụng.</span></div>
-        <button type="button" onclick="runReadiness('csvmeta')">🔎 Kiểm tra sẵn sàng</button>
+        <div class="col-picker-title"><span class="ico ico-scan"></span>Kiểm tra sẵn sàng <span class="hint">— hệ thống tự sinh câu hỏi từ chính dữ liệu và chạy thử chatbot (không gọi LLM). Phải ĐẠT mới được Áp dụng.</span></div>
+        <button type="button" onclick="runReadiness('csvmeta')"><span class="ico ico-scan"></span>Kiểm tra sẵn sàng</button>
         <div id="csvmeta-readiness" style="margin-top:8px"></div>
       </div>
       <button onclick="applyStructuredDecisions()" class="btn-primary" id="csv-apply-btn" style="margin-top:14px">
@@ -312,7 +328,7 @@
   <div class="hint" style="margin-bottom:14px">Theo dõi câu hỏi được hỏi nhiều và câu chatbot đã trả lời, để quyết định giữ / bổ sung tri thức RAG.</div>
   <!-- [A2] Danh sách câu trả lời đã duyệt (K2) -->
   <details id="k2-panel" class="k2-panel">
-    <summary><b>✅ Câu trả lời đã duyệt</b> <span id="k2-panel-counts" class="hint"></span></summary>
+    <summary><b><span class="ico ico-check-circle"></span>Câu trả lời đã duyệt</b> <span id="k2-panel-counts" class="hint"></span></summary>
     <div class="k2-panel-body">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
         <select id="k2-panel-filter">
@@ -333,7 +349,7 @@
     <select id="faq-status-filter"><option value="all">Tất cả trạng thái</option><option value="chua_sua">Chưa sửa</option><option value="da_sua">Đã sửa</option><option value="da_phu_hop">Đã phù hợp</option></select>
     <select id="faq-warning-filter">
       <option value="all">Tất cả mức độ</option>
-      <option value="yes">⚠️ Chỉ có cảnh báo</option>
+      <option value="yes">Chỉ có cảnh báo</option>
       <option value="no">Không có cảnh báo</option>
     </select>
     <select id="faq-page-size"><option value="20">20 / trang</option><option value="50">50 / trang</option></select>
@@ -371,6 +387,57 @@
     <span class="hint" id="gc-target" style="font-size:11.5px"></span>
   </div>
 </section>
+
+<!-- [M3] Người dùng: danh sách tài khoản, phân vai trò, khóa / mở khóa (cần đăng nhập vai trò admin + API Key) -->
+<section id="tab-users" class="tab-pane">
+  <h2>Người dùng &amp; thống kê</h2>
+  <div class="um-cards" id="um-cards"></div>
+  <div class="um-panel">
+    <div class="um-toolbar">
+      <div class="um-search"><span class="ico ico-search"></span><input id="um-q" type="search" placeholder="Tìm theo tên hoặc email"></div>
+      <select id="um-role-filter"><option value="">Tất cả vai trò</option></select>
+      <select id="um-status-filter"><option value="">Tất cả trạng thái</option><option value="active">Hoạt động</option>
+        <option value="suspended">Bị khóa</option><option value="pending">Chờ duyệt</option></select>
+      <button id="um-reload" title="Tải lại"><span class="ico ico-refresh"></span>Tải lại</button>
+    </div>
+    <div class="um-bulk" id="um-bulk" style="display:none">
+      <span id="um-bulk-n"></span>
+      <select id="um-bulk-role"><option value="">Đổi vai trò thành…</option></select>
+      <button id="um-bulk-lock" class="um-btn-danger">Khóa</button>
+      <button id="um-bulk-unlock" class="um-btn-ok">Mở khóa</button>
+      <button id="um-bulk-clear" class="btn-ghost">Bỏ chọn</button>
+    </div>
+    <div class="um-table-wrap">
+      <table class="um-table">
+        <thead><tr><th class="um-col-check"><input type="checkbox" id="um-check-all" aria-label="Chọn tất cả"></th>
+          <th>Người dùng</th><th>Vai trò</th><th>Trạng thái</th><th>Ngày tạo</th><th>Thao tác</th></tr></thead>
+        <tbody id="um-tbody"><tr><td colspan="6" class="um-empty">Đang tải…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="um-foot">
+      <div class="um-foot-left"><span id="um-range"></span>
+        <label>Số dòng <select id="um-size"><option>10</option><option>20</option><option>50</option><option>100</option></select></label></div>
+      <div class="um-pager" id="um-pager"></div>
+    </div>
+  </div>
+  <div class="hint" style="margin-top:10px">Đổi vai trò / khóa: người đó bị đăng xuất ngay và phải đăng nhập lại. Không tự hạ quyền
+    hay tự khóa chính mình; luôn còn ít nhất 1 quản trị viên. Mọi thao tác được ghi nhật ký (chỉ mã tài khoản).</div>
+<!-- [M3] Thống kê sử dụng: CHỈ số tổng hợp (Q15 — không đọc nội dung hội thoại), cần API Key admin -->
+<div class="ms-section" id="ms-section">
+  <div class="ms-head">
+    <div><h2 style="margin:0">Thống kê sử dụng</h2>
+      <div class="hint" id="ms-msg">Chỉ số tổng hợp — quản trị viên không xem được nội dung hội thoại.</div></div>
+    <button id="ms-reload"><span class="ico ico-refresh"></span>Tải lại</button>
+  </div>
+  <div class="um-cards" id="ms-cards"></div>
+  <div class="ms-grid">
+    <div class="um-panel ms-box"><h3>Tin nhắn theo ngày</h3><div id="ms-days" class="ms-bars"></div></div>
+    <div class="um-panel ms-box"><h3>Độ trễ theo đường xử lý</h3><div id="ms-lat"></div></div>
+    <div class="um-panel ms-box ms-wide"><h3>Sự kiện bảo mật <span class="hint" id="ms-window"></span></h3><div id="ms-sec" class="ms-sec"></div></div>
+  </div>
+</div>
+</section>
+
 
 </main>
 </div></div>
@@ -532,7 +599,7 @@ document.getElementById('config-modal').addEventListener('click', e => {
 function escHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 
 // ╔══════════════════════════════════════════════════════════════════════╗
-// ║ ⚠️  QUAN TRỌNG — ĐỌC TRƯỚC KHI SỬA BẤT KỲ MODAL NÀO                    ║
+// ║ !!  QUAN TRỌNG — ĐỌC TRƯỚC KHI SỬA BẤT KỲ MODAL NÀO                    ║
 // ║                                                                      ║
 // ║ safeHtml() STRIP mọi onclick="..." inline (vì FORBID_ATTR có onclick). ║
 // ║                                                                      ║
@@ -615,8 +682,11 @@ document.querySelectorAll('.adm-nav-item').forEach(btn => {
     if(btn.dataset.tab === 'feedback') { fbState.page = 1; loadFeedback(); }
     if(btn.dataset.tab === 'faq')      { faqState.page = 1; loadFaq(); loadApprovedPanel(); }
     if(btn.dataset.tab === 'gconfig')  loadGeneralConfig();
+    if(btn.dataset.tab === 'users')    { loadUsers(); loadMemStats(); }   // [M3] 1 tab: người dùng + thống kê
   };
 });
+
+// [M3] Người dùng + Thống kê sử dụng: xem khối <script> "[M3] QUẢN TRỊ NGƯỜI DÙNG" cuối trang
 
 // ============ SUBTABS ============
 document.querySelectorAll('.adm-subnav button').forEach(btn => {
@@ -1804,7 +1874,7 @@ async function openFileDetail(baseName, fileType, opts = {}){
   const footerHtml = showSaveAll ? `
     <span id="fd-saveall-status" class="hint" style="margin-right:auto"></span>
     <button id="fd-saveall-btn" style="background:#f59e0b;color:#1f2937;border-color:#f59e0b">
-      💾 Lưu tất cả (txt + metadata → generate → finalize)
+      <span class="ico ico-save"></span>Lưu tất cả (txt + metadata → generate → finalize)
     </button>` : '';
 
   // Chỉ thay modal SAU khi đã có dữ liệu mới (không chớp trắng), giữ đúng vị
@@ -2082,7 +2152,7 @@ async function saveMeta(bd, baseName){
     if(r.ok){
       let msg = 'Đã lưu lúc ' + new Date().toLocaleTimeString();
       if(d.note) msg += ' · ' + d.note;
-      if(d.n_cho_duyet) msg += ` · ⚠ ${d.n_cho_duyet} chunk mới/đã sửa đang CHỜ DUYỆT`;
+      if(d.n_cho_duyet) msg += ` · Lưu ý: ${d.n_cho_duyet} chunk mới/đã sửa đang CHỜ DUYỆT`;
       st.textContent = msg;
       // [FIX #6] Màu status đổi theo mức độ: có warning -> vàng, sạch -> xanh
       st.style.color = d.warning ? 'var(--adm-warn, #f59e0b)' : 'var(--adm-ok)';
@@ -2091,7 +2161,7 @@ async function saveMeta(bd, baseName){
       if(banner){
         if(d.warning){
           banner.innerHTML = `<div class="banner banner-warn" style="margin:0">
-            ⚠️ ${escHtml(d.warning)}
+            <span class="ico ico-alert"></span>${escHtml(d.warning)}
           </div>`;
           banner.style.display = 'block';
         } else {
@@ -2172,7 +2242,7 @@ async function saveAllModal(bd, baseName, txtResp, reviewResp){
     }
     const cascadeTxt = (d.cascade||[]).map(s => `${s.step}: ${s.ok ? 'OK' : 'LỖI'}`).join(' · ');
     st.textContent = 'Đã lưu tất cả ' + new Date().toLocaleTimeString() + ' · ' + cascadeTxt
-      + (d.n_cho_duyet ? ` · ⚠ ${d.n_cho_duyet} chunk đang CHỜ DUYỆT` : '');
+      + (d.n_cho_duyet ? ` · Lưu ý: ${d.n_cho_duyet} chunk đang CHỜ DUYỆT` : '');
     st.style.color = 'var(--adm-ok)';
     // Modal sắp làm mới → giữ thông báo bằng toast
     showToast(`"${baseName}": ${st.textContent}`, {kind: d.n_cho_duyet ? 'info' : 'ok', timeout: d.n_cho_duyet ? 0 : 8000});
@@ -2202,7 +2272,7 @@ async function saveMd(bd, baseName, stage, editorSel, statusSel){
       let msg = 'Đã lưu ' + new Date().toLocaleTimeString();
       (dd.cascade||[]).forEach(step => { msg += ` · ${step.step}: ${step.ok ? 'OK' : 'LỖI'}`; });
       if(dd.warning) msg += ' · ' + dd.warning;
-      if(dd.n_cho_duyet) msg += ` · ⚠ ${dd.n_cho_duyet} chunk mới/đã sửa đang CHỜ DUYỆT — cần Kiểm tra xung đột hoặc Xác nhận không có xung đột`;
+      if(dd.n_cho_duyet) msg += ` · Lưu ý: ${dd.n_cho_duyet} chunk mới/đã sửa đang CHỜ DUYỆT — cần Kiểm tra xung đột hoặc Xác nhận không có xung đột`;
       st.textContent = msg;
       st.style.color = (dd.cascade||[]).every(s=>s.ok) ? 'var(--adm-ok)' : 'var(--adm-danger)';
       if(stage === 'md' && (dd.cascade||[]).length){
@@ -2426,8 +2496,8 @@ async function openTableEditor(name, showAll, initialQuery){
   // ── Legend ──
   const legend = `<div class="banner banner-info" style="font-size:12.5px;line-height:1.9">
     <b>Chú thích cột:</b>
-    <span class="badge col-pii-legend">🔒 Cột bảo mật (PII)</span> không hiển thị cho người dùng ·
-    <span class="badge col-hidden-legend">🙈 Cột ẩn</span> cột nhiễu, không tra cứu
+    <span class="badge col-pii-legend"><span class="ico ico-lock"></span>Cột bảo mật (PII)</span> không hiển thị cho người dùng ·
+    <span class="badge col-hidden-legend"><span class="ico ico-eye-off"></span>Cột ẩn</span> cột nhiễu, không tra cứu
   </div>`;
 
   // ── Banner khi đang xem tất cả ──
@@ -2435,7 +2505,7 @@ async function openTableEditor(name, showAll, initialQuery){
   let viewBanner = '';
   if(showing_all){
     viewBanner = `<div class="banner banner-ok">
-      ✅ Đang xem <b>tất cả ${n_loaded}</b> dòng của bảng.
+      <span class="ico ico-check-circle"></span>Đang xem <b>tất cả ${n_loaded}</b> dòng của bảng.
     </div>`;
   } else if(n_total > n_loaded){
     viewBanner = `<div class="banner banner-info">
@@ -2448,7 +2518,7 @@ async function openTableEditor(name, showAll, initialQuery){
   if(showing_all){
     showAllBtnHtml = `<button id="tbl-showall-btn" disabled>✓ Đang xem tất cả</button>`;
   } else if(n_total > n_loaded){
-    showAllBtnHtml = `<button id="tbl-showall-btn" title="Tải tất cả ${n_total} dòng">👁 Xem tất cả (${n_total})</button>`;
+    showAllBtnHtml = `<button id="tbl-showall-btn" title="Tải tất cả ${n_total} dòng"><span class="ico ico-eye"></span>Xem tất cả (${n_total})</button>`;
   }
   // nếu n_total <= n_loaded (bảng nhỏ): không hiện nút — đã thấy hết rồi
 
@@ -2459,7 +2529,7 @@ async function openTableEditor(name, showAll, initialQuery){
       ${viewBanner}
       <div class="banner banner-warn">Bấm vào ô để sửa trực tiếp (ô đã sửa tô vàng) → <b>Lưu</b>. Tự backup + reload chatbot.</div>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-        <input id="tbl-search" type="search" placeholder="🔍 Tìm trong bảng (mã, tên, năm…) — gõ nhiều từ để lọc chính xác hơn"
+        <input id="tbl-search" type="search" placeholder="Tìm trong bảng (mã, tên, năm…) — gõ nhiều từ để lọc chính xác hơn"
                style="flex:1;padding:8px 10px;border-radius:6px">
         <span id="tbl-search-count" class="hint" style="white-space:nowrap"></span>
       </div>
@@ -2546,7 +2616,7 @@ async function openTableEditor(name, showAll, initialQuery){
     const statusEl = modal.querySelector('#tbl-status');
     if(statusEl){
       statusEl.innerHTML = `<span style="color:var(--adm-warn,#f59e0b)">
-        ⚠️ Đang xem ${n_loaded}/${n_total} dòng — bấm "Xem tất cả" để bật Lưu
+        <span class="ico ico-alert"></span>Đang xem ${n_loaded}/${n_total} dòng — bấm "Xem tất cả" để bật Lưu
       </span>`;
     }
   }
@@ -2725,8 +2795,8 @@ async function loadTableConfig(modal, name){
     </div>
     <div id="editmeta-root"></div>
     <div class="col-picker-group" style="margin-top:10px">
-      <div class="col-picker-title">🔎 Kiểm tra sẵn sàng <span class="hint">— bắt buộc ĐẠT với cấu hình mới trước khi Lưu</span></div>
-      <button type="button" onclick="runReadiness('editmeta')">🔎 Kiểm tra sẵn sàng</button>
+      <div class="col-picker-title"><span class="ico ico-scan"></span>Kiểm tra sẵn sàng <span class="hint">— bắt buộc ĐẠT với cấu hình mới trước khi Lưu</span></div>
+      <button type="button" onclick="runReadiness('editmeta')"><span class="ico ico-scan"></span>Kiểm tra sẵn sàng</button>
       <div id="editmeta-readiness" style="margin-top:8px"></div>
     </div>
     <button class="btn-primary" id="editmeta-save-btn" style="margin-top:10px">
@@ -2758,7 +2828,7 @@ async function loadTableConfig(modal, name){
 
 async function saveTableConfig(name){
   if(!window.__trdPass.editmeta){
-    alert('Cần bấm "🔎 Kiểm tra sẵn sàng" và ĐẠT với cấu hình mới trước khi Lưu.');
+    alert('Cần bấm "Kiểm tra sẵn sàng" và ĐẠT với cấu hình mới trước khi Lưu.');
     return;
   }
   const metadata = collectMetadataFrom('editmeta');
@@ -2793,7 +2863,7 @@ async function saveTableConfig(name){
       reloadHtml = `<div style="color:var(--adm-ok);font-size:12px">✓ Reload api8018: OK</div>`;
     } else if(reloadStatus.startsWith('failed')){
       reloadHtml = `<div class="banner banner-error" style="margin-top:6px;font-size:12px">
-        <b>⚠️ Cấu hình đã lưu nhưng RELOAD api8018 THẤT BẠI:</b>
+        <b><span class="ico ico-alert"></span>Cấu hình đã lưu nhưng RELOAD api8018 THẤT BẠI:</b>
         <code>${escHtml(reloadStatus)}</code>
         <br>Kiểm tra <code>general_config.json</code>, sau đó chạy <code>/admin/reload-index</code> thủ công.
       </div>`;
@@ -3038,7 +3108,7 @@ function renderCsvDtypeEditor(dtypeInfo, existingDtypes){
     const info = dtypeInfo[col];
     const current = existingDtypes[col] || info.suggested || 'string';
     const issuesHtml = (info.issues || [])
-      .map(x => `<div style="color:#f59e0b;font-size:11.5px;margin-top:3px">⚠️ ${escHtml(x)}</div>`)
+      .map(x => `<div style="color:#f59e0b;font-size:11.5px;margin-top:3px"><span class="ico ico-alert"></span>${escHtml(x)}</div>`)
       .join('');
     return `<tr data-col="${escHtml(col)}">
       <td><code>${escHtml(col)}</code></td>
@@ -3337,7 +3407,7 @@ function renderMetadataFormInto(prefix, cols, distinctValues, existing, showRech
         ${cols.map(c => `<option value="${escHtml(c)}" ${existing.year_column===c?'selected':''}>${escHtml(c)}</option>`).join('')}</select>
       <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-top:8px">
         <input type="checkbox" id="${prefix}-pii-confirmed" ${existing.pii_confirmed?'checked':''}>
-        Tôi đã kiểm tra và đánh dấu đủ cột dữ liệu cá nhân (🔒 PII) và cột ẩn <span style="color:var(--adm-danger)">*</span>
+        Tôi đã kiểm tra và đánh dấu đủ cột dữ liệu cá nhân (<span class="ico ico-lock"></span>PII) và cột ẩn <span style="color:var(--adm-danger)">*</span>
       </label>
     </div>
     <div id="${prefix}-columns-pickers"></div>
@@ -3352,8 +3422,8 @@ function renderMetadataFormInto(prefix, cols, distinctValues, existing, showRech
             <th style="width:24%">Nhãn / ý nghĩa (tiếng Việt) *</th>
             <th style="width:20%">Từ đồng nghĩa <span class="hint">(phẩy)</span></th>
             <th style="width:12%">Kiểu dữ liệu</th>
-            <th style="width:12%;text-align:center">🔒 PII</th>
-            <th style="width:12%;text-align:center">🙈 Ẩn</th>
+            <th style="width:12%;text-align:center"><span class="ico ico-lock"></span>PII</th>
+            <th style="width:12%;text-align:center"><span class="ico ico-eye-off"></span>Ẩn</th>
           </tr></thead>
           <tbody>
             ${cols.map(c => {
@@ -3634,7 +3704,7 @@ async function applyStructuredDecisions(){
   if(!csvAnalyzeResult) return;
   const r = csvAnalyzeResult;
   if(!window.__trdPass.csvmeta){
-    alert('Cần bấm "🔎 Kiểm tra sẵn sàng" và ĐẠT trước khi Áp dụng (sửa cấu hình sau khi kiểm tra thì phải kiểm tra lại).');
+    alert('Cần bấm "Kiểm tra sẵn sàng" và ĐẠT trước khi Áp dụng (sửa cấu hình sau khi kiểm tra thì phải kiểm tra lại).');
     return;
   }
   let metadata = null;
@@ -4029,7 +4099,7 @@ let _k1Seq = 0;
 const K1_STATE = {
   chua_duyet:     {label: 'Chưa duyệt',        bg: '#e5e7eb', fg: '#374151'},
   da_duyet:       {label: '✓ Đã duyệt',        bg: '#dcfce7', fg: '#166534'},
-  can_duyet_lai:  {label: '⚠ Cần duyệt lại',   bg: '#fef3c7', fg: '#92400e'},
+  can_duyet_lai:  {label: 'Cần duyệt lại',   bg: '#fef3c7', fg: '#92400e'},
   khong_tim_thay: {label: 'Không tìm thấy',    bg: '#fee2e2', fg: '#991b1b'},
   khong_ap_dung:  {label: 'Câu tổng hợp — chỉ hiển thị', bg: '#e0e7ff', fg: '#3730a3'},
   loi:            {label: 'Lỗi',               bg: '#fee2e2', fg: '#991b1b'},
@@ -4059,7 +4129,7 @@ function renderTableCitation(c){
         </span>
       </div>
       <div class="k1-stale" style="display:none;margin-top:4px;font-size:11.5px;color:var(--adm-warn, #f59e0b)">
-        ⚠ Dữ liệu nguồn đã thay đổi sau thời điểm chatbot trả lời câu này — câu trả lời có thể dùng giá trị cũ.
+        <span class="ico ico-alert"></span>Dữ liệu nguồn đã thay đổi sau thời điểm chatbot trả lời câu này — câu trả lời có thể dùng giá trị cũ.
       </div>
       <div class="k1-approval hint" style="margin-top:4px;font-size:11.5px"></div>
       <div class="k1-values" style="margin-top:6px"></div>
@@ -4387,7 +4457,7 @@ function selectFeedback(id, silent){
       const warns = it.answer_warnings || [];
       if(!warns.length) return '';
       return `<div class="banner banner-warn" style="margin-bottom:14px">
-        <b>⚠️ Cảnh báo chất lượng (chỉ admin thấy — không hiện với người dùng):</b>
+        <b><span class="ico ico-alert"></span>Cảnh báo chất lượng (chỉ admin thấy — không hiện với người dùng):</b>
         ${warns.map(w => `
           <div style="margin-top:6px">
             <span class="badge step">${escHtml(w.type || '?')}</span>
@@ -4405,7 +4475,7 @@ function selectFeedback(id, silent){
 
     <!-- [FIX #4] Khối trace nguồn: citations + 2 nút tìm chunk liên quan -->
     <div style="margin-bottom:14px;border:1px solid var(--adm-border);border-radius:6px;padding:10px 12px;background:var(--adm-panel2)">
-      <div style="font-weight:600;font-size:13px;margin-bottom:4px">Cách 2 — Sửa tận gốc: 🔍 nguồn đã dùng để trả lời</div>
+      <div style="font-weight:600;font-size:13px;margin-bottom:4px">Cách 2 — Sửa tận gốc: <span class="ico ico-search"></span>nguồn đã dùng để trả lời</div>
       <div class="hint" style="font-size:11.5px;margin-bottom:8px">Tìm đoạn tài liệu sai → "Xem chunk" để sửa ở tab Tài liệu, hoặc bổ sung tài liệu mới (bên dưới). Mọi câu hỏi dùng nguồn này đều được sửa theo. Câu trả lời lấy từ bảng thì sửa ô trong trình sửa bảng.</div>
       ${renderFeedbackCitations(it)}
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -4477,7 +4547,7 @@ async function loadFaq(){
     const warnCount = data.total_with_warnings || 0;
     document.getElementById('faq-summary').innerHTML =
       `Tổng: ${data.total_all} · Chưa sửa: ${data.total_chua_sua} · Đã sửa: ${data.total_da_sua} · Đã phù hợp: ${data.total_da_phu_hop}` +
-      (warnCount ? ` · <b style="color:#f59e0b">⚠️ Có cảnh báo: ${warnCount}</b>` : '');
+      (warnCount ? ` · <b style="color:#f59e0b"><span class="ico ico-alert"></span>Có cảnh báo: ${warnCount}</b>` : '');
     const totalPages = Math.max(1, Math.ceil(data.total / faqState.pageSize));
     document.getElementById('faq-page-label').textContent = `${faqState.page}/${totalPages}`;
     if(!data.items.length){ list.innerHTML = '<p class="hint" style="padding:14px">Không có câu hỏi nào.</p>'; return; }
@@ -4485,7 +4555,7 @@ async function loadFaq(){
       const warns = it.answer_warnings || [];
       const unresolved = !!it.has_unresolved_warning;
       const warnBadge = (warns.length && unresolved)
-        ? `<span class="badge" style="background:#fef3c7;color:#92400e;border-color:#f59e0b" title="${escHtml(warns.map(w => w.message).join(' | '))}">⚠️ ${warns.length} cảnh báo</span>`
+        ? `<span class="badge" style="background:#fef3c7;color:#92400e;border-color:#f59e0b" title="${escHtml(warns.map(w => w.message).join(' | '))}"><span class="ico ico-alert"></span>${warns.length} cảnh báo</span>`
         : (warns.length
             ? `<span class="badge" style="background:#dcfce7;color:#166534;border-color:#22c55e" title="Đã xử lý">✓ đã xử lý</span>`
             : '');
@@ -4540,9 +4610,9 @@ function selectFaq(key, silent){
     <div class="hint" style="margin-bottom:4px">Người hỏi gần nhất</div>
     <div style="margin-bottom:12px">${escHtml(it.last_asker_name)}${it.last_asker_email ? ' — '+escHtml(it.last_asker_email) : ' — không có email đăng nhập'}</div>
 
-    <!-- ⚠️ Cảnh báo chất lượng (nếu có) -->
+    <!-- Cảnh báo chất lượng (nếu có) -->
     ${(warns.length ? `<div class="banner ${unresolved ? 'banner-warn' : 'banner-ok'}" style="margin-bottom:14px;border-left:4px solid ${unresolved ? '#f59e0b' : '#22c55e'}">
-      <b>${unresolved ? '⚠️ Cảnh báo chất lượng câu trả lời (chưa xử lý)' : '✓ Cảnh báo đã được đánh dấu xử lý'}:</b>
+      <b>${unresolved ? '<span class="ico ico-alert"></span>Cảnh báo chất lượng câu trả lời (chưa xử lý)' : '✓ Cảnh báo đã được đánh dấu xử lý'}:</b>
       ${warns.map(w => `
         <div style="margin-top:6px">
           <span class="badge step">${escHtml(w.type || '?')}</span>
@@ -4557,9 +4627,9 @@ function selectFaq(key, silent){
       </div>` : ''}
     </div>` : '')}
 
-    <!-- 🔍 Nguồn đã dùng để trả lời (giống Feedback tab) -->
+    <!-- Nguồn đã dùng để trả lời (giống Feedback tab) -->
     <div style="margin-bottom:14px;border:1px solid var(--adm-border);border-radius:6px;padding:10px 12px;background:var(--adm-panel2)">
-      <div style="font-weight:600;font-size:13px;margin-bottom:8px">🔍 Nguồn đã dùng để trả lời</div>
+      <div style="font-weight:600;font-size:13px;margin-bottom:8px"><span class="ico ico-search"></span>Nguồn đã dùng để trả lời</div>
       ${renderFeedbackCitations(it)}
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
         <button onclick="searchChunksForQuery('${escHtml(it.key).replace(/'/g,"\\'")}', 'semantic', 'faq')" style="font-size:12px;padding:5px 12px">
@@ -4577,10 +4647,10 @@ function selectFaq(key, silent){
 
     ${k2Section(it)}
 
-    <!-- 📚 Bổ sung tài liệu vào RAG (nâng cao) -->
+    <!-- Bổ sung tài liệu vào RAG (nâng cao) -->
     <div style="border:1px solid var(--adm-border);border-radius:6px;padding:12px;margin-bottom:14px;background:var(--adm-panel)">
       <div style="font-weight:600;font-size:13px;margin-bottom:8px">
-        📚 Bổ sung vào tài liệu RAG (nâng cao)
+        <span class="ico ico-book"></span>Bổ sung vào tài liệu RAG (nâng cao)
       </div>
       <div class="hint" style="margin-bottom:8px">
         Dùng khi cần BỔ SUNG TRI THỨC MỚI cho nhiều câu hỏi khác nhau (không chỉ câu này).
@@ -4615,7 +4685,7 @@ function selectFaq(key, silent){
     <div style="display:flex;justify-content:flex-end;margin:-4px 0 12px">
       <button class="btn-danger" onclick="faqDelete('${escHtml(it.key).replace(/'/g,"\\'")}')"
         title="Xóa câu này khỏi danh sách FAQ (lưu lại trong faq_log_deleted.jsonl). Nếu có người hỏi lại sẽ xuất hiện lại.">
-        🗑 Xóa câu hỏi khỏi danh sách
+        <span class="ico ico-trash"></span>Xóa câu hỏi khỏi danh sách
       </button>
     </div>
 
@@ -4653,7 +4723,7 @@ function k2Section(it){
     </div>` : '';
   return `
     <div style="border:2px solid #22c55e55;border-radius:6px;padding:12px;margin-bottom:14px;background:var(--adm-panel)">
-      <div style="font-weight:600;font-size:13px;margin-bottom:8px">✅ Duyệt câu trả lời</div>
+      <div style="font-weight:600;font-size:13px;margin-bottom:8px"><span class="ico ico-check-circle"></span>Duyệt câu trả lời</div>
       <div class="hint" style="margin-bottom:8px">
         Sửa nội dung cho đúng → <b>Duyệt</b>. Có hiệu lực NGAY: lần sau hỏi đúng câu này (hoặc biến thể)
         chatbot trả nguyên văn nội dung đã duyệt. Khi dữ liệu nguồn thay đổi, hệ thống tự ngừng dùng và báo "Cần duyệt lại".
@@ -4950,6 +5020,377 @@ loadPendingCrossConflicts();
   const name = localStorage.getItem('userName') || 'Admin';
   document.getElementById('adm-user-name').textContent = name;
   document.getElementById('adm-user-avatar').textContent = name.trim().charAt(0).toUpperCase() || 'A';
+})();
+</script>
+<script>
+// ============ [M3] QUẢN TRỊ NGƯỜI DÙNG + THỐNG KÊ SỬ DỤNG ============
+// Người dùng: gọi API chatbot (/admin/users) với CẢ X-API-Key VÀ Bearer của tài khoản admin (chốt quyền lấy ở adminGate).
+// Mọi dữ liệu tài khoản (tên, email) đưa vào trang bằng textContent — không chèn HTML.
+const ROLE_LABEL = {student: 'Sinh viên', elevated_student: 'Sinh viên (nâng cao)', teacher: 'Giảng viên', admin: 'Quản trị viên'};
+const STATUS_LABEL = {active: ['Hoạt động', 'um-st-ok'], suspended: ['Bị khóa', 'um-st-bad'], pending: ['Chờ duyệt', 'um-st-warn']};
+window.ADM_AUTH = window.ADM_AUTH || null;     // {access, user} — adminGate đặt khi xác minh xong
+
+function el(tag, cls, text){
+  const e = document.createElement(tag);
+  if(cls) e.className = cls;
+  if(text != null) e.textContent = text;
+  return e;
+}
+function ico(name){ return el('span', 'ico ico-' + name); }
+function fmtDT(iso){
+  if(!iso) return '—';
+  const d = new Date(iso);
+  if(isNaN(d)) return '—';
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+function statCard(icon, tone, label, value){
+  const c = el('div', 'um-card um-tone-' + tone);
+  const i = el('div', 'um-card-ico'); i.appendChild(ico(icon));
+  const t = el('div', 'um-card-text');
+  t.appendChild(el('div', 'um-card-label', label));
+  t.appendChild(el('div', 'um-card-value', value == null ? '—' : String(value)));
+  c.appendChild(i); c.appendChild(t);
+  return c;
+}
+
+async function admRefresh(){
+  let rt = null;
+  try{ rt = sessionStorage.getItem('neually_rt'); }catch(e){}
+  if(!rt) return false;
+  const r = await fetch(getCfg().chatUrl + '/auth/refresh', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                             body: JSON.stringify({refresh_token: rt})});
+  if(!r.ok) return false;
+  const j = await r.json();
+  try{ sessionStorage.setItem('neually_rt', j.refresh_token); }catch(e){}
+  ADM_AUTH.access = j.access_token;
+  return true;
+}
+async function admChat(path, opts){
+  opts = opts || {};
+  const send = () => fetch(getCfg().chatUrl + path, Object.assign({}, opts, {headers: Object.assign({
+    'X-API-Key': getCfg().apiKey, 'Authorization': 'Bearer ' + ADM_AUTH.access}, opts.headers || {})}));
+  let r = await send();
+  if(r.status === 401 && await admRefresh()) r = await send();
+  return r;
+}
+
+const um = {page: 1, size: 10, q: '', role: '', status: '', items: [], selected: new Set(), timer: null};
+
+function umFillRoleSelects(){
+  for(const id of ['um-role-filter', 'um-bulk-role']){
+    const s = document.getElementById(id);
+    if(s.options.length > 1) continue;
+    Object.entries(ROLE_LABEL).forEach(([v, l]) => { const o = el('option', null, l); o.value = v; s.appendChild(o); });
+  }
+}
+
+async function loadUsers(){
+  umFillRoleSelects();
+  const tbody = document.getElementById('um-tbody');
+  const cards = document.getElementById('um-cards');
+  if(!ADM_AUTH){
+    cards.innerHTML = '';
+    tbody.innerHTML = '';
+    const tr = el('tr'); const td = el('td', 'um-empty',
+      'Chức năng chỉ có khi chatbot bật đăng nhập và bạn đăng nhập bằng tài khoản quản trị.');
+    td.colSpan = 6; tr.appendChild(td); tbody.appendChild(tr);
+    return;
+  }
+  const qs = new URLSearchParams({page: um.page, size: um.size});
+  if(um.q) qs.set('q', um.q);
+  if(um.role) qs.set('role', um.role);
+  if(um.status) qs.set('status', um.status);
+  let r, d;
+  try{
+    r = await admChat('/admin/users?' + qs.toString());
+    d = await r.json().catch(() => ({}));
+  }catch(e){ showToast('Không kết nối được chatbot: ' + e.message, {kind: 'error'}); return; }
+  if(!r.ok){ showToast('Lỗi tải danh sách: ' + (d.error || r.status), {kind: 'error'}); return; }
+  um.items = d.items || [];
+  um.page = d.page; um.size = d.size;
+  const c = d.counts || {};
+  cards.innerHTML = '';
+  cards.appendChild(statCard('users', 'blue', 'Tổng người dùng', c.total));
+  cards.appendChild(statCard('user-check', 'green', 'Đang hoạt động', c.active));
+  cards.appendChild(statCard('ban', 'red', 'Bị khóa', c.suspended));
+  cards.appendChild(statCard('clock', 'amber', 'Chờ duyệt', c.pending));
+  cards.appendChild(statCard('user-shield', 'purple', 'Quản trị viên', c.admin));
+  tbody.innerHTML = '';
+  if(!um.items.length){
+    const tr = el('tr'); const td = el('td', 'um-empty', 'Không có tài khoản phù hợp.'); td.colSpan = 6;
+    tr.appendChild(td); tbody.appendChild(tr);
+  }
+  um.items.forEach(u => tbody.appendChild(umRow(u)));
+  const from = d.total ? (d.page - 1) * d.size + 1 : 0, to = Math.min(d.total, d.page * d.size);
+  document.getElementById('um-range').textContent = `Hiển thị ${from} - ${to} trong ${d.total} kết quả`;
+  document.getElementById('um-size').value = String(d.size);
+  umPager(d.page, d.pages);
+  umSyncChecks();
+}
+
+function umRow(u){
+  const me = ADM_AUTH && ADM_AUTH.user && ADM_AUTH.user._id === u.id;
+  const tr = el('tr');
+  const tdc = el('td', 'um-col-check');
+  const cb = el('input'); cb.type = 'checkbox'; cb.dataset.id = u.id; cb.checked = um.selected.has(u.id);
+  cb.disabled = me;
+  cb.onchange = () => { cb.checked ? um.selected.add(u.id) : um.selected.delete(u.id); umSyncChecks(); };
+  tdc.appendChild(cb); tr.appendChild(tdc);
+
+  const tdu = el('td');
+  const box = el('div', 'um-user');
+  const name = u.display_name || String(u.email || '').split('@')[0];
+  box.appendChild(el('div', 'um-avatar', (name.trim().charAt(0) || '?').toUpperCase()));
+  const tx = el('div');
+  const nm = el('div', 'um-name', name);
+  if(me) nm.appendChild(el('span', 'um-you', 'bạn'));
+  tx.appendChild(nm);
+  tx.appendChild(el('div', 'um-email', u.email || ''));
+  box.appendChild(tx); tdu.appendChild(box); tr.appendChild(tdu);
+
+  const tdr = el('td');
+  const sel = el('select', 'um-role');
+  Object.entries(ROLE_LABEL).forEach(([v, l]) => { const o = el('option', null, l); o.value = v; sel.appendChild(o); });
+  sel.value = u.role;
+  sel.disabled = me;
+  if(me) sel.title = 'Không thể tự đổi vai trò của chính mình';
+  sel.onchange = async () => {
+    const to = sel.value;
+    const msg = (to === 'admin' || u.role === 'admin')
+      ? `Đổi vai trò của ${u.email} từ "${ROLE_LABEL[u.role]}" thành "${ROLE_LABEL[to]}"? Người này sẽ bị đăng xuất.` : null;
+    if(msg && !confirm(msg)){ sel.value = u.role; return; }
+    if(!await umPatch(u.id, {role: to})) sel.value = u.role;
+  };
+  tdr.appendChild(sel); tr.appendChild(tdr);
+
+  const tds = el('td');
+  const [sl, sc] = STATUS_LABEL[u.status] || [u.status, 'um-st-warn'];
+  tds.appendChild(el('span', 'um-pill ' + sc, sl));
+  if(u.locked_now) { const t = el('span', 'um-pill um-st-warn', 'Tạm khóa (sai mật khẩu)'); t.style.marginLeft = '6px'; tds.appendChild(t); }
+  tr.appendChild(tds);
+
+  tr.appendChild(el('td', 'um-date', fmtDT(u.created_at)));
+
+  const tda = el('td');
+  if(!me){
+    const lock = u.status === 'suspended';
+    const b = el('button', lock ? 'um-btn-ok' : 'um-btn-danger', lock ? 'Mở khóa' : 'Khóa');
+    b.onclick = async () => {
+      if(!confirm(lock ? `Mở khóa tài khoản ${u.email}?` : `Khóa tài khoản ${u.email}? Người này bị đăng xuất ngay và không đăng nhập được.`)) return;
+      await umPatch(u.id, {status: lock ? 'active' : 'suspended'});
+    };
+    tda.appendChild(b);
+  }
+  tr.appendChild(tda);
+  return tr;
+}
+
+async function umPatch(id, body){
+  const r = await admChat('/admin/users/' + encodeURIComponent(id), {method: 'PATCH',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if(!r.ok){ showToast(d.error || ('Lỗi ' + r.status), {kind: 'error'}); return false; }
+  showToast('Đã cập nhật tài khoản.', {kind: 'ok', timeout: 3000});
+  await loadUsers();
+  return true;
+}
+
+async function umBulk(body, label){
+  const ids = [...um.selected];
+  if(!ids.length || !confirm(`${label} ${ids.length} tài khoản đã chọn?`)) return;
+  const r = await admChat('/admin/users/bulk', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                body: JSON.stringify(Object.assign({ids}, body))});
+  const d = await r.json().catch(() => ({}));
+  if(!r.ok){ showToast(d.error || ('Lỗi ' + r.status), {kind: 'error'}); return; }
+  const sk = (d.skipped || []).length;
+  showToast(`Đã cập nhật ${d.updated} tài khoản` + (sk ? ` · bỏ qua ${sk}: ${d.skipped.map(x => x.reason).join('; ')}` : ''),
+            {kind: sk ? 'info' : 'ok', timeout: sk ? 0 : 4000});
+  um.selected.clear();
+  await loadUsers();
+}
+
+function umSyncChecks(){
+  const boxes = [...document.querySelectorAll('#um-tbody input[type=checkbox]:not(:disabled)')];
+  const all = document.getElementById('um-check-all');
+  all.checked = boxes.length > 0 && boxes.every(b => b.checked);
+  all.indeterminate = !all.checked && boxes.some(b => b.checked);
+  const n = um.selected.size;
+  document.getElementById('um-bulk').style.display = n ? 'flex' : 'none';
+  document.getElementById('um-bulk-n').textContent = `Đã chọn ${n} tài khoản`;
+}
+
+function umPager(page, pages){
+  const box = document.getElementById('um-pager');
+  box.innerHTML = '';
+  const btn = (label, p, opts) => {
+    const b = el('button', 'um-page' + (opts && opts.active ? ' active' : ''));
+    if(opts && opts.icon){ b.appendChild(ico(opts.icon)); b.setAttribute('aria-label', label); }
+    else b.textContent = label;
+    if(p == null || (opts && opts.disabled)) b.disabled = true;
+    else b.onclick = () => { um.page = p; loadUsers(); };
+    box.appendChild(b);
+  };
+  btn('Trang trước', page - 1, {icon: 'chev-left', disabled: page <= 1});
+  const set = new Set([1, pages, page - 1, page, page + 1].filter(p => p >= 1 && p <= pages));
+  let last = 0;
+  [...set].sort((a, b) => a - b).forEach(p => {
+    if(p - last > 1) btn('…', null);
+    btn(String(p), p, {active: p === page});
+    last = p;
+  });
+  btn('Trang sau', page + 1, {icon: 'chev-right', disabled: page >= pages});
+}
+
+document.getElementById('um-check-all').onchange = (e) => {
+  document.querySelectorAll('#um-tbody input[type=checkbox]:not(:disabled)').forEach(b => {
+    b.checked = e.target.checked;
+    e.target.checked ? um.selected.add(b.dataset.id) : um.selected.delete(b.dataset.id);
+  });
+  umSyncChecks();
+};
+document.getElementById('um-q').addEventListener('input', (e) => {
+  clearTimeout(um.timer);
+  um.timer = setTimeout(() => { um.q = e.target.value.trim(); um.page = 1; loadUsers(); }, 300);
+});
+document.getElementById('um-role-filter').onchange = (e) => { um.role = e.target.value; um.page = 1; loadUsers(); };
+document.getElementById('um-status-filter').onchange = (e) => { um.status = e.target.value; um.page = 1; loadUsers(); };
+document.getElementById('um-size').onchange = (e) => { um.size = +e.target.value; um.page = 1; loadUsers(); };
+document.getElementById('um-reload').onclick = () => loadUsers();
+document.getElementById('um-bulk-lock').onclick = () => umBulk({status: 'suspended'}, 'Khóa');
+document.getElementById('um-bulk-unlock').onclick = () => umBulk({status: 'active'}, 'Mở khóa');
+document.getElementById('um-bulk-clear').onclick = () => { um.selected.clear(); loadUsers(); };
+document.getElementById('um-bulk-role').onchange = (e) => {
+  const v = e.target.value; e.target.value = '';
+  if(v) umBulk({role: v}, `Đổi vai trò thành "${ROLE_LABEL[v]}" cho`);
+};
+
+// ---- Thống kê sử dụng (chỉ số, không nội dung) ----
+const PATH_LABEL = {table: 'Bảng dữ liệu', rag: 'Tài liệu (RAG)', 'table+rag_fallback': 'Bảng → tài liệu', approved: 'Câu đã duyệt',
+  'memory:needs_login': 'Mời đăng nhập'};
+const MS_SEC = [['login', 'Đăng nhập', 0], ['login_fail', 'Đăng nhập sai', 1], ['lock', 'Khóa tạm (sai mật khẩu)', 1],
+  ['refresh_reuse', 'Dùng lại phiên cũ (nghi đánh cắp)', 2], ['idor_session', 'Gắn phiên của người khác', 2],
+  ['logout_all', 'Đăng xuất mọi nơi', 0], ['export', 'Xuất dữ liệu', 0], ['delete_all', 'Xóa toàn bộ lịch sử', 0],
+  ['delete_account', 'Xóa tài khoản', 0]];
+async function loadMemStats(){
+  const c = getCfg(), msg = document.getElementById('ms-msg');
+  msg.textContent = 'Đang tải…';
+  let r, d;
+  try{
+    r = await fetch(c.adminUrl + '/admin/memory/stats', {headers: {'X-API-Key': c.apiKey}});
+    d = await r.json();
+  }catch(e){ msg.textContent = 'Lỗi: ' + e.message; return; }
+  const ids = ['ms-cards', 'ms-days', 'ms-lat', 'ms-sec'];
+  if(!r.ok){ msg.textContent = 'Lỗi: ' + (d.error || r.status); return; }
+  if(!d.available){ msg.textContent = d.reason || 'Chưa có dữ liệu.'; ids.forEach(i => document.getElementById(i).innerHTML = ''); return; }
+  msg.textContent = 'Chỉ số tổng hợp — quản trị viên không xem được nội dung hội thoại · cập nhật '
+    + new Date(d.generated_at).toLocaleString('vi-VN');
+  document.getElementById('ms-window').textContent = `(${d.window_days} ngày)`;
+  const cards = document.getElementById('ms-cards'); cards.innerHTML = '';
+  cards.appendChild(statCard('users', 'blue', 'Tài khoản', d.accounts));
+  cards.appendChild(statCard('message', 'green', 'Hội thoại đang lưu', d.sessions_total));
+  cards.appendChild(statCard('activity', 'amber', 'Hoạt động 7 ngày', d.sessions_active_7d));
+  cards.appendChild(statCard('search', 'purple', 'Câu nối tiếp đã hiểu',
+    d.followup_resolved_pct == null ? '—' : d.followup_resolved_pct + '%'));
+  cards.appendChild(statCard('key', 'slate', 'Phiên đăng nhập còn hạn', d.refresh_tokens_active));
+
+  const days = document.getElementById('ms-days'); days.innerHTML = '';
+  const ent = Object.entries(d.messages_per_day || {});
+  const max = Math.max(1, ...ent.map(([, v]) => v));
+  if(!ent.length) days.appendChild(el('div', 'hint', 'Chưa có tin nhắn trong cửa sổ thống kê.'));
+  ent.forEach(([day, v]) => {
+    const row = el('div', 'ms-bar-row');
+    row.appendChild(el('span', 'ms-bar-label', day.slice(8, 10) + '/' + day.slice(5, 7)));
+    const track = el('div', 'ms-bar-track'); const bar = el('div', 'ms-bar'); bar.style.width = (100 * v / max) + '%';
+    track.appendChild(bar); row.appendChild(track);
+    row.appendChild(el('span', 'ms-bar-val', String(v)));
+    days.appendChild(row);
+  });
+
+  const lat = document.getElementById('ms-lat'); lat.innerHTML = '';
+  const le = Object.entries(d.latency_ms_by_path || {});
+  if(!le.length) lat.appendChild(el('div', 'hint', 'Chưa có dữ liệu.'));
+  else{
+    const t = el('table', 'um-table ms-lat-table');
+    const hr = el('tr'); ['Đường xử lý', 'Số câu', 'p50', 'p95'].forEach(h => hr.appendChild(el('th', null, h)));
+    const th = el('thead'); th.appendChild(hr); t.appendChild(th);
+    const tb = el('tbody');
+    le.forEach(([p, v]) => {
+      const tr = el('tr');
+      tr.appendChild(el('td', null, PATH_LABEL[p] || (p.startsWith('refused') ? 'Từ chối' : p)));
+      tr.appendChild(el('td', null, String(v.n)));
+      tr.appendChild(el('td', null, v.p50 >= 1000 ? (v.p50 / 1000).toFixed(1) + ' s' : v.p50 + ' ms'));
+      tr.appendChild(el('td', null, v.p95 >= 1000 ? (v.p95 / 1000).toFixed(1) + ' s' : v.p95 + ' ms'));
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb); lat.appendChild(t);
+  }
+
+  const sec = document.getElementById('ms-sec'); sec.innerHTML = '';
+  MS_SEC.forEach(([k, label, risk]) => {
+    const v = (d.security_events || {})[k] || 0;
+    const chip = el('div', 'ms-chip' + (v && risk ? (risk === 2 ? ' ms-chip-bad' : ' ms-chip-warn') : ''));
+    chip.appendChild(el('span', 'ms-chip-val', String(v)));
+    chip.appendChild(el('span', 'ms-chip-label', label));
+    sec.appendChild(chip);
+  });
+}
+document.getElementById('ms-reload').onclick = loadMemStats;
+</script>
+<div id="adm-gate"><div class="gate-box"><h3 id="gate-title">Đang kiểm tra quyền truy cập…</h3><p id="gate-text"></p>
+  <div class="gate-actions" id="gate-actions"></div></div></div>
+<script>
+// [M3] Chốt quyền trang quản trị (phía giao diện). Chatbot bật đăng nhập (GET /me không token = 401) → phải đăng nhập
+// (refresh token trong sessionStorage của tab, do chat.html đặt) bằng tài khoản vai trò "admin". Chatbot tắt đăng nhập
+// (404) → như trước. API quản trị vẫn bắt buộc X-API-Key (lớp chặn phía máy chủ).
+(async function adminGate(){
+  const RT_KEY = 'neually_rt';
+  const open = () => { document.documentElement.classList.remove('adm-locked'); document.getElementById('adm-gate').remove(); };
+  const deny = (title, text, withLogin) => {
+    document.getElementById('gate-title').textContent = title;
+    document.getElementById('gate-text').textContent = text;
+    const box = document.getElementById('gate-actions');
+    box.innerHTML = '';
+    const mk = (label, href, primary) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      if(primary) b.className = 'btn-primary';
+      b.onclick = () => { window.location.href = href; };
+      box.appendChild(b);
+    };
+    if(withLogin) mk('Đăng nhập', 'chat.html?login=1&denied=admin', true);
+    mk('Về trang trợ lý', 'chat.html', !withLogin);
+  };
+  const chatUrl = getCfg().chatUrl;
+  let r;
+  try{ r = await fetch(chatUrl + '/me'); }catch(e){ open(); return; }   // không gọi được chatbot: vẫn còn lớp API Key
+  if(r.status === 404){ open(); return; }                                // chatbot tắt đăng nhập → như bản G
+  let rt = null;
+  try{ rt = sessionStorage.getItem(RT_KEY); }catch(e){}
+  if(!rt){ deny('Cần đăng nhập', 'Trang quản trị chỉ dành cho tài khoản được phân quyền quản trị.', true); return; }
+  try{
+    const rr = await fetch(chatUrl + '/auth/refresh', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                        body: JSON.stringify({refresh_token: rt})});
+    if(!rr.ok){
+      if(rr.status === 401) sessionStorage.removeItem(RT_KEY);
+      deny('Phiên đăng nhập đã hết', 'Hãy đăng nhập lại bằng tài khoản quản trị.', true); return;
+    }
+    const j = await rr.json();
+    sessionStorage.setItem(RT_KEY, j.refresh_token);
+    const me = await fetch(chatUrl + '/me', {headers: {'Authorization': 'Bearer ' + j.access_token}});
+    const u = me.ok ? (await me.json()).user : null;
+    if(!u || u.role !== 'admin'){
+      deny('Không có quyền truy cập', 'Tài khoản của bạn chưa được phân quyền quản trị. Liên hệ quản trị viên nếu cần.', false);
+      return;
+    }
+    window.ADM_AUTH = {access: j.access_token, user: u};       // tab Người dùng gọi /admin/users bằng phiên này
+    const name = u.display_name || String(u.email || '').split('@')[0] || 'Admin';
+    document.getElementById('adm-user-name').textContent = name;
+    document.getElementById('adm-user-avatar').textContent = name.trim().charAt(0).toUpperCase() || 'A';
+    open();
+  }catch(e){
+    deny('Không kiểm tra được quyền', 'Không kết nối được máy chủ chatbot. Thử tải lại trang.', false);
+  }
 })();
 </script>
 </body>

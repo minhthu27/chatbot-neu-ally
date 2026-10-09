@@ -41,8 +41,8 @@ if(typeof DOMPurify !== 'undefined'){
 </script>
 <link rel="stylesheet" href="css/common.css">
 <link rel="stylesheet" href="css/chat.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.2/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="vendor/marked-9.1.2.min.js"></script>
+<script src="vendor/purify-3.1.6.min.js"></script>
 </head>
 <body>
 
@@ -68,20 +68,7 @@ if(typeof DOMPurify !== 'undefined'){
         <div class="sb-user-email" id="sb-user-email">Chưa đăng nhập</div>
       </div>
     </div>
-    <div class="sb-user-menu" id="sb-user-menu">
-      <button onclick="openSettings()">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
-        Thiết lập
-      </button>
-      <button onclick="goAdmin()">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
-        Admin
-      </button>
-      <button onclick="logout()">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        Đăng xuất
-      </button>
-    </div>
+    <div class="sb-user-menu" id="sb-user-menu"></div>
   </div>
 </div>
 
@@ -133,10 +120,12 @@ if(typeof DOMPurify !== 'undefined'){
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
       Thiết lập
     </h3>
+    <div id="set-identity">
     <label>Tên hiển thị (để trống = Khách)</label>
     <input type="text" id="set-name">
     <label>Email (tuỳ chọn)</label>
     <input type="text" id="set-email" placeholder="vd: 11236212@st.neu.edu.vn">
+    </div>
     <label>Chat API URL</label>
     <input type="text" id="set-chat-url">
     <label>Admin API URL</label>
@@ -146,6 +135,73 @@ if(typeof DOMPurify !== 'undefined'){
     <div class="modal-actions">
       <button onclick="closeSettings()">Hủy</button>
       <button class="primary" onclick="saveSettings()">Lưu</button>
+    </div>
+  </div>
+</div>
+
+<!-- [M3] Đăng nhập / Đăng ký — hiện khi mở trang (máy chủ bật đăng nhập, chưa đăng nhập, chưa chọn "khách" trong tab này) -->
+<div class="modal-backdrop auth-backdrop" id="auth-modal" style="display:none">
+  <div class="modal-box auth-box" role="dialog" aria-labelledby="auth-title">
+    <div class="auth-head">
+      <div>
+        <h3 id="auth-title">Đăng nhập NEU AI</h3>
+        <p class="auth-sub" id="auth-sub">Vui lòng đăng nhập để tiếp tục sử dụng.<br>Hệ thống thử nghiệm tự vận hành dành cho sinh viên NEU.</p>
+      </div>
+      <button type="button" class="auth-help" id="auth-help-btn" title="Trợ giúp" aria-label="Trợ giúp"><span class="ico ico-help"></span></button>
+    </div>
+    <div class="auth-help-text" id="auth-help-text" style="display:none">
+      Đăng nhập bằng email trường (<b>@st.neu.edu.vn</b> hoặc <b>@neu.edu.vn</b>) — có thể gõ phần trước dấu @ (vd mã sinh viên).
+      Đăng nhập để hệ thống lưu lịch sử và hiểu câu hỏi nối tiếp. Khách vẫn hỏi được nhưng không lưu lịch sử.
+      Bản thử nghiệm: chỉ dùng tài khoản thử nội bộ.
+    </div>
+    <form id="auth-form" autocomplete="on">
+      <label for="auth-email">Tên đăng nhập</label>
+      <input type="text" id="auth-email" autocomplete="username" placeholder="vd: 11236212 hoặc 11236212@st.neu.edu.vn" required>
+      <div id="auth-reg-only" style="display:none">
+        <label for="auth-name">Tên hiển thị (tuỳ chọn)</label>
+        <input type="text" id="auth-name" maxlength="40">
+      </div>
+      <label for="auth-password">Mật khẩu</label>
+      <input type="password" id="auth-password" autocomplete="current-password" required>
+      <div id="auth-reg-only2" style="display:none">
+        <label for="auth-password2">Nhập lại mật khẩu (ít nhất 10 ký tự)</label>
+        <input type="password" id="auth-password2" autocomplete="new-password">
+        <label class="auth-check">
+          <input type="checkbox" id="auth-terms">
+          <span>Tôi đồng ý với <a href="chinh-sach-du-lieu.html#dieu-khoan" target="_blank" rel="noopener noreferrer">Điều khoản sử dụng</a></span>
+        </label>
+        <label class="auth-check">
+          <input type="checkbox" id="auth-policy">
+          <span>Tôi đã đọc và đồng ý <a href="chinh-sach-du-lieu.html#du-lieu" target="_blank" rel="noopener noreferrer">Chính sách dữ liệu</a> (lưu lịch sử hội thoại 180 ngày, xóa được bất kỳ lúc nào)</span>
+        </label>
+      </div>
+      <div id="auth-error" class="auth-error"></div>
+      <button type="submit" class="auth-primary" id="auth-submit">Đăng nhập</button>
+    </form>
+    <div class="auth-or"><span>HOẶC</span></div>
+    <button type="button" class="auth-primary auth-ms" id="auth-ms" disabled
+            title="Chưa hỗ trợ — chờ Ban CNTT cấp ứng dụng Microsoft (Azure AD) của trường">
+      <svg viewBox="0 0 21 21" width="17" height="17" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+      Đăng nhập bằng Microsoft <span class="auth-soon">(sắp có)</span>
+    </button>
+    <button type="button" class="auth-guest" id="auth-guest">Tiếp tục với tư cách khách</button>
+    <div class="auth-switch" id="auth-switch">Chưa có tài khoản? <a href="#" id="auth-to-register">Đăng ký</a></div>
+  </div>
+</div>
+
+<!-- [M3] Xác nhận thao tác (xóa lịch sử / xóa tài khoản: nhập lại mật khẩu) -->
+<div class="modal-backdrop" id="confirm-modal" style="display:none">
+  <div class="modal-box">
+    <h3 id="confirm-title"></h3>
+    <p id="confirm-text" style="font-size:13.5px"></p>
+    <div id="confirm-pw-wrap" style="display:none">
+      <label>Mật khẩu</label>
+      <input type="password" id="confirm-pw" autocomplete="current-password">
+    </div>
+    <div id="confirm-error" style="color:#ef4444;min-height:18px;font-size:13px"></div>
+    <div class="modal-actions">
+      <button type="button" onclick="closeConfirm()">Hủy</button>
+      <button type="button" class="primary" id="confirm-ok">Đồng ý</button>
     </div>
   </div>
 </div>
@@ -167,8 +223,10 @@ if(typeof DOMPurify !== 'undefined'){
 (function installAuthWarning(){
   const origFetch = window.fetch;
   window.fetch = function(...args){
+    const url = String((args[0] && args[0].url) || args[0] || '');
     return origFetch.apply(this, args).then(res => {
-      if(res.status === 401) showAuthWarning();
+      // [M3] 401 của /ask, /auth, /me là phiên đăng nhập (tự refresh), không phải sai API key admin
+      if(res.status === 401 && url.includes('/admin/')) showAuthWarning();
       return res;
     });
   };
@@ -203,6 +261,8 @@ const ICONS = {
   help: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 2-3 4"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
   send: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
   thumbsUp: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14Z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>',
+  download: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  login: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>',
   thumbsDown: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10Z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/></svg>',
 };
 
@@ -230,11 +290,22 @@ function escHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, m => ({'&':
 
 function refreshUserBadge(){
   const c = getCfg();
-  const name = c.userName || 'Khách';
+  let name, sub, who;
+  if(typeof AUTH !== 'undefined' && isLoggedIn()){          // [M3] danh tính từ tài khoản (textContent → không XSS)
+    name = AUTH.user.display_name || String(AUTH.user.email || '').split('@')[0] || 'Bạn';
+    sub = AUTH.user.email || '';
+    who = sub;
+  }else{
+    name = (typeof AUTH !== 'undefined' && AUTH.enabled) ? 'Khách' : (c.userName || 'Khách');
+    sub = (typeof AUTH !== 'undefined' && AUTH.enabled) ? 'Chưa đăng nhập — bấm để đăng nhập'
+                                                         : (c.userEmail || 'Chưa đăng nhập');
+    who = (typeof AUTH !== 'undefined' && AUTH.enabled) ? '' : (c.userEmail || name);
+  }
   document.getElementById('sb-user-name').textContent = name;
-  document.getElementById('sb-user-email').textContent = c.userEmail || 'Chưa đăng nhập';
+  document.getElementById('sb-user-email').textContent = sub;
   document.getElementById('sb-avatar').textContent = name.trim().charAt(0).toUpperCase() || 'K';
-  document.getElementById('topbar-who').textContent = c.userEmail || name;
+  document.getElementById('topbar-who').textContent = who;
+  if(typeof buildUserMenu === 'function' && typeof AUTH !== 'undefined') buildUserMenu();
 }
 
 function toggleUserMenu(){ document.getElementById('sb-user-menu').classList.toggle('open'); }
@@ -259,6 +330,8 @@ function closeSidebarOnMobile(){
 // ============ SETTINGS ============
 function openSettings(){
   const c = getCfg();
+  // [M3] máy chủ bật đăng nhập → bỏ ô "tên/email tự khai" (danh tính lấy từ tài khoản)
+  document.getElementById('set-identity').style.display = AUTH.enabled ? 'none' : 'block';
   document.getElementById('set-name').value = c.userName;
   document.getElementById('set-email').value = c.userEmail;
   document.getElementById('set-chat-url').value = c.chatUrl;
@@ -269,31 +342,290 @@ function openSettings(){
 }
 function closeSettings(){ document.getElementById('settings-modal').style.display = 'none'; }
 function saveSettings(){
-  localStorage.setItem('userName', document.getElementById('set-name').value.trim());
-  localStorage.setItem('userEmail', document.getElementById('set-email').value.trim());
+  if(!AUTH.enabled){
+    localStorage.setItem('userName', document.getElementById('set-name').value.trim());
+    localStorage.setItem('userEmail', document.getElementById('set-email').value.trim());
+  }
   localStorage.setItem('chatUrl', document.getElementById('set-chat-url').value.trim());
   localStorage.setItem('adminUrl', document.getElementById('set-admin-url').value.trim());
   localStorage.setItem('apiKey', document.getElementById('set-api-key').value);
   refreshUserBadge();
   closeSettings();
 }
-function goAdmin(){ window.location.href = 'admin.html'; }
-function logout(){
-  if(!confirm('Đăng xuất? Tên/email tự khai sẽ bị xoá khỏi thiết bị này (lịch sử chat vẫn giữ).')) return;
+function goAdmin(){
+  if(!canSeeAdmin()){ showToast('Chỉ tài khoản quản trị mới vào được trang Admin.'); return; }
+  window.location.href = 'admin.html';
+}
+function clearGuestIdentity(){
+  if(!confirm('Xoá tên/email tự khai khỏi thiết bị này? (lịch sử chat vẫn giữ)')) return;
   localStorage.removeItem('userName'); localStorage.removeItem('userEmail');
   refreshUserBadge();
   document.getElementById('sb-user-menu').classList.remove('open');
 }
 
 // Đóng modal khi click backdrop
-document.getElementById('settings-modal').addEventListener('click', (e) => {
-  if(e.target.id === 'settings-modal') closeSettings();
-});
-document.getElementById('dislike-modal').addEventListener('click', (e) => {
-  if(e.target.id === 'dislike-modal') closeDislikeModal();
+['settings-modal', 'dislike-modal', 'auth-modal', 'confirm-modal'].forEach(id => {
+  document.getElementById(id).addEventListener('click', (e) => {
+    if(e.target.id !== id) return;
+    ({'settings-modal': closeSettings, 'dislike-modal': closeDislikeModal,
+      'auth-modal': closeAuthModal, 'confirm-modal': closeConfirm})[id]();
+  });
 });
 
+// ============ [M3] ĐĂNG NHẬP ============
+// Access token CHỈ trong biến JS; refresh token trong sessionStorage (đóng tab là mất). Không dùng localStorage cho token.
+// 401 token_expired → refresh 1 lần rồi gửi lại; refresh hỏng → về chế độ khách (KHÔNG tự gửi lại câu hỏi dưới tư cách khách).
+const AUTH = {enabled: false, access: null, user: null};
+const RT_KEY = 'neually_rt';
+function rtGet(){ try{ return sessionStorage.getItem(RT_KEY); }catch(e){ return null; } }
+function rtSet(v){ try{ v ? sessionStorage.setItem(RT_KEY, v) : sessionStorage.removeItem(RT_KEY); }catch(e){} }
+function isLoggedIn(){ return !!(AUTH.access && AUTH.user); }
+
+let _refreshing = null;
+async function authRefresh(){
+  if(_refreshing) return _refreshing;
+  _refreshing = (async () => {
+    const rt = rtGet();
+    if(!rt) return false;
+    try{
+      const r = await fetch(getCfg().chatUrl + '/auth/refresh', {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({refresh_token: rt})});
+      if(!r.ok){ if(r.status === 401 || r.status === 404) rtSet(null); return false; }
+      const j = await r.json();
+      AUTH.access = j.access_token;
+      rtSet(j.refresh_token);
+      return true;
+    }catch(e){ return false; }
+  })();
+  try{ return await _refreshing; }finally{ _refreshing = null; }
+}
+
+// Gọi API chatbot; đã đăng nhập thì kèm Bearer, hết hạn thì refresh 1 lần rồi gửi lại.
+async function chatFetch(path, opts){
+  opts = opts || {};
+  const send = () => {
+    const h = Object.assign({}, opts.headers || {});
+    if(isLoggedIn()) h['Authorization'] = 'Bearer ' + AUTH.access;
+    return fetch(getCfg().chatUrl + path, Object.assign({}, opts, {headers: h}));
+  };
+  const wasLoggedIn = isLoggedIn();
+  let r = await send();
+  if(r.status === 401 && wasLoggedIn){
+    if(await authRefresh()) r = await send();
+    else sessionLost();
+  }
+  return r;
+}
+
+function sessionLost(){
+  if(!AUTH.user) return;
+  AUTH.access = null; AUTH.user = null; rtSet(null);
+  serverConvs = [];
+  // giữ nguyên màn hình (để người dùng thấy câu chưa gửi); câu tiếp theo bắt đầu cuộc trò chuyện khách mới
+  currentConvId = null; currentSessionId = '';
+  refreshUserBadge();
+  renderConvList();
+  showToast('Phiên đăng nhập đã hết. Bạn đang ở chế độ khách — hãy đăng nhập lại để dùng lịch sử.');
+}
+
+function showToast(text){
+  const t = document.createElement('div');
+  t.style.cssText = 'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#334155;color:#fff;'
+    + 'padding:9px 16px;border-radius:8px;font-size:13.5px;z-index:9999;max-width:90vw';
+  t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 5000);
+}
+
+async function afterLogin(j){
+  AUTH.access = j.access_token;
+  rtSet(j.refresh_token);
+  AUTH.user = j.user;
+  // đến từ màn chặn của trang quản trị và đúng là admin → quay lại trang quản trị
+  if(new URLSearchParams(window.location.search).get('denied') === 'admin' && isAdmin()){
+    window.location.href = 'admin.html'; return;
+  }
+  refreshUserBadge();
+  newConversation();
+  await loadServerConvs();
+}
+
+// ---- modal đăng nhập / đăng ký ----
+// Hiện ngay khi mở trang nếu máy chủ bật đăng nhập và chưa đăng nhập; "Tiếp tục với tư cách khách" → không hỏi lại trong tab này.
+const GUEST_KEY = 'neually_guest';
+let authMode = 'login';
+function openAuthModal(mode){
+  if(!AUTH.enabled){ showToast('Máy chủ chưa bật đăng nhập.'); return; }
+  setAuthMode(mode || 'login');
+  ['auth-email', 'auth-name', 'auth-password', 'auth-password2'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('auth-terms').checked = false;     // KHÔNG tick sẵn (Q7)
+  document.getElementById('auth-policy').checked = false;
+  document.getElementById('auth-help-text').style.display = 'none';
+  document.getElementById('auth-modal').style.display = 'flex';
+  document.getElementById('sb-user-menu').classList.remove('open');
+  document.getElementById('auth-email').focus();
+}
+function closeAuthModal(){
+  document.getElementById('auth-modal').style.display = 'none';
+  document.getElementById('auth-password').value = '';
+  document.getElementById('auth-password2').value = '';
+}
+function setAuthMode(m){
+  authMode = m;
+  const reg = m === 'register';
+  document.getElementById('auth-reg-only').style.display = reg ? 'block' : 'none';
+  document.getElementById('auth-reg-only2').style.display = reg ? 'block' : 'none';
+  document.getElementById('auth-title').textContent = reg ? 'Đăng ký tài khoản NEU AI' : 'Đăng nhập NEU AI';
+  document.getElementById('auth-submit').textContent = reg ? 'Đăng ký' : 'Đăng nhập';
+  document.getElementById('auth-password').autocomplete = reg ? 'new-password' : 'current-password';
+  document.getElementById('auth-error').textContent = '';
+  const sw = document.getElementById('auth-switch');
+  sw.textContent = reg ? 'Đã có tài khoản? ' : 'Chưa có tài khoản? ';
+  const a = document.createElement('a');
+  a.href = '#';
+  a.textContent = reg ? 'Đăng nhập' : 'Đăng ký';
+  a.onclick = (e) => { e.preventDefault(); setAuthMode(reg ? 'login' : 'register'); };
+  sw.appendChild(a);
+}
+document.getElementById('auth-help-btn').onclick = () => {
+  const t = document.getElementById('auth-help-text');
+  t.style.display = t.style.display === 'none' ? 'block' : 'none';
+};
+document.getElementById('auth-guest').onclick = () => {
+  try{ sessionStorage.setItem(GUEST_KEY, '1'); }catch(e){}
+  closeAuthModal();
+};
+// Tên đăng nhập không có "@" (vd mã sinh viên) → thêm miền sinh viên
+function normalizeLogin(v){
+  v = (v || '').trim();
+  return v && !v.includes('@') ? v + '@st.neu.edu.vn' : v;
+}
+document.getElementById('auth-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('auth-error');
+  err.textContent = '';
+  const email = normalizeLogin(document.getElementById('auth-email').value);
+  const pw = document.getElementById('auth-password').value;
+  const body = {email, password: pw};
+  if(authMode === 'register'){
+    if(pw !== document.getElementById('auth-password2').value){ err.textContent = 'Hai lần nhập mật khẩu không khớp.'; return; }
+    body.display_name = document.getElementById('auth-name').value.trim();
+    body.accept_terms = document.getElementById('auth-terms').checked;
+    body.accept_data_policy = document.getElementById('auth-policy').checked;
+    if(!body.accept_terms || !body.accept_data_policy){
+      err.textContent = 'Bạn cần đồng ý Điều khoản sử dụng và Chính sách dữ liệu.'; return; }
+  }
+  const btn = document.getElementById('auth-submit');
+  btn.disabled = true;
+  try{
+    const r = await fetch(getCfg().chatUrl + (authMode === 'register' ? '/auth/register' : '/auth/login'), {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok){ err.textContent = j.error || ('Lỗi ' + r.status); return; }
+    closeAuthModal();
+    await afterLogin(j);
+    showToast('Đã đăng nhập. Lịch sử hội thoại sẽ được lưu để bạn mở lại.');
+  }catch(ex){ err.textContent = 'Không kết nối được máy chủ.'; }
+  finally{ btn.disabled = false; }
+});
+
+async function doLogout(all){
+  document.getElementById('sb-user-menu').classList.remove('open');
+  try{
+    if(all) await chatFetch('/auth/logout-all', {method: 'POST'});
+    else await fetch(getCfg().chatUrl + '/auth/logout', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                     body: JSON.stringify({refresh_token: rtGet() || ''})});
+  }catch(e){ /* vẫn xóa phía trình duyệt */ }
+  AUTH.access = null; AUTH.user = null; rtSet(null);
+  serverConvs = [];
+  refreshUserBadge();
+  newConversation();
+  showToast(all ? 'Đã đăng xuất trên mọi thiết bị.' : 'Đã đăng xuất.');
+}
+
+// ---- modal xác nhận ----
+let _confirmFn = null;
+function openConfirm(title, text, needPw, fn){
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-text').textContent = text;
+  document.getElementById('confirm-pw-wrap').style.display = needPw ? 'block' : 'none';
+  document.getElementById('confirm-pw').value = '';
+  document.getElementById('confirm-error').textContent = '';
+  document.getElementById('confirm-modal').style.display = 'flex';
+  document.getElementById('sb-user-menu').classList.remove('open');
+  _confirmFn = fn;
+}
+function closeConfirm(){ document.getElementById('confirm-modal').style.display = 'none';
+  document.getElementById('confirm-pw').value = ''; _confirmFn = null; }
+document.getElementById('confirm-ok').onclick = async () => {
+  if(!_confirmFn) return;
+  const msg = await _confirmFn(document.getElementById('confirm-pw').value);
+  if(msg) document.getElementById('confirm-error').textContent = msg;
+  else closeConfirm();
+};
+
+async function exportMyData(){
+  document.getElementById('sb-user-menu').classList.remove('open');
+  const r = await chatFetch('/me/export');
+  if(!r.ok){ showToast('Không tải được dữ liệu (' + r.status + ').'); return; }
+  const blob = await r.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'neually_du_lieu_cua_toi.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function confirmDeleteAllHistory(){
+  openConfirm('Xóa toàn bộ lịch sử', 'Mọi cuộc trò chuyện đã lưu của bạn sẽ bị xóa vĩnh viễn.', false, async () => {
+    const r = await chatFetch('/me/conversations', {method: 'DELETE'});
+    if(!r.ok) return 'Không xóa được (' + r.status + ').';
+    serverConvs = []; newConversation(); showToast('Đã xóa toàn bộ lịch sử.');
+  });
+}
+function confirmDeleteAccount(){
+  openConfirm('Xóa tài khoản', 'Tài khoản và toàn bộ lịch sử sẽ bị xóa vĩnh viễn. Nhập mật khẩu để xác nhận.', true, async (pw) => {
+    if(!pw) return 'Hãy nhập mật khẩu.';
+    const r = await chatFetch('/me', {method: 'DELETE', headers: {'Content-Type': 'application/json'},
+                                       body: JSON.stringify({password: pw})});
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok) return j.error || ('Lỗi ' + r.status);
+    AUTH.access = null; AUTH.user = null; rtSet(null); serverConvs = [];
+    refreshUserBadge(); newConversation(); showToast('Đã xóa tài khoản.');
+  });
+}
+
+// ---- menu người dùng (dựng bằng DOM, nhãn qua textContent) ----
+function isAdmin(){ return isLoggedIn() && AUTH.user.role === 'admin'; }
+// Mục Admin: máy chủ bật đăng nhập → CHỈ tài khoản vai trò admin; máy chủ tắt đăng nhập → như trước (trang admin vẫn cần API Key)
+function canSeeAdmin(){ return AUTH.enabled ? isAdmin() : true; }
+function buildUserMenu(){
+  const menu = document.getElementById('sb-user-menu');
+  menu.innerHTML = '';
+  const add = (icon, label, fn) => {
+    const b = document.createElement('button');
+    b.innerHTML = icon;                       // icon là SVG hằng số trong ICONS
+    b.appendChild(document.createTextNode(' ' + label));
+    b.onclick = fn;
+    menu.appendChild(b);
+  };
+  const sep = () => { const d = document.createElement('div'); d.className = 'sb-menu-sep'; menu.appendChild(d); };
+  if(!isLoggedIn() && AUTH.enabled) add(ICONS.login, 'Đăng nhập / Đăng ký', () => openAuthModal('login'));
+  add(ICONS.settings, 'Thiết lập', openSettings);
+  if(canSeeAdmin()) add(ICONS.shield, 'Admin', goAdmin);
+  if(isLoggedIn()){
+    sep();
+    add(ICONS.download, 'Tải dữ liệu của tôi', exportMyData);
+    add(ICONS.trash, 'Xóa toàn bộ lịch sử', confirmDeleteAllHistory);
+    add(ICONS.trash, 'Xóa tài khoản', confirmDeleteAccount);
+    sep();
+    add(ICONS.logout, 'Đăng xuất mọi nơi', () => doLogout(true));
+    add(ICONS.logout, 'Đăng xuất', () => doLogout(false));
+  }
+  if(!AUTH.enabled && (getCfg().userName || getCfg().userEmail)){ sep(); add(ICONS.logout, 'Xoá tên/email tự khai', clearGuestIdentity); }
+}
+
 // ============ LƯU TRỮ CUỘC TRÒ CHUYỆN ============
+// Khách: localStorage như trước (không lưu lên server — Q6). [M3] Đã đăng nhập: lịch sử phía server (/me/conversations).
 const CONV_KEY = 'neuai_conversations';
 function loadConversations(){
   try{ return JSON.parse(localStorage.getItem(CONV_KEY) || '[]'); }catch(e){ return []; }
@@ -302,25 +634,43 @@ function saveConversations(list){ localStorage.setItem(CONV_KEY, JSON.stringify(
 
 let currentConvId = null;
 let currentSessionId = '';
+let serverConvs = [];          // [M3] [{id, title, updated_ts}] của người đăng nhập
+const MSGS = {};               // msgId -> {question, answer, citations, answer_warnings} để gửi phản hồi
+
+async function loadServerConvs(){
+  if(!isLoggedIn()) return;
+  try{
+    const r = await chatFetch('/me/conversations?limit=100');
+    if(r.ok) serverConvs = (await r.json()).conversations || [];
+  }catch(e){ /* giữ danh sách cũ */ }
+  renderConvList();
+}
 
 function renderConvList(){
   const filter = (document.getElementById('sb-search').value || '').toLowerCase();
-  const list = loadConversations().filter(c => c.title.toLowerCase().includes(filter));
-  list.sort((a,b) => b.updated_at - a.updated_at);
+  const server = isLoggedIn();
+  let list = server ? serverConvs.map(c => ({id: c.id, title: c.title || '(không tiêu đề)', updated_at: c.updated_ts}))
+                    : loadConversations();
+  list = list.filter(c => (c.title || '').toLowerCase().includes(filter));
+  list.sort((a, b) => b.updated_at - a.updated_at);
   const box = document.getElementById('sb-conv-list');
   box.innerHTML = list.map(c => `
     <div class="sb-conv ${c.id === currentConvId ? 'active' : ''}" data-id="${escHtml(c.id)}">
       <span style="overflow:hidden;text-overflow:ellipsis">${escHtml(c.title)}</span>
-      <span class="sb-conv-del" data-del="${escHtml(c.id)}">${ICONS.trash}</span>
+      ${server ? `<span class="sb-conv-del" data-ren="${escHtml(c.id)}" title="Đổi tên">${ICONS.pencil}</span>` : ''}
+      <span class="sb-conv-del" data-del="${escHtml(c.id)}" title="Xóa">${ICONS.trash}</span>
     </div>`).join('');
   box.querySelectorAll('.sb-conv').forEach(el => {
     el.addEventListener('click', (e) => {
-      if(e.target.closest('[data-del]')) return;
+      if(e.target.closest('[data-del]') || e.target.closest('[data-ren]')) return;
       openConversation(el.dataset.id);
     });
   });
   box.querySelectorAll('[data-del]').forEach(el => {
     el.addEventListener('click', (e) => { e.stopPropagation(); deleteConversation(el.dataset.del); });
+  });
+  box.querySelectorAll('[data-ren]').forEach(el => {
+    el.addEventListener('click', (e) => { e.stopPropagation(); renameConversation(el.dataset.ren); });
   });
 }
 
@@ -336,7 +686,8 @@ function newConversation(){
   document.getElementById('chat-input').focus();
 }
 
-function openConversation(id){
+async function openConversation(id){
+  if(isLoggedIn()) return openServerConversation(id);
   const conv = loadConversations().find(c => c.id === id);
   if(!conv) return;
   currentConvId = id;
@@ -344,7 +695,11 @@ function openConversation(id){
   document.getElementById('conv-title').textContent = conv.title;
   const box = document.getElementById('messages');
   box.innerHTML = '';
-  conv.messages.forEach(m => renderMessage(m.role, m.html, m.meta, m.msgId, m.disliked));
+  conv.messages.forEach(m => {
+    if(m.msgId) MSGS[m.msgId] = {question: m.question, answer: m.answer, citations: m.citations,
+                                  answer_warnings: m.answer_warnings};
+    renderMessage(m.role, m.html, m.meta, m.msgId, m.disliked);
+  });
   document.getElementById('greeting').style.display = 'none';
   box.style.display = 'flex';
   document.getElementById('chat-wrap').scrollTop = 0;
@@ -352,15 +707,63 @@ function openConversation(id){
   closeSidebarOnMobile();
 }
 
-function deleteConversation(id){
+// [M3] mở lại hội thoại đã lưu phía server: câu hỏi → escHtml; câu trả lời → marked + DOMPurify (như lúc nhận)
+async function openServerConversation(id){
+  const r = await chatFetch('/me/conversations/' + encodeURIComponent(id));
+  if(!r.ok){ showToast(r.status === 404 ? 'Không tìm thấy cuộc trò chuyện.' : 'Không mở được (' + r.status + ').');
+             await loadServerConvs(); return; }
+  const j = await r.json();
+  currentConvId = id;
+  currentSessionId = id;
+  document.getElementById('conv-title').textContent = j.conversation.title || 'Cuộc trò chuyện';
+  const box = document.getElementById('messages');
+  box.innerHTML = '';
+  let lastUser = null;
+  (j.messages || []).forEach(m => {
+    if(m.role === 'user'){
+      lastUser = m;
+      renderMessage('user', escHtml(m.content).replace(/\n/g, '<br>'));
+    }else{
+      const meta = lastUser && lastUser.resolved_question ? {resolved_question: lastUser.resolved_question} : {};
+      MSGS[m.id] = {question: lastUser ? lastUser.content : '', answer: m.content, citations: m.references || [],
+                    answer_warnings: []};
+      renderMessage('bot', buildBotHtml(m.content, meta, m.references || []), null, m.id, m.feedback_value === -1);
+      lastUser = null;
+    }
+  });
+  document.getElementById('greeting').style.display = (j.messages || []).length ? 'none' : 'block';
+  box.style.display = 'flex';
+  document.getElementById('chat-wrap').scrollTop = 0;
+  renderConvList();
+  closeSidebarOnMobile();
+}
+
+async function renameConversation(id){
+  const cur = (serverConvs.find(c => c.id === id) || {}).title || '';
+  const t = prompt('Tên mới cho cuộc trò chuyện (tối đa 60 ký tự):', cur);
+  if(t == null || !t.trim()) return;
+  const r = await chatFetch('/me/conversations/' + encodeURIComponent(id), {method: 'PATCH',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({title: t.trim().slice(0, 60)})});
+  if(!r.ok){ showToast('Không đổi tên được (' + r.status + ').'); return; }
+  if(currentConvId === id) document.getElementById('conv-title').textContent = t.trim().slice(0, 60);
+  await loadServerConvs();
+}
+
+async function deleteConversation(id){
   if(!confirm('Xoá cuộc trò chuyện này?')) return;
-  const list = loadConversations().filter(c => c.id !== id);
-  saveConversations(list);
+  if(isLoggedIn()){
+    const r = await chatFetch('/me/conversations/' + encodeURIComponent(id), {method: 'DELETE'});
+    if(!r.ok && r.status !== 404){ showToast('Không xóa được (' + r.status + ').'); return; }
+    serverConvs = serverConvs.filter(c => c.id !== id);
+  }else{
+    saveConversations(loadConversations().filter(c => c.id !== id));
+  }
   if(currentConvId === id) newConversation();
   else renderConvList();
 }
 
 function persistMessage(role, html, meta, msgId, question, answer, citations, answer_warnings){
+  if(isLoggedIn()) return;     // [M3] người đăng nhập: server đã lưu (bộ ghi nền), không ghi localStorage
   let list = loadConversations();
   let conv = list.find(c => c.id === currentConvId);
   if(!conv){
@@ -381,6 +784,7 @@ function persistMessage(role, html, meta, msgId, question, answer, citations, an
 }
 
 function markDislikedInStorage(msgId){
+  if(isLoggedIn()) return;
   let list = loadConversations();
   const conv = list.find(c => c.id === currentConvId);
   if(!conv) return;
@@ -435,23 +839,18 @@ function closeDislikeModal(){ document.getElementById('dislike-modal').style.dis
 async function submitDislike(){
   const msgId = pendingDislikeMsgId;
   if(!msgId) return;
-  const conv = loadConversations().find(c => c.id === currentConvId);
-  const m = conv ? conv.messages.find(x => x.msgId === msgId) : null;
+  const m = MSGS[msgId];
   if(!m){ closeDislikeModal(); return; }
 
   const reason = document.getElementById('dislike-reason').value.trim();
   const c = getCfg();
+  const body = {question: m.question || '', answer: m.answer || '', reason,
+                citations: m.citations || [], answer_warnings: m.answer_warnings || []};
+  if(isLoggedIn()) body.message_id = msgId;        // [M3] gắn phản hồi vào tin trong lịch sử; danh tính lấy từ token
+  else { body.user_name = c.userName || 'Khách'; body.user_email = c.userEmail || ''; }
   try{
-    await fetch(c.chatUrl + '/feedback', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},   // [M0] /feedback công khai: không gửi khóa admin
-      body: JSON.stringify({
-        question: m.question || '', answer: m.answer || '', reason,
-        citations: m.citations || [],
-        answer_warnings: m.answer_warnings || [],   // ← MỚI
-        user_name: c.userName || 'Khách', user_email: c.userEmail || ''
-      })
-    });
+    await chatFetch('/feedback', {          // [M0] /feedback công khai: không gửi khóa admin
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   }catch(e){ /* không chặn UI */ }
 
   markDislikedInStorage(msgId);
@@ -468,81 +867,101 @@ async function submitDislike(){
 }
 
 // ============ GỬI CÂU HỎI ============
-async function handleSend(e){
-  e.preventDefault();
+// Câu trả lời markdown → HTML an toàn (marked + DOMPurify) + dòng nguồn / "Hiểu câu hỏi là" (đều escHtml)
+function buildBotHtml(md, meta, citations){
+  md = md || '(không có nội dung)';
+  const rawHtml = window.marked ? marked.parse(md) : escHtml(md).replace(/\n/g, '<br>');
+  const html = safeHtml(rawHtml);   // ← sanitize ngay sau khi parse
+  let citeHtml = '';
+  if(citations && citations.length){
+    // Citation bảng không có loai_van_ban/so_hieu -> hiện tên bảng (trước đây ra "Nguồn: " rỗng)
+    const labels = [...new Set(citations.map(ct => ct.kind === 'table'
+      ? 'Bảng dữ liệu ' + (ct.table || '')
+      : [ct.loai_van_ban, ct.so_hieu, ct.source_file].filter(Boolean).join(' - ')).filter(Boolean))];
+    if(labels.length) citeHtml = '<div class="citations">Nguồn: ' + labels.map(escHtml).join(' · ') + '</div>';
+  }
+  // [M1] Câu nối tiếp đã được giải ngữ cảnh -> cho người hỏi thấy hệ thống hiểu câu là gì
+  if(meta && meta.resolved_question){
+    citeHtml = '<div class="citations cite-resolved"><span class="ico ico-search"></span>Hiểu câu hỏi là: <em>'
+             + escHtml(meta.resolved_question) + '</em></div>' + citeHtml;
+  }
+  // [K2] Câu trả lời do admin duyệt -> gắn nhãn
+  if(meta && meta.source === 'approved'){
+    citeHtml = '<div class="citations cite-approved"><span class="ico ico-shield-check"></span>Câu trả lời đã được cán bộ nhà trường duyệt</div>' + citeHtml;
+  }
+  return html + citeHtml;
+}
+
+// [M3] Khách hỏi câu cần ngữ cảnh → nút "Hỏi câu này" (gợi ý câu đầy đủ) + "Đăng nhập". Chữ gợi ý chỉ qua textContent.
+function addNeedsLoginActions(wrap, suggested){
+  const bar = document.createElement('div');
+  bar.className = 'msg-actions';
+  bar.style.cssText = 'gap:8px;flex-wrap:wrap';
+  if(suggested){
+    const ask = document.createElement('button');
+    ask.textContent = 'Hỏi câu này';
+    ask.title = suggested;
+    ask.onclick = () => { ask.disabled = true; handleSend(null, suggested); };
+    bar.appendChild(ask);
+  }
+  if(AUTH.enabled){
+    const li = document.createElement('button');
+    li.textContent = 'Đăng nhập';
+    li.onclick = () => openAuthModal('login');
+    bar.appendChild(li);
+  }
+  wrap.appendChild(bar);
+}
+
+async function handleSend(e, forcedQ){
+  if(e) e.preventDefault();
   const inp = document.getElementById('chat-input');
-  const q = inp.value.trim();
+  const q = (forcedQ || inp.value).trim();
   if(!q) return;
-  inp.value = '';
-  inp.style.height = 'auto';
+  if(!forcedQ){ inp.value = ''; inp.style.height = 'auto'; }
   renderMessage('user', escHtml(q).replace(/\n/g, '<br>'));
   const sendBtn = document.getElementById('send-btn');
   sendBtn.disabled = true;
   const thinkingWrap = renderMessage('bot', '<span class="spinner"></span>Đang xử lý...');
   const c = getCfg();
+  const loggedIn = isLoggedIn();
   try{
-    const r = await fetch(c.chatUrl + '/ask', {
-      // [M0] /ask công khai: KHÔNG gửi khóa admin (X-API-Key) kèm câu hỏi
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({prompt: q, session_id: currentSessionId || undefined,
-                            user_name: c.userName || 'Khách', user_email: c.userEmail || ''})
-    });
-    const data = await r.json();
+    const body = {prompt: q, session_id: currentSessionId || undefined};
+    if(!loggedIn){ body.user_name = c.userName || 'Khách'; body.user_email = c.userEmail || ''; }
+    // [M0] /ask công khai: KHÔNG gửi khóa admin (X-API-Key). [M3] đã đăng nhập → Bearer (chatFetch)
+    const r = await chatFetch('/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                       body: JSON.stringify(body)});
+    const data = await r.json().catch(() => ({}));
     if(!r.ok){
-      thinkingWrap.querySelector('.bubble').innerHTML = 'Lỗi: ' + escHtml(data.error || r.status);
+      const lost = loggedIn && r.status === 401;
+      thinkingWrap.querySelector('.bubble').innerHTML = 'Lỗi: ' + escHtml(lost
+        ? 'Phiên đăng nhập đã hết hạn — câu hỏi CHƯA được gửi. Hãy đăng nhập lại rồi hỏi lại.'
+        : (data.error || r.status));
       persistMessage('user', escHtml(q), null, null, q, null);
       return;
     }
     currentSessionId = data.session_id || currentSessionId;
-const md = data.content_markdown || '(không có nội dung)';
-const rawHtml = window.marked ? marked.parse(md) : escHtml(md).replace(/\n/g, '<br>');
-const html = safeHtml(rawHtml);   // ← sanitize ngay sau khi parse
-    let citeHtml = '';
-    if(data.citations && data.citations.length){
-      // Citation bảng không có loai_van_ban/so_hieu -> hiện tên bảng (trước đây ra "Nguồn: " rỗng)
-      const labels = [...new Set(data.citations.map(ct => ct.kind === 'table'
-        ? 'Bảng dữ liệu ' + (ct.table || '')
-        : [ct.loai_van_ban, ct.so_hieu, ct.source_file].filter(Boolean).join(' - ')).filter(Boolean))];
-      if(labels.length) citeHtml = '<div class="citations">Nguồn: ' + labels.map(escHtml).join(' · ') + '</div>';
-    }
-    // [M1] Câu nối tiếp đã được giải ngữ cảnh -> cho người hỏi thấy hệ thống hiểu câu là gì
-    if(data.meta && data.meta.resolved_question){
-      citeHtml = '<div class="citations" style="opacity:.8">🔎 Hiểu câu hỏi là: <i>' + escHtml(data.meta.resolved_question)
-               + '</i></div>' + citeHtml;
-    }
-    // [K2] Câu trả lời do admin duyệt -> gắn nhãn
-    if(data.meta && data.meta.source === 'approved'){
-      citeHtml = '<div class="citations" style="color:#16a34a">✓ Câu trả lời đã được cán bộ nhà trường duyệt</div>' + citeHtml;
-    }
-    const msgId = 'm_' + Date.now();
+    const md = data.content_markdown || '(không có nội dung)';
+    const html = buildBotHtml(md, data.meta, data.citations);
+    const msgId = (loggedIn && data.meta && data.meta.message_id) || ('m_' + Date.now());
+    MSGS[msgId] = {question: q, answer: md, citations: data.citations || [], answer_warnings: data.answer_warnings || []};
     thinkingWrap.remove();
     persistMessage('user', escHtml(q), null, null, q, null);
-    persistMessage('bot', html + citeHtml, data.meta, msgId, q, md,
+    persistMessage('bot', html, data.meta, msgId, q, md,
                    data.citations || [], data.answer_warnings || []);
-    renderMessage('bot', html + citeHtml, data.meta, msgId, false);
+    const w = renderMessage('bot', html, data.meta, msgId, false);
+    if(data.meta && data.meta.needs_login) addNeedsLoginActions(w, data.meta.suggested_question);
+    if(loggedIn){
+      if(!currentConvId) document.getElementById('conv-title').textContent = q.slice(0, 60);
+      currentConvId = data.session_id;
+      setTimeout(loadServerConvs, 700);       // bộ ghi nền lưu xong thì danh sách có hội thoại mới
+    }
   }catch(err){
     thinkingWrap.querySelector('.bubble').innerHTML = 'Lỗi: ' + escHtml(err.message);
   }finally{
     sendBtn.disabled = false;
   }
 }
-
-document.getElementById('chat-input').addEventListener('keydown', (e) => {
-  if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); handleSend(e); }
-});
-document.getElementById('chat-input').addEventListener('input', (e) => {
-  e.target.style.height = 'auto';
-  e.target.style.height = Math.min(160, e.target.scrollHeight) + 'px';
-});
-document.getElementById('sb-search').addEventListener('input', renderConvList);
-
-// Đóng sidebar mobile khi resize lên desktop
-window.addEventListener('resize', () => {
-  if(window.innerWidth > 768){
-    document.getElementById('sidebar').classList.remove('open');
-    document.getElementById('sidebar-backdrop').classList.remove('show');
-  }
-});
 
 // ============ THEME TOGGLE ============
 function applyThemeIcon(){
@@ -563,9 +982,52 @@ function toggleTheme(){
 applyThemeIcon();
 
 // ============ INIT ============
-refreshUserBadge();
-renderConvList();
+// Enter = gửi, Shift+Enter = xuống dòng (đang gõ tiếng Việt bằng bộ gõ — isComposing — thì không gửi)
+document.getElementById('chat-input').addEventListener('keydown', (e) => {
+  if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); handleSend(e); }
+});
+document.getElementById('chat-input').addEventListener('input', (e) => {
+  e.target.style.height = 'auto';
+  e.target.style.height = Math.min(160, e.target.scrollHeight) + 'px';
+});
+document.getElementById('sb-search').addEventListener('input', renderConvList);
+// Đóng sidebar mobile khi resize lên desktop
+window.addEventListener('resize', () => {
+  if(window.innerWidth > 768){
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebar-backdrop').classList.remove('show');
+  }
+});
+
+// [M3] Máy chủ có bật đăng nhập không? (GET /me không token: 404 = tắt, 401 = bật). Có refresh trong sessionStorage
+// (tải lại trang, cùng tab) → khôi phục đăng nhập. Chưa đăng nhập và chưa chọn "khách" trong tab này → hiện modal đăng nhập.
 const params = new URLSearchParams(window.location.search);
+async function initAuth(){
+  try{
+    const r = await fetch(getCfg().chatUrl + '/me');
+    AUTH.enabled = r.status === 401;
+  }catch(e){ AUTH.enabled = false; }
+  if(AUTH.enabled && rtGet() && await authRefresh()){
+    const r = await fetch(getCfg().chatUrl + '/me', {headers: {'Authorization': 'Bearer ' + AUTH.access}});
+    if(r.ok){ AUTH.user = (await r.json()).user; }
+    else { AUTH.access = null; rtSet(null); }
+  }
+  refreshUserBadge();
+  if(isLoggedIn()) await loadServerConvs(); else renderConvList();
+  let guest = false;
+  try{ guest = sessionStorage.getItem(GUEST_KEY) === '1'; }catch(e){}
+  if(AUTH.enabled && !isLoggedIn() && (!guest || params.get('login') === '1')){
+    openAuthModal('login');
+    if(params.get('denied') === 'admin')
+      document.getElementById('auth-error').textContent = 'Trang quản trị chỉ dành cho tài khoản quản trị — hãy đăng nhập.';
+  }
+}
+
+refreshUserBadge();
+// F5 khi đang đăng nhập: KHÔNG vẽ lịch sử khách (localStorage) trong lúc chờ khôi phục phiên — tránh nháy danh sách cũ
+if(rtGet()) document.getElementById('sb-conv-list').innerHTML = '<div class="sb-conv-loading">Đang tải…</div>';
+else renderConvList();
+initAuth();
 const verifyQ = params.get('verify');
 if(verifyQ){
   document.getElementById('chat-input').value = verifyQ;

@@ -3,31 +3,76 @@
     TRACE_LOG=$PWD/api8923_dev.log .venv/bin/python tests/eval/run_dialogues.py http://127.0.0.1:8923/ask OUT.json [--ab]
 
 Mỗi hội thoại dùng 1 session_id riêng, gửi "eval": true (không ghi FAQ log).
+--only 37,38 : chỉ chạy các hội thoại có id này.
 --ab : chạy XEN KẼ từng hội thoại 2 lần — BỘ NHỚ BẬT rồi TẮT ("memory_off": true = luồng cũ) — để so cùng thời điểm.
+[M2] --login    : đăng nhập (env DLG_EMAIL / DLG_PASSWORD, không in) rồi gửi Bearer; session_id do server cấp
+                  (lượt đầu không gửi, các lượt sau dùng session_id trả về). Kỳ vọng như khách legacy.
+[M2] --guest-lr : khách khi auth bật (login_required): lượt có "resolved" (câu nối tiếp) đạt khi được mời đăng nhập
+                  (meta.needs_login, gợi ý chứa phần resolved nếu có) hoặc là câu "mềm" không bị viết lại; lượt
+                  độc lập phải trả lời như thường và KHÔNG bị mời đăng nhập. Kèm --ref LEGACY.json (kết quả chạy
+                  khách legacy) để nhận cả câu nối tiếp mà kỳ vọng không ghi "resolved".
 Chấm 2 mức: lượt (mọi điều kiện của lượt) và hội thoại (mọi lượt đạt).
 """
 import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 import uuid
 
 URL, OUT = sys.argv[1], sys.argv[2]
 AB = "--ab" in sys.argv
+LOGIN = "--login" in sys.argv
+GUEST_LR = "--guest-lr" in sys.argv
+# --ref FILE (kèm --guest-lr): kết quả chạy khách legacy cùng bộ — lượt legacy đã viết lại = câu nối tiếp
+_REF = sys.argv[sys.argv.index("--ref") + 1] if "--ref" in sys.argv else None
+REF = {(r["id"], i): bool(t.get("resolved")) for r in (json.load(open(_REF, encoding="utf-8")) if _REF else [])
+       for i, t in enumerate(r["turns"])}
+_TOK = {}
 TRACE_LOG = os.getenv("TRACE_LOG")
 DATA = json.load(open(os.path.join(os.path.dirname(__file__), "dialogues.json"), encoding="utf-8"))["dialogues"]
+if "--only" in sys.argv:          # [mem4] chạy 1 phần bộ hội thoại
+    _ids = {int(x) for x in sys.argv[sys.argv.index("--only") + 1].split(",")}
+    DATA = [x for x in DATA if x["id"] in _ids]
+
+
+def _post(path, body, headers=None):
+    base = URL.rsplit("/ask", 1)[0]
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read().decode())
+
+
+def login():
+    j = _post("/auth/login", {"email": os.environ["DLG_EMAIL"], "password": os.environ["DLG_PASSWORD"]})
+    _TOK.update(access=j["access_token"], refresh=j["refresh_token"])
 
 
 def ask(q, sid, memory_off):
     pos = os.path.getsize(TRACE_LOG) if TRACE_LOG else 0
-    body = {"prompt": q, "eval": True, "session_id": sid}
+    body = {"prompt": q, "eval": True}
+    if sid:
+        body["session_id"] = sid
     if memory_off:
         body["memory_off"] = True
-    req = urllib.request.Request(URL, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     t = time.time()
-    with urllib.request.urlopen(req, timeout=300) as r:
-        d = json.loads(r.read().decode())
+    for attempt in range(2):
+        hdr = {"Content-Type": "application/json"}
+        if LOGIN:
+            hdr["Authorization"] = "Bearer " + _TOK["access"]
+        req = urllib.request.Request(URL, data=json.dumps(body).encode(), headers=hdr)
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                d = json.loads(r.read().decode())
+            break
+        except urllib.error.HTTPError as e:
+            if LOGIN and e.code == 401 and attempt == 0:      # access hết hạn → refresh 1 lần rồi gửi lại
+                j = _post("/auth/refresh", {"refresh_token": _TOK["refresh"]})
+                _TOK.update(access=j["access_token"], refresh=j["refresh_token"])
+                continue
+            raise
     sec = time.time() - t
     tr = {}
     if TRACE_LOG:
@@ -37,6 +82,22 @@ def ask(q, sid, memory_off):
         if ls:
             tr = json.loads(ls[-1].split("[TRACE] ", 1)[1])
     return d, sec, tr
+
+
+def judge_guest_lr(exp, d, tr, first, ref_followup=False):
+    meta = d.get("meta") or {}
+    if (exp.get("resolved") or ref_followup) and not first:
+        if meta.get("needs_login"):
+            sq = meta.get("suggested_question")
+            if sq and exp.get("resolved") and exp["resolved"] not in sq:
+                return [f"gợi ý {sq!r} không chứa {exp['resolved']!r}"]
+            return []
+        if tr.get("memory_kind") == "soft" and not meta.get("resolved_question"):
+            return []
+        return [f"không mời đăng nhập (kind={tr.get('memory_kind')}, resolved={meta.get('resolved_question')!r})"]
+    if meta.get("needs_login"):
+        return ["mời đăng nhập NHẦM câu độc lập"]
+    return judge(exp, d, tr)
 
 
 def judge(exp, d, tr):
@@ -54,6 +115,9 @@ def judge(exp, d, tr):
             f.append(f"KHÔNG được viết lại (đã thành {rq!r})")
         elif exp["resolved"] and exp["resolved"] not in (rq or ""):
             f.append(f"resolved={rq!r} không chứa {exp['resolved']!r}")
+    for x in exp.get("resolved_not") or []:          # [mem4] câu hiểu lại KHÔNG được chứa (vd văn bản cũ)
+        if x in (rq or ""):
+            f.append(f"resolved={rq!r} không được chứa {x!r}")
     if exp.get("path") and tr.get("path") != exp["path"]:
         f.append(f"path={tr.get('path')}")
     if exp.get("source") and meta.get("source") != exp["source"]:
@@ -64,11 +128,14 @@ def judge(exp, d, tr):
 def run(mode, dialogues):
     res = []
     for dlg in dialogues:
-        sid = f"dlg-{mode}-{dlg['id']}-{uuid.uuid4().hex[:8]}"
+        sid = None if LOGIN else f"dlg-{mode}-{dlg['id']}-{uuid.uuid4().hex[:8]}"
         turns = []
-        for t in dlg["turns"]:
+        for i, t in enumerate(dlg["turns"]):
             d, sec, tr = ask(t["q"], sid, mode == "OFF")
-            f = judge(t["expect"], d, tr)
+            if LOGIN:
+                sid = d.get("session_id") or sid
+            f = (judge_guest_lr(t["expect"], d, tr, i == 0, REF.get((dlg["id"], i), False)) if GUEST_LR
+                 else judge(t["expect"], d, tr))
             turns.append({"q": t["q"], "pass": not f, "fails": f, "sec": round(sec, 2), "path": tr.get("path"),
                           "kind": tr.get("memory_kind"), "resolved": (d.get("meta") or {}).get("resolved_question"),
                           "answer": d.get("content_markdown") or d.get("error")})
@@ -80,6 +147,8 @@ def run(mode, dialogues):
 
 
 def main():
+    if LOGIN:
+        login()
     allres = []
     for dlg in DATA:                          # --ab: xen kẽ BẬT/TẮT theo từng hội thoại
         for m in (["ON", "OFF"] if AB else ["ON"]):

@@ -95,7 +95,7 @@
     "table_expansion_trailing_chars": 1000
   },
   "memory": {
-    "enable_memory": false,
+    "enable_memory": true,
     "enable_llm_rewrite": false,
     "guest_policy": "legacy",
     "soft_followup_window_s": 600,
@@ -229,7 +229,39 @@
         "thầy",
         "cô"
       ],
-      "bare_person_max_content_words": 4
+      "bare_person_max_content_words": 4,
+      "short_ellipsis_leads": [
+        "thế",
+        "vậy"
+      ],
+      "plural_markers": [
+        "các",
+        "những",
+        "mọi",
+        "tất cả",
+        "nhiều",
+        "mấy"
+      ]
+    },
+    "enable_auth": true,
+    "guest_policy_when_auth": "login_required",
+    "guest_state_ttl_s": 900,
+    "guest_login_on_ambiguous": false,
+    "doc_topic": {
+      "enabled": true,
+      "min_share": 0.5,
+      "doc_type_words": [
+        "quy chế",
+        "quy định",
+        "quyết định",
+        "thông báo",
+        "hướng dẫn",
+        "văn bản",
+        "nghị định",
+        "thông tư",
+        "kế hoạch",
+        "điều lệ"
+      ]
     }
   },
   "single_person": {
@@ -273,5 +305,27 @@
       "chuan",
       "sinh"
     ]
+  },
+  "auth": {
+    "allowed_email_domains": [
+      "st.neu.edu.vn",
+      "neu.edu.vn"
+    ],
+    "self_register": true,
+    "password_min_len": 10,
+    "password_max_len": 128,
+    "access_ttl_s": 900,
+    "refresh_ttl_days": 14,
+    "max_failed_logins": 5,
+    "failed_window_minutes": 15,
+    "lock_minutes": 15,
+    "login_rate_ip_per_min": 10,
+    "login_rate_account_per_min": 10,
+    "register_rate_ip_per_hour": 10,
+    "refresh_rate_ip_per_min": 30,
+    "retention_days": 180,
+    "audit_retention_days": 180,
+    "consent_version": "v1-nhap",
+    "cookie_allowed_origins": []
   }
 }

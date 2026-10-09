@@ -52,6 +52,14 @@ class StateCache:
         with self._lock:
             self._d.pop(key, None)
 
+    def drop_where(self, pred) -> int:
+        """[M3] Xóa mọi khóa thỏa pred(key) — vd khi người dùng xóa hội thoại / tài khoản."""
+        with self._lock:
+            ks = [k for k in self._d if pred(k)]
+            for k in ks:
+                del self._d[k]
+            return len(ks)
+
     def __len__(self):
         with self._lock:
             return len(self._d)

@@ -1,5 +1,5 @@
 {
- "_doc": "[M0/M1] Hội thoại đa lượt có kết quả mong đợi. expect: any = chứa ÍT NHẤT 1; not = không chứa; resolved = meta.resolved_question phải chứa chuỗi này (null = câu KHÔNG được viết lại); path / source = trace path / meta.source. Số liệu đối chiếu data/processed/tables/nganh.csv, QĐ 985, bảng giảng viên.",
+ "_doc": "[M0/M1] Hội thoại đa lượt có kết quả mong đợi. expect: any = chứa ÍT NHẤT 1; not = không chứa; resolved = meta.resolved_question phải chứa chuỗi này (null = câu KHÔNG được viết lại); path / source = trace path / meta.source. Số liệu đối chiếu data/processed/tables/nganh.csv, QĐ 985, bảng giảng viên. resolved_not = meta.resolved_question KHÔNG được chứa các chuỗi này. [mem4 09/10] #37–#45: lỗi A/B/C người dùng gặp + đối chứng.",
  "dialogues": [
   {
    "id": 1,
@@ -748,6 +748,322 @@
      "q": "chỉ tiêu bao nhiêu?",
      "expect": {
       "resolved": null
+     }
+    }
+   ]
+  },
+  {
+   "id": 37,
+   "name": "[mem4-A] lượt không giải được không phá ngữ cảnh ngành",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "25.89"
+      ]
+     }
+    },
+    {
+     "q": "Còn năm 2024 thì sao?",
+     "expect": {
+      "any": [
+       "35.17"
+      ],
+      "resolved": "2024"
+     }
+    },
+    {
+     "q": "Thế năm 2023?",
+     "expect": {
+      "any": [
+       "35.3"
+      ],
+      "resolved": "Công nghệ thông tin"
+     }
+    },
+    {
+     "q": "Còn năm 2024?",
+     "expect": {
+      "any": [
+       "35.17"
+      ],
+      "resolved": "Công nghệ thông tin"
+     }
+    }
+   ]
+  },
+  {
+   "id": 38,
+   "name": "[mem4-A] đổi ngành, hỏi tiếp, quay lại ngành cũ",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "25.89"
+      ]
+     }
+    },
+    {
+     "q": "Còn ngành Ngôn ngữ Anh năm 2025 thì sao?",
+     "expect": {
+      "any": [
+       "26.51"
+      ]
+     }
+    },
+    {
+     "q": "Còn năm 2024?",
+     "expect": {
+      "any": [
+       "35.6"
+      ],
+      "resolved": "Ngôn ngữ Anh"
+     }
+    },
+    {
+     "q": "Quay lại ngành Công nghệ thông tin, năm 2025 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "25.89"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 39,
+   "name": "[mem4-B] thuộc tính giảng viên giữ đúng người (không có học hàm → nói rõ)",
+   "turns": [
+    {
+     "q": "Cho tôi biết thông tin về giảng viên Nguyễn Trung Tuấn.",
+     "expect": {
+      "any": [
+       "tuannt@neu.edu.vn"
+      ]
+     }
+    },
+    {
+     "q": "Thầy ấy dạy những môn gì?",
+     "expect": {
+      "any": [
+       "Cơ sở dữ liệu"
+      ],
+      "resolved": "Nguyễn Trung Tuấn"
+     }
+    },
+    {
+     "q": "Email của thầy là gì?",
+     "expect": {
+      "any": [
+       "tuannt@neu.edu.vn"
+      ],
+      "resolved": "Nguyễn Trung Tuấn"
+     }
+    },
+    {
+     "q": "Còn học vị và học hàm của thầy?",
+     "expect": {
+      "any": [
+       "Tiến sĩ"
+      ],
+      "resolved": "Nguyễn Trung Tuấn",
+      "not": [
+       "Giáo sư:",
+       "421"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 40,
+   "name": "[mem4-B] đổi giảng viên; danh xưng số nhiều không gắn 1 người",
+   "turns": [
+    {
+     "q": "Email của thầy Phạm Thảo",
+     "expect": {
+      "any": [
+       "thaop@neu.edu.vn"
+      ]
+     }
+    },
+    {
+     "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+     "expect": {
+      "any": [
+       "Cơ sở dữ liệu"
+      ]
+     }
+    },
+    {
+     "q": "Email của thầy là gì?",
+     "expect": {
+      "any": [
+       "tuannt@neu.edu.vn"
+      ],
+      "resolved": "Nguyễn Trung Tuấn"
+     }
+    },
+    {
+     "q": "Học vị của các thầy là gì?",
+     "expect": {
+      "resolved": null
+     }
+    }
+   ]
+  },
+  {
+   "id": 41,
+   "name": "[mem4-B] danh xưng trái → hỏi lại, không đoán; ngữ cảnh cũ còn nguyên",
+   "turns": [
+    {
+     "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+     "expect": {
+      "any": [
+       "Cơ sở dữ liệu"
+      ]
+     }
+    },
+    {
+     "q": "Còn học vị của cô ấy?",
+     "expect": {
+      "resolved": null,
+      "any": [
+       "nêu rõ họ tên"
+      ]
+     }
+    },
+    {
+     "q": "Email của thầy là gì?",
+     "expect": {
+      "any": [
+       "tuannt@neu.edu.vn"
+      ],
+      "resolved": "Nguyễn Trung Tuấn"
+     }
+    }
+   ]
+  },
+  {
+   "id": 42,
+   "name": "[mem4-C] câu nối tiếp giữ văn bản đang bàn (1786)",
+   "turns": [
+    {
+     "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+     "expect": {
+      "any": [
+       "1786"
+      ]
+     }
+    },
+    {
+     "q": "Còn trường hợp vi phạm thì sao?",
+     "expect": {
+      "resolved": "1786",
+      "not": [
+       "756/QĐ"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 43,
+   "name": "[mem4-C] nêu văn bản khác → không gắn; câu độc lập sau RAG",
+   "turns": [
+    {
+     "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+     "expect": {
+      "any": [
+       "1786"
+      ]
+     }
+    },
+    {
+     "q": "Còn quy chế người học thì sao?",
+     "expect": {
+      "resolved_not": [
+       "1786"
+      ]
+     }
+    },
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2025 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "28.12"
+      ],
+      "resolved": null
+     }
+    }
+   ]
+  },
+  {
+   "id": 44,
+   "name": "[mem4-C] câu nối tiếp sau lượt TRA BẢNG không gắn văn bản cũ",
+   "turns": [
+    {
+     "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+     "expect": {
+      "any": [
+       "1786"
+      ]
+     }
+    },
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "Còn năm 2023 thì sao?",
+     "expect": {
+      "any": [
+       "27.55"
+      ],
+      "resolved": "Marketing",
+      "resolved_not": [
+       "1786"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 45,
+   "name": "[mem4-1] câu độc lập mở đầu bằng Thế / Vậy",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "25.89"
+      ]
+     }
+    },
+    {
+     "q": "Thế nào là học phần tiên quyết?",
+     "expect": {
+      "resolved": null,
+      "not": [
+       "25.89"
+      ]
+     }
+    },
+    {
+     "q": "Vậy điểm chuẩn ngành Marketing năm 2025 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "28.12"
+      ],
+      "resolved_not": [
+       "Công nghệ thông tin"
+      ]
      }
     }
    ]

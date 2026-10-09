@@ -9,6 +9,9 @@ Loại câu (kind):
                "2024?"), yêu cầu mở rộng ("kể thêm") — viết lại được bằng slot
   soft       — chỉ có thuộc tính, không có thực thể ("học phí bao nhiêu?") và vừa nói về 1 thực thể → gắn thực thể đó
   ambiguous  — có dấu hiệu phụ thuộc nhưng slot không đủ để viết lại chắc chắn (M1: đi pipeline như câu độc lập)
+               [mem4] clarify="person": nhắc tới 1 người nhưng không xác định được ai (danh xưng trái, chưa có ai) → hỏi lại
+[mem4 09/10] "Thế/Vậy" + slot ngắn là tỉnh lược; tỉnh lược không giải được thì thử tiếp các quy tắc sau; danh xưng số nhiều
+("các thầy") không gắn 1 người; slot chủ đề văn bản (doc) cho câu nối tiếp sau lượt RAG.
 """
 import re
 import time
@@ -41,13 +44,15 @@ class Resolution:
     focus: tuple = None               # (table, pk) thực thể phải giữ (lọc hit của matcher), hoặc None
     reason: str = ""
     slots_used: list = field(default_factory=list)
+    clarify: str = None               # [mem4] "person" → hỏi lại "thầy/cô nào?" (0 LLM)
+    doc: str = None                   # [mem4] số hiệu văn bản kế thừa → RAG lọc CHẶT theo văn bản này
 
 
 def surface_signal(question: str, cfg: dict, env) -> bool:
     """Dấu hiệu bề mặt (KHÔNG cần matcher, < 1 ms) — dùng để quyết định có bỏ qua K2 với câu gốc hay không."""
     nq = norm_aligned(question)
     p = _patterns(cfg, env)
-    return bool(p["pronoun"].search(nq) or p["expand"].search(nq) or _has_ellipsis(nq, cfg, env, p))
+    return bool(p["pronoun"].search(nq) or p["expand"].search(nq) or _has_ellipsis(nq, cfg, env, p, ql=question.lower()))
 
 
 def _entity_spans(nq, hits, env) -> list:
@@ -62,12 +67,15 @@ def _entity_spans(nq, hits, env) -> list:
     return out
 
 
-def _has_ellipsis(nq, cfg, env, p, hits=None) -> bool:
+def _has_ellipsis(nq, cfg, env, p, hits=None, ql: str = None) -> bool:
     """Mở đầu "còn/thế còn…", câu CHỈ gồm slot, hoặc đuôi "thì sao…" khi câu ngắn (câu dài có đuôi đó vẫn là câu độc lập)."""
     if p["lead"].search(nq) or _is_pure_slot(nq, cfg, env, p):
         return True
     max_tail = int(((cfg or {}).get("followup") or {}).get("tail_max_content_words", 3))
-    return bool(p["tail"].search(nq)) and len(_content_words(nq, p, _entity_spans(nq, hits, env))) <= max_tail
+    short = p["lead_short"].search(ql) if ql else None          # ql = câu gốc chữ thường CÓ DẤU
+    if not (p["tail"].search(nq) or short):
+        return False
+    return len(_content_words(nq, p, _entity_spans(nq, hits, env) + ([short.span()] if short else []))) <= max_tail
 
 
 _PCACHE = {}
@@ -86,6 +94,11 @@ def _patterns(cfg: dict, env) -> dict:
         "pronoun": re.compile(rf"\b({_alt(nouns)})\s+({dem})\b"),
         "expand": re.compile(rf"\b({_alt(fu.get('expand_phrases') or [])})\b"),
         "lead": re.compile(rf"^\s*({_alt(fu.get('ellipsis_leads') or [])})\b"),
+        # [mem4] "thế"/"vậy" đứng đầu: chỉ là tỉnh lược khi phần còn lại NGẮN (≤ tail_max_content_words từ nội dung).
+        # So trên chữ CÓ DẤU (bỏ dấu thì "vậy" = "vay" như "vay vốn", "thế" = "thẻ").
+        "lead_short": re.compile(r"^\s*(" + "|".join(re.escape(w.strip().lower()) for w in
+                                 sorted(fu.get("short_ellipsis_leads") or [], key=len, reverse=True) if w.strip())
+                                 + r")(?!\w)") if fu.get("short_ellipsis_leads") else re.compile(r"(?!x)x"),
         "tail": re.compile(rf"\b({_alt(fu.get('ellipsis_tails') or [])})\s*[?.!]*\s*$"),
         "filler": re.compile(rf"\b({_alt(fu.get('question_fillers') or [])})\b"),
         "attr": re.compile(rf"\b({_alt(list(fu.get('attribute_keywords') or []) + list(fu.get('person_attribute_keywords') or []) + env.all_attribute_labels())})\b"),
@@ -98,6 +111,9 @@ def _patterns(cfg: dict, env) -> dict:
         "bare_person": re.compile(r"(?<!\w)(" + "|".join(re.escape(w.strip().lower()) for w in
                                   sorted(fu.get("bare_person_words") or [], key=len, reverse=True) if w.strip())
                                   + r")(?!\w)") if fu.get("bare_person_words") else re.compile(r"(?!x)x"),
+        # [mem4] từ chỉ số nhiều đứng NGAY TRƯỚC danh xưng ("các thầy", "những cô") — chữ có dấu
+        "plural": [w.strip().lower() for w in fu.get("plural_markers") or [] if isinstance(w, str) and w.strip()],
+        "generic_nouns": {norm_aligned(w).strip() for w in fu.get("generic_nouns") or []},
     }
     if len(_PCACHE) > 50:
         _PCACHE.clear()
@@ -171,6 +187,39 @@ def _find_norm(hay: str, needle: str):
     return (m.start(), m.end()) if m else None
 
 
+def _is_plural_person(question_lower: str, start: int, p: dict) -> bool:
+    """[mem4] Danh xưng ở vị trí start có từ chỉ số nhiều ngay trước ("các thầy", "những cô") hoặc là "thầy cô"."""
+    before = question_lower[:start].rstrip()
+    if any(before.endswith(w) and (len(before) == len(w) or not before[-len(w) - 1].isalnum()) for w in p["plural"]):
+        return True
+    return bool(re.match(r"\s*(thầy|cô)\b", question_lower[start:]) and
+                re.match(r"(thầy\s+cô|cô\s+thầy)\b", question_lower[start:]))
+
+
+def _doc_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p: dict):
+    """[mem4] Câu nối tiếp sau 1 lượt RAG có văn bản chủ đạo → kế thừa văn bản đó (RAG lọc CHẶT theo số hiệu).
+    Chỉ khi: lượt trước là RAG có văn bản chủ đạo (state.last_kind == "doc"), câu KHÔNG có thực thể bảng, có dạng nối tiếp
+    (còn / thế còn… / … thì sao / kể thêm / "quy định đó"), không nhắc tới người, và KHÔNG nêu văn bản khác."""
+    doc = (state or {}).get("doc")
+    if not doc or (state or {}).get("last_kind") != "doc" or hits:
+        return None
+    if not (((cfg or {}).get("doc_topic") or {}).get("enabled", True)):
+        return None
+    pm = p["pronoun"].search(nq)
+    if pm and pm.group(1) in p["person_words"]:
+        return None                                # "thầy ấy…" → quy tắc người
+    if p["bare_person"].search(question.lower()):
+        return None
+    form = (p["lead"].search(nq) or p["tail"].search(nq) or p["expand"].search(nq)
+            or (pm and pm.group(1) in p["generic_nouns"]) or _has_ellipsis(nq, cfg, env, p, hits, question.lower())
+            or _is_pure_slot(nq, cfg, env, p))
+    if not form or env.doc_other_mentioned(question, doc["so_hieu"]):
+        return None
+    label = " ".join(x for x in (doc.get("loai"), doc["so_hieu"]) if x)
+    rq = f"{question.rstrip()} (theo {label})"
+    return Resolution("dependent", rq, "slot", None, "chủ đề văn bản", ["doc"], doc=doc["so_hieu"])
+
+
 def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float = None) -> Resolution:
     now = time.time() if now is None else now
     p = _patterns(cfg, env)
@@ -179,19 +228,28 @@ def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float =
     last = (state or {}).get("last_resolved") or ""
     res = Resolution(question=question)
 
+    # 0) [mem4] câu nối tiếp sau lượt RAG có văn bản chủ đạo → kế thừa văn bản
+    r = _doc_followup(question, nq, hits, state, env, cfg, p)
+    if r:
+        return r
+
     # 1) Đại từ sau danh từ: "ngành đó", "thầy ấy", "người này"
     m = p["pronoun"].search(nq)
     if m:
         noun_n = m.group(1)
+        # [mem4] nhắc tới 1 người mà không xác định được là ai → hỏi lại; câu ĐÃ nêu tên người (matcher khớp bảng người)
+        # thì đại từ trỏ tới người đó → đi pipeline như cũ (vd "địa chỉ của Bùi Cẩm Vân … người nhà của cô ấy" → từ chối PII)
+        person_hit = any(env.is_person_table(h.table) for h in hits or [])
+        who = "person" if noun_n in p["person_words"] and not person_hit else None
         if not focus:
-            return Resolution("ambiguous", question, reason="đại từ nhưng chưa có thực thể trước đó")
+            return Resolution("ambiguous", question, reason="đại từ nhưng chưa có thực thể trước đó", clarify=who)
         ok_nouns = {norm_aligned(x).strip() for x in env.entity_nouns(focus["table"])}
         if env.is_person_table(focus["table"]):
             ok_nouns |= p["person_words"]
         if noun_n not in ok_nouns:
-            return Resolution("ambiguous", question, reason=f"'{noun_n}' không chỉ loại thực thể đang nói")
+            return Resolution("ambiguous", question, reason=f"'{noun_n}' không chỉ loại thực thể đang nói", clarify=who)
         if _person_conflict(noun_n, focus, cfg):
-            return Resolution("ambiguous", question, reason=f"danh xưng '{noun_n}' khác với câu trước")
+            return Resolution("ambiguous", question, reason=f"danh xưng '{noun_n}' khác với câu trước", clarify=who)
         a, b = m.span()
         noun_orig = question[a:a + len(noun_n)]
         repl = focus["name"] if noun_n in p["drop_noun"] else f"{noun_orig} {focus['name']}"
@@ -207,18 +265,29 @@ def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float =
         return Resolution("dependent", f"{phrase} về {_label(focus, env)}", "slot",
                           (focus["table"], focus["pk"]), "mở rộng", ["focus"])
 
-    if _has_ellipsis(nq, cfg, env, p, hits):
-        return _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p)
+    ell_amb = None
+    if _has_ellipsis(nq, cfg, env, p, hits, question.lower()):
+        r = _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p)
+        sm = p["lead_short"].search(question.lower())
+        if r.kind == "ambiguous" and sm:      # [mem4] "Thế năm 2023?": bỏ qua từ mở đầu ngắn rồi giải lại
+            r2 = _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p, [sm.span()])
+            r = r2 if r2.kind != "ambiguous" else r
+        if r.kind != "ambiguous":
+            return r
+        ell_amb = r            # [mem4] tỉnh lược không giải được → thử tiếp các quy tắc sau (vd "Còn học vị của thầy?")
 
     # 3b) Danh xưng TRẦN không kèm tên ("thầy bao nhiêu tuổi", "kinh nghiệm làm việc của thầy") khi đang nói về 1 người
     window = float(((cfg or {}).get("soft_followup_window_s")) or 600)
     if (not hits and focus and env.is_person_table(focus["table"])
             and now - float(focus.get("ts") or 0) <= window):
         bm = p["bare_person"].search(question.lower())
+        if bm and _is_plural_person(question.lower(), bm.start(), p):
+            bm = None                      # [mem4] "các thầy", "thầy cô" → nói chung, không phải 1 người
         if bm:
             word_n = norm_aligned(bm.group(1)).strip()
             if _person_conflict(word_n, focus, cfg):
-                return Resolution("ambiguous", question, reason=f"danh xưng '{bm.group(1)}' khác với câu trước")
+                return Resolution("ambiguous", question, reason=f"danh xưng '{bm.group(1)}' khác với câu trước",
+                                  clarify="person")
             spans = [bm.span()] + [m.span() for m in p["attr"].finditer(nq)]
             mx = int(((cfg or {}).get("followup") or {}).get("bare_person_max_content_words", 4))
             if len(_content_words(nq, p, spans)) <= mx:
@@ -254,14 +323,14 @@ def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float =
             rq = re.sub(r"\s*([?.!]*)\s*$", lambda mm: f" năm {old_years[0]}{mm.group(1)}", rq, count=1)
             used.append("year")
         return Resolution("soft", rq, "slot", (focus["table"], focus["pk"]), "chỉ có thuộc tính", used)
-    return res
+    return ell_amb or res
 
 
-def _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p) -> Resolution:
+def _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p, skip_spans=()) -> Resolution:
     if not last:
         return Resolution("ambiguous", question, reason="tỉnh lược nhưng không có câu trước")
     table = focus["table"] if focus else None
-    rq, used, spans = last, [], []
+    rq, used, spans = last, [], list(skip_spans)
     # chỉ giữ thực thể cũ khi câu trước THẬT SỰ nói về nó (vd "Ngành nào cao nhất năm 2024?" -> "còn năm 2025?" là câu
     # cả bảng, KHÔNG được ép thực thể còn sót từ lượt trước nữa — lỗi người dùng gặp 07/10)
     new_focus = (focus["table"], focus["pk"]) if focus and _find_norm(last, focus["name"]) else None

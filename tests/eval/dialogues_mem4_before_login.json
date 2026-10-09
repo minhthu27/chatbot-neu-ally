@@ -1,0 +1,395 @@
+[
+ {
+  "id": 37,
+  "name": "[mem4-A] lượt không giải được không phá ngữ cảnh ngành",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": null,
+    "resolved": null,
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   },
+   {
+    "q": "Còn năm 2024 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Công nghệ thông tin năm 2024 là bao nhiêu?",
+    "answer": "Điểm chuẩn của ngành **Công nghệ thông tin** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn Toán hệ số 2 | 35.17 |\n| XTKH1 |  | 25.13 |\n| XTKH2 |  | 22 |"
+   },
+   {
+    "q": "Thế năm 2023?",
+    "pass": false,
+    "fails": [
+     "thiếu ['35.3']",
+     "resolved=None không chứa 'Công nghệ thông tin'"
+    ],
+    "sec": 23.17,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Năm 2023 có 60 ngành được tuyển sinh.\nĐiểm chuẩn cao nhất (Chuẩn, không hệ số): 28.13 tại ngành Kinh doanh quốc tế (Mã: 7340120).\nĐiểm chuẩn thấp nhất (Chuẩn, không hệ số): 18.0 tại ngành Quản lý công (Mã: 7340403).\nNăm 2023 có 60 ngành được tuyển sinh.\nĐiểm chuẩn cao nhất (Chuẩn, không hệ số): 28.13 tại ngành Kinh doanh quốc tế (Mã: 7340120).\nĐiểm chuẩn thấp nhất (Chuẩn, không hệ số): 18.0 tại ngành Quản lý công (Mã: 7340403).\nNăm 2023 có 60 ngành được tuyển sinh.\nĐiểm chuẩn cao nhất (Chuẩn, không hệ số): 28.13 tại các ngành: Kinh doanh quốc tế.\nĐiểm chuẩn thấp nhất (Chuẩn, không hệ số): 18.0 tại các ngành: Quản lý công, Kinh tế nông nghiệp, Quản lý đất đai, Khởi nghiệp và phát triển kinh doanh (BBAE), Định phí Bảo hiểm & Quản trị rủi ro (Actuary), Quản trị chất lượng và Đổi mới (E-MQI), Kinh tế học tài chính (FE), Thẩm định giá**.\nTổng số dòng dữ liệu năm 2023: 235"
+   },
+   {
+    "q": "Còn năm 2024?",
+    "pass": false,
+    "fails": [
+     "thiếu ['35.17']",
+     "resolved='Thế năm 2024?' không chứa 'Công nghệ thông tin'"
+    ],
+    "sec": 5.73,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Thế năm 2024?",
+    "answer": "Năm 2024 có dữ liệu tuyển sinh cho rất nhiều ngành (từ Ngôn ngữ Anh, các ngành Kinh tế, Quản trị kinh doanh, Công nghệ thông tin đến các chương trình quốc tế như BBA, Actuary, v.v.). Các phương thức xét tuyển bao gồm: Chuẩn (thi THPT), XTKH1 và XTKH2 (xét tuyển kết hợp). Điểm chuẩn dao động tùy ngành và phương thức, ví dụ:\n- Ngành Ngôn ngữ Anh: 35.6 (Chuẩn, hệ số 2 môn tiếng Anh), 26.44 (XTKH1), 21.85 (XTKH2).\n- Ngành Khoa học máy tính: 35.55 (Chuẩn, hệ số 2 môn Toán), 27.75 (XTKH1), 22.22 (XTKH2).\n- Ngành Truyền thông Marketing**: 37.49 (Chuẩn, hệ số 2 môn tiếng Anh), 28.31 (XTKH1), 23.01 (XTKH2).\n- Ngành Quản trị giải trí và sự kiện**: 36.55 (Chuẩn, hệ số 2 môn tiếng Anh), 27.19 (XTKH1), 21 (XTKH2).\nDữ liệu chi tiết cho từng ngành, mã ngành, tổ hợp môn, chỉ tiêu và điểm chuẩn"
+   }
+  ]
+ },
+ {
+  "id": 38,
+  "name": "[mem4-A] đổi ngành, hỏi tiếp, quay lại ngành cũ",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": null,
+    "resolved": null,
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   },
+   {
+    "q": "Còn ngành Ngôn ngữ Anh năm 2025 thì sao?",
+    "pass": false,
+    "fails": [
+     "resolved=None không chứa 'Ngôn ngữ Anh'"
+    ],
+    "sec": 3.38,
+    "path": "table",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Năm 2025, ngành Ngôn ngữ Anh (mã 7220201) xét tuyển theo phương thức **Chuẩn** với điểm chuẩn là **26.51**. Các tổ hợp môn xét tuyển bao gồm: A01, D01, D09, D10. Chỉ tiêu tuyển sinh là **90** sinh viên. Không có ghi chú về việc nhân hệ số môn nào cho năm này."
+   },
+   {
+    "q": "Còn năm 2024?",
+    "pass": true,
+    "fails": [],
+    "sec": 4.4,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Còn ngành Ngôn ngữ Anh năm 2024 thì sao?",
+    "answer": "Năm 2024, ngành Ngôn ngữ Anh (mã 7220201) có các thông tin tuyển sinh sau:\n- Phương thức **Chuẩn** (thi THPT): Điểm chuẩn **35.6** (có ghi chú: môn tiếng Anh hệ số 2), chỉ tiêu 150.\n- Phương thức **XTKH1** (xét tuyển kết hợp): Điểm chuẩn **26.44**, chỉ tiêu 150.\n- Phương thức **XTKH2** (xét tuyển kết hợp): Điểm chuẩn **21.85**, chỉ tiêu 150.\n\nTất cả các phương thức đều xét tuyển theo tổ hợp môn: A01; D01; D09; D10."
+   },
+   {
+    "q": "Quay lại ngành Công nghệ thông tin, năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 2.99,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Năm 2025, điểm chuẩn của ngành Công nghệ thông tin (mã 7480201) là 25.89, xét tuyển theo phương thức Chuẩn với chỉ tiêu 100."
+   }
+  ]
+ },
+ {
+  "id": 39,
+  "name": "[mem4-B] thuộc tính giảng viên giữ đúng người (không có học hàm → nói rõ)",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Cho tôi biết thông tin về giảng viên Nguyễn Trung Tuấn.",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dưới đây là thông tin về **Nguyễn Trung Tuấn**:\n\n- **Email**: tuannt@neu.edu.vn\n- **Họ tên**: Nguyễn Trung Tuấn\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ\n- **Năm nhận học vị**: 2013\n- **Ngạch/hạng giảng viên**: Giảng viên chính (Hạng II)\n- **Chức vụ**: Phó Hiệu trưởng (trường thành viên)\n- **Số điện thoại**: 0913537768\n- **Đơn vị công tác**: Trường Công nghệ\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Thầy ấy dạy những môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.72,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Thầy Nguyễn Trung Tuấn dạy những môn gì?",
+    "answer": "Theo thông tin từ cơ sở dữ liệu của Trường Công nghệ, thầy Nguyễn Trung Tuấn hiện đang giảng dạy các môn sau:\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Email của thầy là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Email của thầy Nguyễn Trung Tuấn là gì?",
+    "answer": "Email của Nguyễn Trung Tuấn là tuannt@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Còn học vị và học hàm của thầy?",
+    "pass": false,
+    "fails": [
+     "thiếu ['Tiến sĩ']",
+     "resolved=None không chứa 'Nguyễn Trung Tuấn'"
+    ],
+    "sec": 12.68,
+    "path": "table",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Chào bạn,\n\nHiện tại hệ thống chưa xác định được dữ liệu cụ thể về học vị và học hàm của giảng viên để trả lời chính xác cho câu hỏi của bạn. Để tránh cung cấp thông tin sai lệch, bạn vui lòng cung cấp thêm tên hoặc mã của giảng viên cùng năm cần tra cứu nhé.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 40,
+  "name": "[mem4-B] đổi giảng viên; danh xưng số nhiều không gắn 1 người",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Email của thầy Phạm Thảo",
+    "pass": true,
+    "fails": [],
+    "sec": 0.12,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Email của Phạm Thảo là thaop@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.14,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Email của thầy là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Email của thầy Nguyễn Trung Tuấn là gì?",
+    "answer": "Email của Nguyễn Trung Tuấn là tuannt@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Học vị của các thầy là gì?",
+    "pass": false,
+    "fails": [
+     "KHÔNG được viết lại (đã thành 'Học vị của các thầy Nguyễn Trung Tuấn là gì?')"
+    ],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Học vị của các thầy Nguyễn Trung Tuấn là gì?",
+    "answer": "Nguyễn Trung Tuấn có học vị Tiến sĩ.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 41,
+  "name": "[mem4-B] danh xưng trái → hỏi lại, không đoán; ngữ cảnh cũ còn nguyên",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Còn học vị của cô ấy?",
+    "pass": false,
+    "fails": [
+     "thiếu ['nêu rõ họ tên']"
+    ],
+    "sec": 13.39,
+    "path": "table",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Chào bạn, hiện tại hệ thống chưa có dữ liệu cụ thể để xác định học vị của người bạn đang hỏi. Để tránh cung cấp thông tin không chính xác, bạn vui lòng cung cấp thêm tên hoặc mã số của người đó cùng năm cần tra cứu nhé.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Email của thầy là gì?",
+    "pass": false,
+    "fails": [
+     "thiếu ['tuannt@neu.edu.vn']",
+     "resolved=None không chứa 'Nguyễn Trung Tuấn'"
+    ],
+    "sec": 9.14,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dựa trên dữ liệu hiện có, email của thầy Andrew Hupert là **andrew.hupert@gmail.com**.\n\nNếu bạn đang tìm kiếm email của một giảng viên cụ thể khác (ví dụ: các giảng viên thuộc Khoa Khoa học Dữ liệu và Trí tuệ Nhân tạo, Trường Công nghệ hay Khoa Toán Kinh tế được liệt kê trong tài liệu tham khảo), vui lòng cung cấp tên chính xác để tôi hỗ trợ tra cứu.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 42,
+  "name": "[mem4-C] câu nối tiếp giữ văn bản đang bàn (1786)",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 4.92,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 4, Điều 5, Điều 6, Điều 7 và Điều 8 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập, đào tạo và nghiên cứu khoa học, sinh viên cần lưu ý những nội dung sau để đảm bảo tuân thủ quy định của Nhà trường:\n\n**1. Trách nhiệm và ý thức tuân thủ**\n*   Sinh viên phải chủ động tìm hiểu và có trách nhiệm thực hiện nghiêm túc Quy định về Liêm chính học thuật.\n*   Cần có ý thức tuân thủ để tránh các vi phạm trong học tập và đào tạo. Nhà trường khuyến khích sinh viên tham gia các buổi thuyết trình, hướng dẫn về các hệ thống trích dẫn theo quy định của Việt Nam và thế giới.\n\n**2. Các hành vi bị coi là vi phạm (Cần tránh)**\n*   **Đạo văn:** Việc trùng lặp nội dung từ 25% trở lên so với một hoặc nhiều sản phẩm học thuật khác sẽ bị coi là vi phạm quy định về liêm chính học thuật.\n*   **Gian lận:** Bao gồm các hành vi như chép bài, nhờ người khác thi hộ, làm bài hộ, thi hộ, sử dụng tài liệu hoặc phương tiện kỹ thuật không được phép trong thi cử; giả mạo hồ sơ, gian dối trong kê khai hồ sơ học thuật.\n\n**3. Trách nhiệm báo cáo**\n*   Nếu phát hiện hoặc nghi ngờ các trường hợp đạo văn, sinh viên cần chủ động thông báo ngay cho giảng viên liên quan, cố vấn học tập hoặc các đơn vị liên quan như Phòng Thanh tra-Pháp chế, Phòng Công tác chính trị và quản lý sinh viên, các đơn vị quản lý đào tạo. Việc này nhằm góp phần xây dựng môi trường học thuật công bằng, minh bạch và trung thực tại trường Đại học Kinh tế Quốc dân.\n\n**4. Nguyên tắc xử lý**\n*   Việc xử lý vi phạm sẽ được thực hiện theo nguyên tắc khách quan, khoa học, công bằng và minh bạch, không thiên vị đối với mọi trường hợp.\n*   Các hình thức xử lý cụ thể sẽ được căn cứ vào mục đích, yêu cầu và đặc thù của từng bậc đào tạo, chương trình đào tạo, thể loại sản phẩm học thuật cụ thể và các Phụ lục kèm theo Quy định này.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Còn trường hợp vi phạm thì sao?",
+    "pass": false,
+    "fails": [
+     "có '756/QĐ'",
+     "resolved=None không chứa '1786'"
+    ],
+    "sec": 3.22,
+    "path": "rag",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Theo Điều 36 của Quyết định số 756/QĐ-ĐHKTQD ngày 06/06/2025, các trường hợp vi phạm sẽ được xử lý như sau:\n\n1.  **Vi phạm nội quy, quy định của Đại học:** Nếu vi phạm các quy định tại Phụ lục 1 của Quy chế này hoặc quy định của Bộ Giáo dục và Đào tạo, người học sẽ bị xử lý theo nội quy, quy định, quy chế hiện hành.\n2.  **Vi phạm pháp luật đã có quyết định xử phạt:** Nếu đã có quyết định xử phạt của cơ quan quản lý nhà nước có thẩm quyền, tùy theo mức độ vi phạm, người học còn có thể bị Đại học xử lý kỷ luật từ hình thức khiển trách đến buộc thôi học.\n3.  **Phạm tội theo quy định của Bộ luật Hình sự:** Nếu đã bị cơ quan tiến hành tố tụng xét xử, tùy theo mức độ vi phạm, người học còn có thể bị Đại học xử lý kỷ luật từ hình thức đình chỉ học tập có thời hạn đến buộc thôi học.\n\nNgoài ra, đối với các hành vi vi phạm cụ thể (như lấy cắp tài sản, đưa phần tử xấu vào trường, vi phạm quy chế thi, vô lễ với giảng viên...), hình thức xử lý sẽ tùy theo mức độ, từ cảnh cáo, khiển trách, đình chỉ học tập có thời hạn đến buộc thôi học, hoặc giao cho cơ quan chức năng xử lý theo quy định của pháp luật nếu hành vi nghiêm trọng.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 43,
+  "name": "[mem4-C] nêu văn bản khác → không gắn; câu độc lập sau RAG",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 5.81,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 4, Điều 5, Điều 6, Điều 7 và Điều 8 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập, đào tạo và nghiên cứu khoa học, sinh viên (người học) cần lưu ý những nội dung sau để đảm bảo tuân thủ quy định của Nhà trường:\n\n**1. Trách nhiệm và ý thức tuân thủ**\n*   Sinh viên phải chủ động tìm hiểu và có trách nhiệm thực hiện nghiêm túc Quy định về Liêm chính học thuật.\n*   Cần có ý thức tuân thủ để tránh các vi phạm trong học tập và đào tạo. Nhà trường chú trọng giáo dục, hướng dẫn và đào tạo kỹ năng để đảm bảo tính liêm chính.\n\n**2. Kỹ năng và hệ thống trích dẫn**\n*   Sinh viên cần tham gia các buổi thuyết trình, hướng dẫn về các hệ thống trích dẫn theo quy định của Việt Nam và thế giới để tránh vi phạm.\n*   Giảng viên và sinh viên phải áp dụng đúng các hệ thống trích dẫn này.\n\n**3. Quy định về mức độ trùng lặp và xử lý vi phạm**\n*   **Mức độ vi phạm:** Hành vi đạo văn được xác định khi mức độ trùng lặp với một hoặc nhiều sản phẩm khác trên **25%** nội dung của toàn bộ sản phẩm.\n*   **Công cụ kiểm tra:** Việc xác định vi phạm có thể thông qua hệ thống giám sát thi, công tác coi thi, đánh giá sản phẩm học thuật và phần mềm phát hiện trùng lặp.\n*   **Hình thức xử lý:** Việc xử lý vi phạm phải đảm bảo nguyên tắc khách quan, khoa học, công bằng và minh bạch. Các hình thức xử lý cụ thể sẽ được quy định chi tiết tại các Phụ lục kèm theo Quy định này, căn cứ vào mục đích, yêu cầu và đặc thù của từng bậc đào tạo.\n\n**4. Các hành vi bị nghiêm cấm (Gian lận)**\nSinh viên tuyệt đối không được thực hiện các hành vi gian lận như: chép bài, nhờ người khác thi hộ, làm bài hộ, thi hộ, làm bài hộ người khác, sử dụng tài liệu hoặc phương tiện kỹ thuật không được phép, mua bán, đánh cắp đề thi, hoặc giả mạo hồ sơ, gian dối trong kê khai hồ sơ học thuật.\n\n**5. Trách nhiệm báo cáo**\n*   Sinh viên cần chủ động thông báo các trường hợp nghi ngờ hoặc phát hiện là đạo văn đến giảng viên liên quan, cố vấn học tập hoặc các đơn vị liên quan như Phòng Thanh tra-Pháp chế, Phòng Công tác chính trị và quản lý sinh viên, các đơn vị quản lý đào tạo.\n*   Việc này nhằm góp phần xây dựng môi trường học thuật công bằng, minh bạch và trung thực tại Trường Đại học Kinh tế Quốc dân.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Còn quy chế người học thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.87,
+    "path": "rag",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Theo Điều 36 của Quyết định số 756/QĐ-ĐHKTQD ngày 06/06/2025 về Quy chế công tác người học tại Đại học Kinh tế Quốc dân, các hành vi vi phạm nội quy, quy định, quy chế của trường sẽ được xử lý theo nội quy, quy định hiện hành. Cụ thể:\n\n- Nếu vi phạm pháp luật đã có quyết định xử phạt của cơ quan nhà nước có thẩm quyền, tùy mức độ, người học có thể bị xử lý kỷ luật từ khiển trách đến buộc thôi học.\n- Nếu phạm tội theo Bộ luật Hình sự đã được xét xử, người học có thể bị xử lý kỷ luật từ đình chỉ học tập có thời hạn đến buộc thôi học.\n\nNgoài ra, tại Điều 37 của cùng Quyết định này, các hình thức kỷ luật bao gồm:\n- Khiển trách: áp dụng khi vi phạm lần đầu ở mức độ nhẹ.\n- Cảnh cáo: áp dụng khi đã bị khiển trách mà tái phạm, hoặc vi phạm lần đầu nhưng mức độ tương đối nghiêm trọng hoặc có tính chất thường xuyên.\n\nMột số hành vi vi phạm cụ thể và hình thức xử lý tương ứng (tính trong cả khóa học) được quy định chi tiết trong Phụ lục 1 của Quyết định 756/QĐ-ĐHKTQD, ví dụ:\n- Đến muộn, mất trật tự, làm việc riêng trong giờ học: lần 1 bị khiển trách.\n- Nghỉ học không lý do trong 1 học kỳ chính: lần 1 bị đình chỉ học tập có thời hạn.\n- Vi phạm quy chế thi (mang tài liệu, trao đổi bài, thi hộ...): tùy mức độ có thể bị đình chỉ học tập có thời hạn hoặc buộc thôi học.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2025 (phương thức xét tuyển Chuẩn) là **28.12**."
+   }
+  ]
+ },
+ {
+  "id": 44,
+  "name": "[mem4-C] câu nối tiếp sau lượt TRA BẢNG không gắn văn bản cũ",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 6.49,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 4, Điều 5, Điều 6, Điều 7 và Điều 8 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập, đào tạo và nghiên cứu khoa học, sinh viên cần lưu ý những nội dung sau để đảm bảo tuân thủ quy định của Nhà trường:\n\n**1. Trách nhiệm và ý thức tuân thủ**\n*   Sinh viên phải chủ động tìm hiểu và có trách nhiệm thực hiện nghiêm túc Quy định về Liêm chính học thuật.\n*   Cần có ý thức tuân thủ để tránh các vi phạm trong học tập và đào tạo. Nhà trường chú trọng giáo dục, hướng dẫn và đào tạo kỹ năng để đảm bảo tính liêm chính.\n\n**2. Các hành vi bị coi là vi phạm (đặc biệt là đạo văn và gian lận)**\n*   **Đạo văn:** Hành vi sao chép, sử dụng ý tưởng, dữ liệu của người khác mà không trích dẫn nguồn hoặc trích dẫn không đúng quy định.\n    *   Mức độ trùng lặp trên **25%** nội dung của toàn bộ sản phẩm so với một hoặc nhiều sản phẩm khác sẽ bị coi là vi phạm quy định về liêm chính học thuật.\n    *   Việc xác định trùng lặp có thể được thực hiện qua các công cụ như hệ thống giám sát thi, công tác coi thi, chấm điểm sản phẩm học thuật và phần mềm phát hiện trùng lặp.\n*   **Gian lận:** Bao gồm các hành vi như chép bài, nhờ người khác thi hộ, làm bài hộ, thi hộ, sử dụng tài liệu hoặc phương tiện kỹ thuật không được phép trong thi cử; giả mạo hồ sơ, gian dối trong kê khai hồ sơ học thuật...\n\n**3. Trách nhiệm cụ thể của sinh viên**\n*   **Học tập kỹ năng:** Sinh viên cần tham gia các buổi thuyết trình, hướng dẫn về các hệ thống trích dẫn theo quy định của Việt Nam và thế giới để tránh vi phạm.\n*   **Báo cáo vi phạm:** Nếu phát hiện hoặc nghi ngờ các trường hợp đạo văn, sinh viên cần chủ động thông báo đến giảng viên liên quan, cố vấn học tập hoặc các đơn vị liên quan như Phòng Thanh tra-Pháp chế, Phòng Công tác chính trị và quản lý sinh viên, các đơn vị quản lý đào tạo.\n*   **Mục đích:** Việc báo cáo nhằm góp phần xây dựng môi trường học thuật công bằng, minh bạch và trung thực tại Trường Đại học Kinh tế Quốc dân.\n\n**4. Hình thức xử lý**\n*   Các hành vi vi phạm sẽ được xử lý theo nguyên tắc khách quan, khoa học, công bằng và minh bạch.\n*   Đối với hành vi đạo văn, mức độ trùng lặp trên 25% sẽ bị coi là vi phạm và xử lý theo các quy định tại các Phụ lục kèm theo Quy định này.\n*   Đối với hành vi gian lận và bịa đặt, việc xử lý sẽ căn cứ vào các quy định liên quan về tổ chức đào tạo, thi tuyển sinh, thi học phần, thi tốt nghiệp, công bố ấn phẩm, công trình nghiên cứu khoa học và quy định về kê khai hồ sơ hiện hành của Trường và pháp luật.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "Còn năm 2023 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Marketing năm 2023 là bao nhiêu?",
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.55 |\n| XTKH1 | 26.81 |\n| XTKH2 | 22.3 |\n| XTKH3 | 27.45 |"
+   }
+  ]
+ },
+ {
+  "id": 45,
+  "name": "[mem4-1] câu độc lập mở đầu bằng Thế / Vậy",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": null,
+    "resolved": null,
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   },
+   {
+    "q": "Thế nào là học phần tiên quyết?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.24,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn,\n\nTheo **Điều 3 của Quy chế 712/QĐ-ĐHKTQD ngày 03/06/2025 – QUY CHẾ ĐÀO TẠO TRÌNH ĐỘ ĐẠI HỌC**, **điều kiện tiên quyết** (hay còn gọi là điều kiện tiên quyết) là một trong những nội dung được phản ánh trong **Đề cương chi tiết học phần**.\n\nCụ thể, theo quy định tại điểm c khoản 2 Điều 3, Đề cương chi tiết học phần phải thể hiện rõ các nội dung sau:\n*   Số lượng tín chỉ;\n*   **Điều kiện tiên quyết (nếu có)**;\n*   Mục tiêu và chuẩn đầu ra của học phần và của chương trình đào tạo;\n*   Nội dung, phương pháp dạy học, đánh giá học phần;\n*   Giáo trình, bài giảng, tài liệu tham khảo;\n*   Điều kiện thí nghiệm, thực hành, thực tập phục vụ học phần.\n\nNhư vậy, \"điều kiện tiên quyết\" là các yêu cầu bắt buộc (thường là việc đã hoàn thành các học phần khác) mà sinh viên cần đáp ứng trước khi được đăng ký học một học phần cụ thể, và thông tin này sẽ được công bố chính thức trong Đề cương chi tiết của học phần đó.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Vậy điểm chuẩn ngành Marketing năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2025 (phương thức xét tuyển Chuẩn) là **28.12**."
+   }
+  ]
+ }
+]

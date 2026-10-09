@@ -262,7 +262,7 @@ def _normalize_question_key(q: str) -> str:
 
 
 def log_faq_question(question, answer, user_name, user_email,
-                      answer_warnings=None, citations=None):
+                      answer_warnings=None, citations=None, asker_user_id=None):
     key = _normalize_question_key(question)
     if not key:
         return
@@ -278,6 +278,10 @@ def log_faq_question(question, answer, user_name, user_email,
         entry["last_asked_at"] = datetime.now(timezone.utc).isoformat()
         entry["last_asker_name"] = user_name
         entry["last_asker_email"] = user_email
+        if asker_user_id:                  # [M2/Q10] người đăng nhập: id thay cho email rõ
+            entry["last_asker_user_id"] = asker_user_id
+        else:
+            entry.pop("last_asker_user_id", None)
         entry["last_answer"] = answer
         entry["citations"] = new_citations
         old_warnings = entry.get("answer_warnings") or []
@@ -300,7 +304,7 @@ def log_faq_question(question, answer, user_name, user_email,
 
 
 def log_feedback(question, answer, reason, user_name, user_email,
-                 citations=None, answer_warnings=None) -> str:
+                 citations=None, answer_warnings=None, asker_user_id=None) -> str:
     fid_holder = {"fid": str(uuid.uuid4())}
 
     def _apply(items: list) -> list:
@@ -308,6 +312,7 @@ def log_feedback(question, answer, reason, user_name, user_email,
             "id": fid_holder["fid"], "question": question.strip(), "answer": answer,
             "reason": (reason or "").strip(),
             "asker_name": user_name, "asker_email": user_email,
+            **({"asker_user_id": asker_user_id} if asker_user_id else {}),   # [M2/Q10]
             "citations": citations or [],
             "answer_warnings": answer_warnings or [],
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -389,6 +394,13 @@ def submit_feedback():
     reason = str(body.get("reason") or "")[:MAX_FEEDBACK_REASON_CHARS]
     user_name = str(body.get("user_name") or "").strip()[:MAX_USER_FIELD_CHARS] or "Khách"
     user_email = str(body.get("user_email") or "").strip()[:MAX_USER_FIELD_CHARS]
+    # [M2/Q10] người đăng nhập: ghi asker_user_id, không ghi email rõ (auth tắt → như cũ)
+    _principal, _perr = auth_api.principal_from_request()
+    if _perr is not None:
+        return jsonify({"error": _perr.message, "code": _perr.code}), 401
+    asker_user_id = (_principal or {}).get("user_id")
+    if asker_user_id:
+        user_name, user_email = "Người dùng đăng nhập", ""
 
     raw_citations = body.get("citations")
     citations = []
@@ -428,7 +440,9 @@ def submit_feedback():
 
     try:
         fid = log_feedback(question, answer, reason, user_name, user_email,
-                           citations, answer_warnings)
+                           citations, answer_warnings, asker_user_id=asker_user_id)
+        if _principal and body.get("message_id"):      # [M3] phản hồi gắn vào tin trong lịch sử của chính họ
+            auth_api.record_feedback(_principal, body.get("message_id"), -1, reason)
     except JsonCorruptError as e:
         return jsonify({
             "error": ("Feedback log đang hỏng, đã chuyển sang *.corrupt.<ts>. "
@@ -1501,6 +1515,7 @@ def _agent_safe_observation(grounded: str, question: str) -> str:
     if not _AGENT_DEBUG_RE.search(grounded or "") and len(_AGENT_YEAR_ARRAY_RE.findall(grounded or "")) < 2:
         return grounded
     _set_trace(agent_answer="unsure_debug_output")
+    _mem_mark_no_result()                 # [mem4] lượt không có kết quả → không phá ngữ cảnh hội thoại
     sug = _name_suggestions(question)
     nouns = (matcher.registry.get(sug[0][1], {}).get("entity_nouns") or []) if sug else []
     return AGENT_UNSURE_TEMPLATE.format(noun=(nouns[0] + " ") if nouns else "",
@@ -1964,6 +1979,18 @@ def rag_retrieve(query: str, k: int = RAG_TOP_K):
     kết quả này (format_citations, synthesize_answer) không phụ thuộc score."""
     if vector_store is None:
         return []
+    strict = getattr(_warning_ctx, "rag_doc_strict", None)
+    if strict:
+        # [mem4] câu nối tiếp kế thừa văn bản đang bàn: CHỈ tìm trong văn bản đó, KHÔNG tự bỏ lọc sang văn bản khác
+        docs = hybrid_search(query, k=k, metadata_filter={"so_hieu": strict})
+        docs = _title_scoped_extra(query, docs) + docs
+        docs = _augment_with_acronym_search(query, docs, max_extra=2)
+        docs = _expand_with_adjacent_chunks(docs, expand=1)
+        if _rag_flag("enable_table_expansion"):
+            docs = _expand_table_rows(docs)
+        docs = [d for d in docs if d.metadata.get("so_hieu") == strict]
+        print(f"[rag_retrieve] [mem4] lọc chặt so_hieu={strict!r} -> {len(docs)} kết quả")
+        return [(doc, None) for doc in docs]
     metadata_filter = extract_metadata_filter(query)
     docs = hybrid_search(query, k=k, metadata_filter=metadata_filter)
     
@@ -3102,6 +3129,31 @@ class _MemEnv:
         return c[("attrs", t)]
 
 
+    def doc_other_mentioned(self, question: str, so_hieu: str) -> bool:
+        """[mem4] Câu nêu 1 văn bản KHÁC văn bản đang bàn: có số hiệu khác, hoặc có từ chỉ loại văn bản (quy chế, quy
+        định…) kèm cụm từ đặc trưng của TÊN văn bản khác (chỉ mục tên văn bản của RAG, cụm xuất hiện ở ≤ 2 văn bản)."""
+        for sh in _known_so_hieu:
+            part = sh.split("/")[0].strip()
+            if part and sh != so_hieu and re.search(rf"(?<!\d){re.escape(part)}(?!\d)", question):
+                return True
+        qn = normalize_vn(question)
+        words = list(_known_loai_van_ban) + list(((_mem_cfg().get("doc_topic") or {}).get("doc_type_words")) or [])
+        if not any(normalize_vn(w) and re.search(rf"\b{re.escape(normalize_vn(w))}\b", qn) for w in words):
+            return False
+        toks = _rag_tokens(question)
+        q_bg = {f"{a} {b}" for a, b in zip(toks, toks[1:])}
+        idx = _title_index()
+        cur, other = set(), {}
+        for sf, (bgs, chunks) in idx.items():
+            sh = (chunks[0].metadata.get("so_hieu") if chunks else None)
+            if sh == so_hieu:
+                cur |= bgs
+            else:
+                for bg in bgs:
+                    other[bg] = other.get(bg, 0) + 1
+        return any(1 <= other.get(bg, 0) <= TITLE_SCOPED_MAX_DOC_FREQ and bg not in cur for bg in q_bg)
+
+
 _mem_env = _MemEnv()
 
 
@@ -3112,6 +3164,10 @@ def _mem_meta() -> dict:
     out = {"context_mode": "slot" if m.get("resolved") else "none", "followup_kind": m.get("kind")}
     if m.get("resolved"):
         out["resolved_question"] = m["resolved"]
+    if m.get("needs_login"):            # [M2] khách hỏi câu phụ thuộc ngữ cảnh khi auth bật
+        out["needs_login"] = True
+        if m.get("suggested"):
+            out["suggested_question"] = m["suggested"]
     return out
 
 
@@ -3136,14 +3192,30 @@ def _mem_apply_focus(hits: list, focus) -> list:
     return same + others
 
 
-def _mem_after_answer(status_code: int):
+def _mem_doc_of(citations) -> dict:
+    """[mem4] Văn bản chủ đạo của câu trả lời RAG: số hiệu của trích dẫn đầu chiếm ≥ min_share số trích dẫn văn bản."""
+    docs = [c for c in citations or [] if isinstance(c, dict) and c.get("so_hieu") and c.get("kind") != "table"]
+    if not docs:
+        return None
+    top = docs[0]["so_hieu"]
+    share = sum(c.get("so_hieu") == top for c in docs) / len(docs)
+    if share < float((_mem_cfg().get("doc_topic") or {}).get("min_share", 0.5)):
+        return None
+    return {"so_hieu": top, "loai": docs[0].get("loai_van_ban") or "", "ts": time.time()}
+
+
+def _mem_after_answer(status_code: int, citations=None):
     """Cập nhật trạng thái phiên sau khi trả lời (gọi trong ask(), sau _ask_impl)."""
     m = getattr(_warning_ctx, "mem", None)
     if not m or status_code != 200:
         return
+    f = m.get("focus")
+    if m.get("no_result") and not (f and f[1] is not None):
+        # [mem4] lượt KHÔNG có kết quả và không xác định được thực thể mới → giữ nguyên ngữ cảnh hợp lệ trước đó
+        _set_trace(memory_state="kept_no_result")
+        return
     st = m["state"]
     st["last_resolved"] = m.get("resolved") or m["question"]
-    f = m.get("focus")
     if f and f[1] is not None:
         t, pk = f
         noun = (_mem_env.entity_nouns(t) or [""])[0]
@@ -3155,7 +3227,136 @@ def _mem_after_answer(status_code: int):
         st["focus"] = {"table": t, "pk": pk, "name": _mem_env.entity_name(t, pk), "noun": noun, "ts": time.time()}
     elif f and f[0] and f[1] is None:
         st["focus"] = None        # lượt vừa rồi trả lời cấp CẢ BẢNG (vd "ngành nào cao nhất") -> bỏ thực thể cũ
-    _mem_cache.put(m["key"], st, m["turn"])
+    if m.get("skip_update"):
+        return                    # [M2] lượt "mời đăng nhập" của khách không đổi trạng thái
+    # [mem4] loại ngữ cảnh lượt này: thực thể bảng / văn bản RAG chủ đạo / khác (cả bảng, nhiều văn bản…)
+    if f and f[1] is not None:
+        st["last_kind"] = "entity"
+    else:
+        d = _mem_doc_of(citations) if (_get_trace().get("path") or "").startswith(("rag", "router:", "table+rag")) else None
+        if d:
+            st["doc"], st["last_kind"] = d, "doc"
+        else:
+            st["last_kind"] = "other"
+    m.get("cache", _mem_cache).put(m["key"], st, m["turn"])
+
+
+# ============================================================
+# [M2] ĐĂNG NHẬP (auth_api.py) — Bearer tùy chọn trên /ask; lịch sử phía server (memory/store.py) ghi NỀN.
+# Tắt (memory.enable_auth=false và không có MEMORY_AUTH_ENABLE=1) → /auth/*, /me 404; /ask y hệt trước M2.
+# Khách khi auth BẬT: memory.guest_policy_when_auth (mặc định login_required, Q2/Q3) — câu phụ thuộc ngữ cảnh
+# → mời đăng nhập + gợi ý câu đầy đủ; slot của khách giữ RAM 15 phút (memory.guest_state_ttl_s), không lưu văn bản.
+# ============================================================
+import auth_api
+
+def _mem_forget(user_id: str, session_id: str = None):
+    """[M3] Hội thoại / tài khoản bị xóa → bỏ trạng thái slot + phiên RAM tương ứng (không còn dùng làm ngữ cảnh)."""
+    ukey = "u:" + user_id
+    _mem_cache.drop_where(lambda k: k[1] == ukey and (session_id is None or k[0] == session_id))
+    with _sessions_lock:
+        for k in [k for k in _sessions if k[1] == ukey and (session_id is None or k[0] == session_id)]:
+            _sessions.pop(k, None)
+
+
+auth_api.init(get_config, _mem_forget)
+app.register_blueprint(auth_api.bp)
+_mem_guest_cache = StateCache(ttl_s=float(_mem_cfg().get("guest_state_ttl_s") or 900))
+
+CLARIFY_PERSON_TEMPLATE = (
+    "Bạn đang hỏi về thầy/cô nào? Bạn vui lòng nêu rõ họ tên giảng viên để mình tra cứu chính xác nhé."
+)
+
+
+def _doc_not_found_text(so_hieu: str) -> str:
+    """[mem4] Không tìm thấy trong văn bản đang bàn → nói rõ, KHÔNG trả lời từ văn bản khác."""
+    t = (_mem_cfg().get("doc_topic") or {}).get("not_found_template") or (
+        "Mình chưa tìm thấy thông tin phù hợp trong văn bản đang trao đổi ({doc}). "
+        "Nếu bạn muốn tra cứu trong các văn bản khác của trường, hãy hỏi lại câu hỏi đầy đủ (nêu rõ chủ đề), "
+        "mình sẽ tìm trong toàn bộ tài liệu.")
+    return t.replace("{doc}", so_hieu)
+
+
+def _mem_mark_no_result():
+    """[mem4] Lượt này không có kết quả (agent không chắc / ngoài phạm vi / không thấy trong văn bản đang xét)."""
+    m = getattr(_warning_ctx, "mem", None)
+    if m is not None:
+        m["no_result"] = True
+
+
+GUEST_CONTEXT_TEMPLATE = (
+    "Câu này cần ngữ cảnh của câu trước. Hãy **đăng nhập** để mình nhớ cuộc trò chuyện, "
+    "hoặc hỏi lại đầy đủ (nêu rõ tên ngành / giảng viên / năm…)."
+)
+
+
+def _auth_principal():
+    return getattr(_warning_ctx, "auth", None)
+
+
+def _auth_meta() -> dict:
+    t = getattr(_warning_ctx, "turn_id", None)
+    if _auth_principal() and getattr(_warning_ctx, "auth_session", None) and t:
+        return {"message_id": f"{t}:a"}
+    return {}
+
+
+def _guest_login_required() -> bool:
+    """Khách + auth đang bật + chính sách login_required."""
+    if _auth_principal() or not auth_api.auth_enabled():
+        return False
+    return (_mem_cfg().get("guest_policy_when_auth") or "login_required") == "login_required"
+
+
+def _auth_session(principal: dict, req_sid, title: str) -> str:
+    """session_id của người đăng nhập: phiên CỦA user này, hoặc phiên mới do server sinh (không bao giờ dùng
+    phiên của người khác — chống IDOR). Store lỗi → id tạm, lượt này không lưu lịch sử, /ask vẫn trả lời."""
+    uid = principal["user_id"]
+    try:
+        svc, _ = auth_api.service()
+        s = svc.store.ensure_session(uid, req_sid if isinstance(req_sid, str) else None, title)
+        if req_sid and s["_id"] != req_sid and isinstance(req_sid, str) and svc.store.session_owner_other(uid, req_sid):
+            svc.store.audit(f"user:{uid}", "idor_session", reason="session_id của người khác → tạo phiên mới")
+        _warning_ctx.auth_session = s
+        return s["_id"]
+    except Exception as e:
+        app.logger.warning(f"[M2] store lỗi khi mở phiên (lượt này không lưu lịch sử): {type(e).__name__}")
+        _warning_ctx.auth_session = None
+        return uuid.uuid4().hex
+
+
+def _cite_brief(citations) -> list:
+    out = []
+    for c in (citations or [])[:20]:
+        if isinstance(c, dict):
+            out.append({k: c.get(k) for k in ("kind", "table", "source_file", "so_hieu", "dieu", "trang", "title")
+                        if c.get(k) not in (None, "")})
+    return out
+
+
+def _mem_persist_turn(original_q: str, data: dict, turn_id: str):
+    """Đưa lượt hỏi–đáp của người đăng nhập vào hàng đợi ghi nền (không chặn /ask, lỗi không làm hỏng /ask)."""
+    p, s = _auth_principal(), getattr(_warning_ctx, "auth_session", None)
+    if not p or not s or not data:
+        return
+    svc, _ = auth_api.service()
+    w = auth_api.writer()
+    if not svc or not w:
+        return
+    meta = data.get("meta") or {}
+    m = getattr(_warning_ctx, "mem", None)
+    state = None
+    if m:
+        # numpy (khóa chính từ DataFrame) -> kiểu Python để ghi JSON
+        state = json.loads(json.dumps(m.get("cache", _mem_cache).get(m["key"]), ensure_ascii=False,
+                                      default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+    tr = _get_trace()
+    user_msg = {"content": original_q, "resolved_question": meta.get("resolved_question"),
+                "resolution": {"mode": meta.get("context_mode") or "none", "slots_used": tr.get("memory_slots") or []}}
+    asst_msg = {"content": data.get("content_markdown") or "", "path": tr.get("path"),
+                "latency_ms": meta.get("response_time_ms"), "references": _cite_brief(data.get("citations")),
+                "feedback_value": None, "feedback_reason": None}
+    uid, sid = p["user_id"], s["_id"]
+    w.submit(turn_id, lambda: svc.store.append_turn(uid, sid, turn_id, user_msg, asst_msg, state))
 
 
 def _build_ask_response(session_id, answer_text, citations, response_time_ms,
@@ -3172,6 +3373,7 @@ def _build_ask_response(session_id, answer_text, citations, response_time_ms,
             "response_time_ms": response_time_ms,
             "reused_context_from_previous_turn": reused,
             **_mem_meta(),        # [M1] resolved_question / context_mode khi câu được giải ngữ cảnh
+            **_auth_meta(),       # [M3] message_id (người đăng nhập) để gắn phản hồi vào lịch sử
         },
     }
 
@@ -3259,27 +3461,50 @@ def ask():
     _warning_ctx.memory_off = bool(eval_effective and body.get("memory_off") is True)   # [M1] A/B
     _warning_ctx.mem = None
     _warning_ctx.mem_focus = None
+    _warning_ctx.rag_doc_strict = None    # [mem4] chỉ đặt khi câu nối tiếp kế thừa văn bản
+    # [M2] Bearer tùy chọn: không có → khách như cũ; sai/hết hạn → 401 token_expired (trang refresh rồi gửi lại).
+    # Auth tắt → (None, None), không đọc header.
+    _warning_ctx.auth, _warning_ctx.auth_session = None, None
+    _principal, _perr = auth_api.principal_from_request()
+    if _perr is not None:
+        return jsonify({"error": _perr.message, "code": _perr.code}), 401
+    _warning_ctx.auth = _principal
+    _turn_id = uuid.uuid4().hex
+    _warning_ctx.turn_id = _turn_id
     _set_trace(question_len=len(question),
                eval_requested=eval_requested,
                eval_effective=eval_effective)
+    if _principal:
+        _set_trace(auth="user")            # KHÔNG ghi user_id/email vào trace
+        user_name, user_email = "Người dùng đăng nhập", ""     # [M2/Q10] không ghi email rõ
     resp = _ask_impl()
     try:
-        _mem_after_answer(resp[1] if isinstance(resp, tuple) else 200)   # [M1]
+        _st = resp[1] if isinstance(resp, tuple) else 200
+        _cites = ((resp[0] if isinstance(resp, tuple) else resp).get_json() or {}).get("citations") if _st == 200 else None
+        _mem_after_answer(_st, _cites)   # [M1] [mem4] + trích dẫn để ghi văn bản chủ đạo
     except Exception as e:
         app.logger.warning(f"[M1] không cập nhật được trạng thái hội thoại: {e}")
     _m = getattr(_warning_ctx, "mem", None)
+    _original_q = question
     if _m and _m.get("resolved"):
         question = _m["resolved"]          # [M1] FAQ log ghi câu ĐÃ GIẢI (câu gốc ở trace)
     try:
         status_code = resp[1] if isinstance(resp, tuple) else 200
         data = (resp[0] if isinstance(resp, tuple) else resp).get_json()
+        if status_code == 200 and _principal:
+            try:
+                _mem_persist_turn(_original_q, data, _turn_id)      # [M2] ghi nền lịch sử
+            except Exception as e:
+                app.logger.warning(f"[M2] không đưa được lượt vào hàng đợi ghi nền: {type(e).__name__}")
         # CHỈ ghi FAQ log khi eval không có hiệu lực (hoặc không phải eval).
+        # [M2] lượt "mời đăng nhập" (chưa trả lời gì) không vào FAQ log.
         if status_code == 200 and question and data and data.get("content_markdown") \
-                and not eval_effective:
+                and not eval_effective and not (_m and _m.get("needs_login")):
             log_faq_question(question, data["content_markdown"],
                              user_name or "Khách", user_email,
                              answer_warnings=data.get("answer_warnings") or [],
-                             citations=data.get("citations") or [])
+                             citations=data.get("citations") or [],
+                             asker_user_id=(_principal or {}).get("user_id"))
             _set_trace(response_time_ms=(data.get("meta") or {}).get("response_time_ms"))
     except Exception as e:
         app.logger.warning(
@@ -4201,6 +4426,10 @@ def _ask_impl():
         _set_trace(abbr_expanded=True)
         question = expanded
 
+    _principal = _auth_principal()
+    if _principal:      # [M2] phiên + khóa trạng thái theo user trong JWT (bỏ qua user_id trong body)
+        session_id = _auth_session(_principal, body.get("session_id"), (body.get("prompt") or "").strip())
+        user_id_req = "u:" + _principal["user_id"]
     session = get_session(session_id, user_id_req)
     session["ts"] = time.time()
     start_time = time.time()
@@ -4260,11 +4489,16 @@ def _ask_impl():
         return None
 
     # [M1] Bộ nhớ hội thoại: trạng thái phiên + dấu hiệu nối tiếp bề mặt (không cần matcher)
-    mem_on = _mem_enabled()
+    mem_on = _mem_enabled() or bool(_principal and not getattr(_warning_ctx, "memory_off", False))   # [M2]
+    guest_lr = mem_on and _guest_login_required()          # [M2] khách khi auth bật (Q2/Q3)
     if mem_on:
         _mkey = (session_id, user_id_req or "_anonymous_")
-        _mstate = _mem_cache.get(_mkey)
-        _warning_ctx.mem = {"key": _mkey, "state": _mstate, "turn": _mstate["turn"] + 1,
+        _mcache = _mem_guest_cache if guest_lr else _mem_cache
+        _mstate = _mcache.get(_mkey)
+        _ps = getattr(_warning_ctx, "auth_session", None)
+        if _principal and _mstate["turn"] == 0 and _ps and isinstance(_ps.get("state"), dict):
+            _mstate = dict(_mstate, **_ps["state"])         # [M2] cache trượt (vd sau restart) → trạng thái đã lưu
+        _warning_ctx.mem = {"key": _mkey, "state": _mstate, "turn": _mstate["turn"] + 1, "cache": _mcache,
                             "question": question, "resolved": None, "focus": None, "kind": "standalone"}
         _msurface = mem_resolver.surface_signal(question, _mem_cfg(), _mem_env)
         skip_k2 = _msurface
@@ -4285,6 +4519,37 @@ def _ask_impl():
             _res = mem_resolver.resolve(question, hits, _mstate, _mem_env, _mem_cfg())
             _warning_ctx.mem["kind"] = _res.kind
             _set_trace(memory_kind=_res.kind, memory_reason=_res.reason or None)
+            _lr_kinds = ("dependent", "ambiguous") if _mem_cfg().get("guest_login_on_ambiguous") else ("dependent",)
+            if guest_lr and _res.kind in _lr_kinds:
+                # [M2] khách + câu phụ thuộc ngữ cảnh → mời đăng nhập + gợi ý câu đầy đủ (0 LLM, không trả lời thay).
+                # "ambiguous" (không có / sai ngữ cảnh) mặc định đi tiếp như người đăng nhập: đăng nhập cũng không giải được.
+                _warning_ctx.mem.update(needs_login=True, skip_update=True,
+                                        suggested=_res.question if (_res.mode == "slot"
+                                                                    and _res.question != question) else None)
+                _set_trace(path="memory:needs_login")
+                _txt = (get_config().get("memory") or {}).get("guest_login_template") or GUEST_CONTEXT_TEMPLATE
+                if _warning_ctx.mem["suggested"]:
+                    _sq = re.sub(r"([\\`*_\[\]<>#|~])", r"\\\1", _warning_ctx.mem["suggested"])
+                    _txt += f"\n\nBạn muốn hỏi: *{_sq}*?"
+                return jsonify(_build_ask_response(
+                    session_id, _txt, [], (time.time() - start_time) * 1000,
+                    reused=False, model_id=model_id_req))
+            if _res.kind == "ambiguous" and _res.clarify == "person":
+                # [mem4] nhắc tới 1 người nhưng không xác định được là ai → hỏi lại, KHÔNG đoán; giữ ngữ cảnh cũ
+                _warning_ctx.mem.update(skip_update=True)
+                _set_trace(path="memory:clarify_person")
+                return jsonify(_build_ask_response(
+                    session_id, _mem_cfg().get("clarify_person_template") or CLARIFY_PERSON_TEMPLATE, [],
+                    (time.time() - start_time) * 1000, reused=False, model_id=model_id_req))
+            if guest_lr and _res.kind == "soft":
+                _res = mem_resolver.Resolution("soft", question, reason="khách: câu mềm coi như độc lập")
+            if _res.doc:
+                _warning_ctx.rag_doc_strict = _res.doc            # [mem4] RAG chỉ trong văn bản kế thừa
+                _set_trace(memory_doc=_res.doc)
+            if skip_k2 and not (_res.mode == "slot" and _res.question != question):
+                _r = _k2_try(question)    # [mem4] dấu hiệu nối tiếp nhưng không viết lại → vẫn tra câu đã duyệt như câu thường
+                if _r is not None:
+                    return _r
             if _res.mode == "slot" and _res.question != question:
                 print(f"[M1] {_res.kind}: {question!r} -> {_res.question!r} ({_res.reason})")
                 question = _res.question
@@ -4303,6 +4568,7 @@ def _ask_impl():
         # -> ngoài phạm vi NGAY, không để router/agent/LLM tự đoán.
         if not hits and asks_unsupported_criterion(question):
             _set_trace(path="refused:unsupported_criterion")
+            _mem_mark_no_result()
             return jsonify(_build_ask_response(
                 session_id, OUT_OF_SCOPE_TEMPLATE, [],
                 (time.time() - start_time) * 1000,
@@ -4599,7 +4865,9 @@ def _ask_impl():
                              + [_simple_table_citation(t) for t in sorted(wide_tables)])
 
         else:
-            route = route_with_agent(question)
+            # [mem4] câu nối tiếp kế thừa văn bản đang bàn → RAG trong văn bản đó (không hỏi router)
+            route = ({"tool": "rag", "table": None} if getattr(_warning_ctx, "rag_doc_strict", None)
+                     else route_with_agent(question))
             # [L0b-P1] router chọn bảng KHÔNG có cột cho từ khóa của câu (vd hỏi học phí, bảng chỉ có điểm
             # chuẩn) -> RAG, cùng tiêu chí với nhánh matcher ở trên. Cờ rag.enable_router_column_fallback.
             _router_fb = False
@@ -4642,6 +4910,13 @@ def _ask_impl():
                         (time.time() - start_time) * 1000,
                         reused=False, model_id=model_id_req,
                     ))
+                _strict = getattr(_warning_ctx, "rag_doc_strict", None)
+                if _strict and not rag_hits_all:
+                    _mem_mark_no_result()
+                    _set_trace(path="rag:doc_not_found")
+                    return jsonify(_build_ask_response(
+                        session_id, _doc_not_found_text(_strict), [], (time.time() - start_time) * 1000,
+                        reused=False, model_id=model_id_req))
                 answer_text = build_final_response(None, rag_hits_all, question)
                 citations = format_citations(rag_hits_all)
 

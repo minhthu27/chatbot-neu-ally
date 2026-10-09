@@ -3523,6 +3523,26 @@ def take_snapshot():
     return jsonify({"ok": r["ok"], "stdout": r["stdout"], "stderr": r["stderr"]})
 
 
+# [M3] Thống kê bộ nhớ / đăng nhập — CHỈ số tổng hợp (Q15: admin không đọc nội dung chat). Chỉ đọc file trong
+# MEMORY_DATA_DIR (bản thử: data/memory_test; mặc định data/memory_prod). Bắt buộc X-API-Key; chưa đặt khóa → 503.
+@app.route("/admin/memory/stats", methods=["GET"])
+def memory_stats():
+    if not ADMIN_TOKEN:
+        return jsonify({"error": "API_AUTH_TOKEN chưa được set — endpoint admin bị khóa."}), 503
+    err = _check_auth()
+    if err: return err
+    from memory.stats import compute_stats
+    ddir = os.getenv("MEMORY_DATA_DIR") or str(BASE / "data" / "memory_prod")
+    try:
+        days = max(1, min(90, int(request.args.get("days", 14))))
+    except ValueError:
+        days = 14
+    try:
+        return jsonify(compute_stats(ddir, days))
+    except Exception as e:
+        return jsonify({"available": False, "reason": f"lỗi đọc dữ liệu: {type(e).__name__}"}), 500
+
+
 if __name__ == "__main__":
     port = int(os.getenv("ADMIN_API_PORT", "8019"))
     print(f"→ Admin API: http://0.0.0.0:{port}")

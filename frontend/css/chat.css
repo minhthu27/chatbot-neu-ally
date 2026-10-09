@@ -639,3 +639,39 @@ html[data-theme="light"] .msg.bot .bubble code { background: rgba(15, 23, 42, .0
   .bubble table th,
   .bubble table td { padding: 4px 7px; }
 }
+/* ============================================================
+ * [M3] Modal đăng nhập (mẫu NEU AI), menu người dùng, ghi chú dưới câu trả lời
+ * ============================================================ */
+.auth-backdrop { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); background: rgba(8, 10, 14, .72); }
+.modal-box.auth-box { width: min(440px, calc(100vw - 32px)); padding: 26px 26px 22px; border-radius: 12px; }
+.auth-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.auth-head h3 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
+.auth-sub { margin: 0 0 14px; color: var(--text-muted); font-size: 13.5px; line-height: 1.6; }
+.auth-help { width: 34px; height: 34px; border-radius: 50%; padding: 0; display: inline-flex; align-items: center;
+  justify-content: center; color: var(--text-muted); flex: none; font-size: 16px; }
+.auth-help .ico { margin: 0; }
+.auth-help-text { font-size: 12.5px; color: var(--text-muted); background: var(--bg-elevated-2);
+  border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-bottom: 12px; line-height: 1.55; }
+.auth-box label { display: block; font-weight: 600; font-size: 13.5px; margin: 12px 0 6px; }
+.auth-box input[type=text], .auth-box input[type=password], .auth-box input[type=email] {
+  width: 100%; box-sizing: border-box; height: 40px; border-radius: 8px; }
+.auth-box .auth-check { display: flex; gap: 8px; align-items: flex-start; font-weight: normal; font-size: 13px;
+  margin: 10px 0 0; line-height: 1.5; }
+.auth-box .auth-check input { width: auto; margin-top: 3px; }
+.auth-box a { color: var(--primary); }
+.auth-error { color: var(--danger); min-height: 18px; margin: 8px 0 2px; font-size: 13px; }
+button.auth-primary { width: 100%; height: 42px; justify-content: center; border-radius: 8px; font-size: 14px;
+  font-weight: 600; background: #6aa9e9; border-color: #6aa9e9; color: #0d1420; margin-top: 4px; gap: 10px; }
+button.auth-primary:hover:not(:disabled) { background: #82b8ee; border-color: #82b8ee; }
+button.auth-ms:disabled { opacity: .6; }
+.auth-soon { font-weight: 400; font-size: 12px; }
+.auth-or { display: flex; align-items: center; gap: 10px; margin: 16px 0; color: var(--text-dim); font-size: 12px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+button.auth-guest { width: 100%; height: 42px; justify-content: center; border-radius: 8px; font-size: 14px;
+  font-weight: 600; margin-top: 12px; }
+.auth-switch { text-align: center; font-size: 13px; color: var(--text-muted); margin-top: 14px; }
+.sb-menu-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+.sb-conv-loading { padding: 8px 12px; font-size: 12.5px; color: var(--text-dim); }
+.citations.cite-resolved { opacity: .85; }
+.citations.cite-approved { color: var(--success); }
+.citations .ico { margin-right: .35em; }

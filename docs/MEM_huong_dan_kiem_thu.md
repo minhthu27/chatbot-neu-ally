@@ -133,4 +133,105 @@ năm 2023"). Dọn: `.venv/bin/python scripts/c3_delete_faq.py --groups "" --new
 | 13 | `Quản trị khách sạn** điểm chuẩn 2017` · `Quản trị khách sạn điểm chuẩn 2017` | POHE1 31 · cả 2 chương trình (26 và 31) | ☐ OK ☐ Lỗi |
 
 ## 4. M2–M3
-(Sẽ bổ sung: đăng ký/đăng nhập, sai 5 lần, đăng xuất, lịch sử, xóa, xuất dữ liệu, khách hỏi câu nối tiếp.)
+Chỉ dùng **tài khoản thử nội bộ** (chính sách dữ liệu chưa được duyệt — Q7; chưa có HTTPS — Q9; thử qua SSH tunnel).
+
+### 4.0 Bật bản thử có đăng nhập (8923)
+```bash
+cd ~/chatbot_test
+kill $(ss -ltnp | grep -E ':8923 ' | grep -o 'pid=[0-9]*' | cut -d= -f2)
+MEMORY_ENABLE=1 MEMORY_AUTH_ENABLE=1 MEMORY_DATA_DIR=$PWD/data/memory_test API_PORT=8923 \
+  REGISTRY_PATH=$PWD/data/staging/gdB/registry_gdB.json nohup .venv/bin/python api8018.py > logs/api8923_dev.m2.log 2>&1 &
+```
+8924 (giao diện + thống kê admin) đọc cùng thư mục dữ liệu:
+```bash
+kill $(ss -ltnp | grep -E ':8924 ' | grep -o 'pid=[0-9]*' | cut -d= -f2)
+MEMORY_DATA_DIR=$PWD/data/memory_test FRONTEND_DIR=frontend_dev ADMIN_API_PORT=8924 API8018_BASE_URL=http://127.0.0.1:8923 \
+  nohup .venv/bin/python admin_api.py > logs/admin8924_dev.m3.log 2>&1 &
+```
+`MEMORY_JWT_SECRET` đã có trong `.env` (api8018 tự đọc). Không có `MEMORY_AUTH_ENABLE=1` (và `general_config.json`
+`memory.enable_auth=false`) → `/auth/*`, `/me` trả 404, `/ask` như bản G.
+
+### 4.1 Tạo tài khoản thử (admin, không cần mở đăng ký)
+```bash
+MEMORY_DATA_DIR=$PWD/data/memory_test .venv/bin/python scripts/mem_create_test_user.py --email ten.thu@st.neu.edu.vn --name "Thu"
+```
+Nhập mật khẩu 2 lần (≥ 10 ký tự, không hiện ra). Chỉ nhận email `@st.neu.edu.vn`, `@neu.edu.vn`. 8923 đang chạy cũng được.
+
+### 4.2 Thử API M2 bằng curl (trước khi có giao diện M3)
+| # | Lệnh / thao tác | Kết quả mong đợi | |
+|---|---|---|---|
+| 1 | `curl -s -XPOST localhost:8923/auth/login -H 'Content-Type: application/json' -d '{"email":"ten.thu@st.neu.edu.vn","password":"<mật khẩu>"}'` | 200, có `access_token`, `refresh_token`, `user` (không có băm mật khẩu) | ☐ OK ☐ Lỗi |
+| 2 | Như 1 nhưng sai mật khẩu 5 lần | 4 lần đầu "Email hoặc mật khẩu không đúng."; lần 5 "Đăng nhập tạm khóa … 15 phút" | ☐ OK ☐ Lỗi |
+| 3 | `/ask` với `-H "Authorization: Bearer <access>"` hỏi `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024`, rồi `còn năm 2023 thì sao?` kèm `session_id` vừa nhận | lượt 2 có `meta.resolved_question` chứa "2023"; `data/memory_test/conv/<id>.json` có 4 tin | ☐ OK ☐ Lỗi |
+| 4 | `/ask` không Bearer: `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` rồi `còn năm 2023 thì sao?` (cùng `session_id`) | lượt 2: mời đăng nhập + "Bạn muốn hỏi: *Điểm chuẩn ngành Ngôn ngữ Anh năm 2023*?", `meta.needs_login=true` | ☐ OK ☐ Lỗi |
+
+### 4.3 Giao diện M3 trên 8924 (tunnel → `http://127.0.0.1:8924/chat.html`)
+Chuẩn bị: tạo 2 tài khoản thử ở 4.1 (gọi là **TK1**, **TK2**). Nên mở trang bằng cửa sổ ẩn danh để bắt đầu sạch.
+Nếu trình duyệt còn giữ "Chat API URL" cũ trong Thiết lập (localStorage), để trống ô đó để trang tự trỏ 8923.
+
+| # | Thao tác (gõ nguyên văn) | Kết quả mong đợi | |
+|---|---|---|---|
+| 1 | Mở trang, bấm ô người dùng góc dưới trái | Hiện "Khách · Chưa đăng nhập — bấm để đăng nhập"; menu có **Đăng nhập / Đăng ký**, Thiết lập, Admin. Thiết lập KHÔNG còn ô tên/email tự khai | ☐ OK ☐ Lỗi |
+| 2 | Khách hỏi `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` rồi `còn năm 2023 thì sao?` | Lượt 2: "Câu này cần ngữ cảnh…" + "Bạn muốn hỏi: *Điểm chuẩn ngành Ngôn ngữ Anh năm 2023*?" + nút **Hỏi câu này**, **Đăng nhập** | ☐ OK ☐ Lỗi |
+| 3 | Bấm **Hỏi câu này** | Câu đầy đủ được gửi, ra điểm năm 2023 (36.5) | ☐ OK ☐ Lỗi |
+| 4 | Khách hỏi `cô ấy dạy môn gì?` ở cuộc trò chuyện mới | KHÔNG mời đăng nhập (không có ngữ cảnh) — trả lời như câu thường | ☐ OK ☐ Lỗi |
+| 5 | Đăng ký: email `abc@gmail.com` | Báo "Chỉ nhận email của trường…" | ☐ OK ☐ Lỗi |
+| 6 | Đăng ký với email trường, KHÔNG tick 2 ô | Báo cần đồng ý; 2 ô ban đầu KHÔNG được tick sẵn; 2 link mở trang "BẢN NHÁP" chính sách | ☐ OK ☐ Lỗi |
+| 7 | Đăng ký đủ (mật khẩu ≥ 10 ký tự, nhập lại khớp, tick 2 ô), tên hiển thị `<b>Thử</b>` | Đăng nhập luôn; góc dưới trái hiện nguyên chữ `<b>Thử</b>` (KHÔNG in đậm) + email | ☐ OK ☐ Lỗi |
+| 8 | Đăng xuất → Đăng nhập TK1 sai mật khẩu 5 lần | 4 lần "Email hoặc mật khẩu không đúng."; lần 5 "Đăng nhập tạm khóa… 15 phút"; đúng mật khẩu ngay sau đó vẫn bị khóa | ☐ OK ☐ Lỗi |
+| 9 | Đăng nhập TK2. Hỏi `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `còn năm 2023 thì sao?` → `ngành đó học phí bao nhiêu?` | Lượt 2, 3 trả lời đúng + dòng "🔎 Hiểu câu hỏi là: …"; KHÔNG mời đăng nhập | ☐ OK ☐ Lỗi |
+| 10 | Bấm "Cuộc trò chuyện mới", hỏi `Thầy Nguyễn Trung Tuấn dạy môn gì?` | Danh sách bên trái có 2 cuộc trò chuyện (lấy từ máy chủ) | ☐ OK ☐ Lỗi |
+| 11 | Tải lại trang (F5) | Vẫn đăng nhập TK2, danh sách còn nguyên | ☐ OK ☐ Lỗi |
+| 12 | Mở cuộc trò chuyện ở bước 9, hỏi tiếp `còn năm 2025 thì sao?` | Hiện lại đủ câu hỏi/trả lời + dòng 🔎; câu mới vẫn hiểu là ngành Ngôn ngữ Anh (ngữ cảnh lưu phía máy chủ) | ☐ OK ☐ Lỗi |
+| 13 | Đổi tên (biểu tượng bút) thành `<img src=x onerror=alert(1)>` | Tiêu đề hiện nguyên chữ, KHÔNG có hộp thoại alert | ☐ OK ☐ Lỗi |
+| 14 | Bấm 👎 ở 1 câu trả lời, gửi lý do | "Đã gửi"; mở lại cuộc trò chuyện → nút vẫn ở trạng thái đã gửi | ☐ OK ☐ Lỗi |
+| 15 | Xóa 1 cuộc trò chuyện (thùng rác) | Biến mất khỏi danh sách; tải lại trang vẫn không còn | ☐ OK ☐ Lỗi |
+| 16 | Menu → **Tải dữ liệu của tôi** | Tải tệp `neually_du_lieu_cua_toi.json`: có email, đồng ý, hội thoại; KHÔNG có mật khẩu/băm/token | ☐ OK ☐ Lỗi |
+| 17 | Đóng tab, mở tab mới vào trang | Về chế độ Khách (refresh token chỉ sống trong tab — sessionStorage) | ☐ OK ☐ Lỗi |
+| 18 | Đăng nhập TK2 ở 2 tab; ở tab 1 chọn **Đăng xuất mọi nơi**; ở tab 2 hỏi 1 câu | Tab 2: "Phiên đăng nhập đã hết hạn — câu hỏi CHƯA được gửi…", về chế độ khách | ☐ OK ☐ Lỗi |
+| 19 | Đăng nhập TK2 → **Xóa toàn bộ lịch sử** | Danh sách trống | ☐ OK ☐ Lỗi |
+| 20 | Đăng nhập tài khoản ở bước 7 → **Xóa tài khoản**: nhập sai mật khẩu, rồi đúng | Sai: "Mật khẩu không đúng."; đúng: về Khách, đăng nhập lại báo sai email/mật khẩu | ☐ OK ☐ Lỗi |
+| 21 | `admin.html` → tab **Thống kê đăng nhập** (có API Key) | Thẻ số: tài khoản, hội thoại, % câu nối tiếp…; bảng tin/ngày, độ trễ, sự kiện bảo mật (thấy "Khóa tạm" ≥ 1). KHÔNG có email hay nội dung chat | ☐ OK ☐ Lỗi |
+| 22 | Như 21 nhưng xóa API Key trong Cấu hình kết nối | Báo lỗi Unauthorized, không hiện số | ☐ OK ☐ Lỗi |
+| 23 | Mở DevTools → Network khi tải `chat.html` | `marked` / `purify` tải từ `vendor/` của 8924, KHÔNG gọi CDN | ☐ OK ☐ Lỗi |
+
+Câu gõ từ giao diện (không có `eval`) VÀO FAQ log thật → dọn theo 4.9. Ghi lại thời điểm bắt đầu thử.
+
+### 4.4 Vòng sửa giao diện 09/10 (sau góp ý lần 1)
+Tài khoản quản trị: `11236212@st.neu.edu.vn` (vai trò admin). Đổi vai trò tài khoản khác:
+`MEMORY_DATA_DIR=$PWD/data/memory_test .venv/bin/python scripts/mem_set_role.py --email <email> --role admin|staff|student`
+(người đó phải đăng nhập lại).
+
+| # | Thao tác | Kết quả mong đợi | |
+|---|---|---|---|
+| 24 | Mở `chat.html` ở cửa sổ ẩn danh | Hiện ngay hộp **Đăng nhập NEU AI** (nền mờ): Tên đăng nhập, Mật khẩu, Đăng nhập, HOẶC, Đăng nhập bằng Microsoft (mờ — "sắp có"), Tiếp tục với tư cách khách, "Chưa có tài khoản? Đăng ký"; nút (?) hiện hướng dẫn | ☐ OK ☐ Lỗi |
+| 25 | Gõ `11236212` (không có @) + mật khẩu → Đăng nhập | Đăng nhập được (tự thêm @st.neu.edu.vn); góc dưới trái "Dang Minh Thu" | ☐ OK ☐ Lỗi |
+| 26 | Gõ câu hỏi rồi bấm **Enter** · gõ rồi **Shift+Enter** | Enter gửi câu; Shift+Enter xuống dòng | ☐ OK ☐ Lỗi |
+| 27 | Đang đăng nhập, bấm F5 | Danh sách bên trái hiện "Đang tải…" rồi ra đúng hội thoại của tài khoản — KHÔNG thoáng hiện lịch sử khách | ☐ OK ☐ Lỗi |
+| 28 | Menu tài khoản (admin) | Có Thiết lập, **Admin**, rồi nhóm dữ liệu, rồi Đăng xuất mọi nơi / Đăng xuất (có đường kẻ ngăn) | ☐ OK ☐ Lỗi |
+| 29 | Đăng xuất → đăng nhập tài khoản sinh viên → mở menu | KHÔNG có mục Admin | ☐ OK ☐ Lỗi |
+| 30 | Tài khoản sinh viên (hoặc khách) gõ thẳng `…:8924/admin.html` | Màn "Không có quyền truy cập" / "Cần đăng nhập"; không thấy nội dung trang quản trị | ☐ OK ☐ Lỗi |
+| 31 | Từ màn "Cần đăng nhập" ở bước 30 bấm Đăng nhập, đăng nhập bằng tài khoản admin | Tự quay lại trang quản trị; góc phải trên hiện "Dang Minh Thu" | ☐ OK ☐ Lỗi |
+| 32 | Câu nối tiếp khi đã đăng nhập · câu K2 đã duyệt | Dòng "Hiểu câu hỏi là: …" và "Câu trả lời đã được cán bộ nhà trường duyệt" dùng icon nét (kính lúp / khiên), không còn emoji; trang admin cũng không còn emoji màu | ☐ OK ☐ Lỗi |
+| 33 | Bấm **Tiếp tục với tư cách khách**, tải lại trang (cùng tab) | Không hỏi đăng nhập lại trong tab này; tab mới thì hỏi lại | ☐ OK ☐ Lỗi |
+
+### 4.9 Dọn dữ liệu thử M2/M3
+- Tắt 8923 rồi `rm -rf data/memory_test data/memory_test_creds.json` (chỉ dữ liệu thử; production dùng `data/memory_prod`, chưa tạo).
+- Câu gõ từ giao diện 8924 vào FAQ log thật: `scripts/c3_delete_faq.py --groups "" --new-since <thời điểm>` (xem trước rồi `--apply`).
+  Lượt "mời đăng nhập" của khách KHÔNG vào FAQ log.
+
+
+### 4.5 Trang quản trị: Người dùng + Thống kê (09/10, vòng 2)
+Đăng nhập `11236212@st.neu.edu.vn` → menu **Admin**. Trang quản trị cần API Key trong "Cấu hình kết nối" như trước.
+Tài khoản thử `sec.a`, `sec.b`, `load.u*`… (do bộ kiểm thử tạo) dùng để thử phân quyền / khóa — đừng khóa tài khoản đang dùng.
+
+| # | Thao tác | Kết quả mong đợi | |
+|---|---|---|---|
+| 34 | Tab **Người dùng** | 5 thẻ: Tổng người dùng · Đang hoạt động · Bị khóa · Chờ duyệt · Quản trị viên; bảng: ô chọn, avatar + tên + email, ô Vai trò, Trạng thái, Ngày tạo, nút Khóa; chân bảng "Hiển thị 1 - 10 trong N kết quả", Số dòng, phân trang | ☐ OK ☐ Lỗi |
+| 35 | Dòng của chính mình | Có nhãn "bạn"; ô vai trò bị khóa, không có nút Khóa, không chọn được | ☐ OK ☐ Lỗi |
+| 36 | Đổi vai trò 1 tài khoản thử thành **Giảng viên** | Báo "Đã cập nhật"; tài khoản đó (nếu đang mở chat) bị đăng xuất ở lần hỏi tiếp | ☐ OK ☐ Lỗi |
+| 37 | Đổi 1 tài khoản thử thành **Quản trị viên** (hỏi xác nhận) → đăng nhập bằng tài khoản đó | Thấy mục Admin, vào được trang quản trị | ☐ OK ☐ Lỗi |
+| 38 | Bấm **Khóa** 1 tài khoản thử → đăng nhập bằng tài khoản đó | Thẻ "Bị khóa" +1, trạng thái "Bị khóa", nút thành "Mở khóa"; đăng nhập báo "Tài khoản đã bị quản trị viên khóa…" | ☐ OK ☐ Lỗi |
+| 39 | Tick 2–3 tài khoản → thanh "Đã chọn N" → Đổi vai trò / Khóa / Mở khóa | Cập nhật cả nhóm; nếu lẫn chính mình thì báo bỏ qua | ☐ OK ☐ Lỗi |
+| 40 | Tìm `sec.` · lọc vai trò · lọc trạng thái · đổi Số dòng · chuyển trang | Danh sách lọc / phân trang đúng | ☐ OK ☐ Lỗi |
+| 41 | Tab **Thống kê sử dụng** | Thẻ số có icon; biểu đồ cột "Tin nhắn theo ngày"; bảng độ trễ (ms / s); ô sự kiện bảo mật (vàng / đỏ khi có sự kiện rủi ro) | ☐ OK ☐ Lỗi |
