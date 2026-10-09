@@ -32,6 +32,18 @@ Bạn tiếp tục dự án **NEU-Ally** (`~/chatbot_test`) — chatbot tư vấ
    (mục 6.1 schema Mongo, 6.4 API), quyết định `docs/MEM_quyet_dinh_20261006.md` (Q1–Q16; Q12 Mongo).
 4. Checklist người dùng: `docs/MEM_huong_dan_kiem_thu.md` mục 4 (M2/M3 — đã ĐẠT tới bước 41).
 
+## 1b. CẬP NHẬT MỚI NHẤT (09/10 tối — ĐỌC TRƯỚC, ghi đè thông tin cũ bên dưới nếu mâu thuẫn)
+- Production = **mem4, đăng nhập + nhớ ngữ cảnh BẬT** (người dùng chạy `ENABLE_AUTH=1 bash scripts/deploy_mem4.sh` 08:27, có chủ ý).
+  Admin production: `11236212@st.neu.edu.vn` (vai trò admin, `data/memory_prod`).
+- **int1** (NEUAI của thầy gọi 8018 nhớ được ngữ cảnh): client tin cậy header `X-Client-Key` (`integration_clients.py`,
+  `general_config.json integration.clients`, khóa `NEUAI_CLIENT_KEY` trong `.env`), rate limit theo người dùng NEUAI,
+  `meta.answer_status`, dựng lại ngữ cảnh từ `history`. XONG trên dev, `scripts/deploy_int1.sh` (DRY_RUN đạt) chờ người dùng chạy.
+  Báo cáo `docs/MEM_ket_qua_int1.md`; gói giao thầy `docs/TICH_HOP_NEUAI.md` + `integration/neuai/`.
+- Commit `e1483fa` (OCR qwen35_vllm: `pipeline_pdf.py`, `admin_api.py`) do người dùng / phiên khác làm — có trong release_int1, chưa
+  restart 8019.
+- BẪY: `general_config.json` (dùng chung) đang bật auth → 8923 PHẢI chạy kèm `MEMORY_DATA_DIR=$PWD/data/memory_test`.
+- Unit hiện 308. Hội thoại có thêm chế độ `--neuai` (45/45).
+
 ## 2. ĐÃ HOÀN THÀNH
 | Đợt | Nội dung | Trạng thái |
 |---|---|---|

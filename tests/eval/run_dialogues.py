@@ -4,6 +4,8 @@
 
 Mỗi hội thoại dùng 1 session_id riêng, gửi "eval": true (không ghi FAQ log).
 --only 37,38 : chỉ chạy các hội thoại có id này.
+[int1] --neuai     : gửi ĐÚNG định dạng body NEUAI (session_id cố định theo hội thoại, user, model_id, context) + header X-Client-Key
+                     (khóa NEUAI_CLIENT_KEY đọc từ .env, không in). --neuai-raw: như NEUAI đang gọi (session MỚI mỗi câu, không khóa).
 --ab : chạy XEN KẼ từng hội thoại 2 lần — BỘ NHỚ BẬT rồi TẮT ("memory_off": true = luồng cũ) — để so cùng thời điểm.
 [M2] --login    : đăng nhập (env DLG_EMAIL / DLG_PASSWORD, không in) rồi gửi Bearer; session_id do server cấp
                   (lượt đầu không gửi, các lượt sau dùng session_id trả về). Kỳ vọng như khách legacy.
@@ -24,6 +26,8 @@ import uuid
 URL, OUT = sys.argv[1], sys.argv[2]
 AB = "--ab" in sys.argv
 LOGIN = "--login" in sys.argv
+NEUAI = "--neuai" in sys.argv
+NEUAI_RAW = "--neuai-raw" in sys.argv
 GUEST_LR = "--guest-lr" in sys.argv
 # --ref FILE (kèm --guest-lr): kết quả chạy khách legacy cùng bộ — lượt legacy đã viết lại = câu nối tiếp
 _REF = sys.argv[sys.argv.index("--ref") + 1] if "--ref" in sys.argv else None
@@ -50,11 +54,20 @@ def login():
     _TOK.update(access=j["access_token"], refresh=j["refresh_token"])
 
 
+def _neuai_key():
+    from dotenv import dotenv_values
+    return dotenv_values(os.path.join(os.path.dirname(__file__), "..", "..", ".env")).get("NEUAI_CLIENT_KEY") or ""
+
+
 def ask(q, sid, memory_off):
     pos = os.path.getsize(TRACE_LOG) if TRACE_LOG else 0
     body = {"prompt": q, "eval": True}
     if sid:
         body["session_id"] = sid
+    if NEUAI or NEUAI_RAW:            # [int1] định dạng body NEUAI (neu.agent.ts)
+        body.update({"model_id": "qwen", "user": "neuai_test_" + (sid or "x")[-8:], "context": ""})
+        if NEUAI_RAW:
+            body["session_id"], body["user"] = f"neu_{time.time_ns()}", "neu_user"
     if memory_off:
         body["memory_off"] = True
     t = time.time()
@@ -62,6 +75,8 @@ def ask(q, sid, memory_off):
         hdr = {"Content-Type": "application/json"}
         if LOGIN:
             hdr["Authorization"] = "Bearer " + _TOK["access"]
+        if NEUAI:
+            hdr["X-Client-Key"] = _NEUAI_KEY
         req = urllib.request.Request(URL, data=json.dumps(body).encode(), headers=hdr)
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
@@ -144,6 +159,9 @@ def run(mode, dialogues):
         bad = "; ".join(f"[{x['q'][:35]}] {x['fails']}" for x in turns if not x["pass"])
         print(f"{'PASS' if ok else 'FAIL'} [{mode}] #{dlg['id']} {dlg['name']}" + (f"  -> {bad}" if bad else ""))
     return res
+
+
+_NEUAI_KEY = _neuai_key() if NEUAI else ""
 
 
 def main():

@@ -327,5 +327,16 @@
     "audit_retention_days": 180,
     "consent_version": "v1-nhap",
     "cookie_allowed_origins": []
+  },
+  "integration": {
+    "clients": [
+      {
+        "name": "neuai",
+        "key_env": "NEUAI_CLIENT_KEY",
+        "enabled": true,
+        "rate_per_user_per_min": 15,
+        "rate_total_per_min": 300
+      }
+    ]
   }
 }

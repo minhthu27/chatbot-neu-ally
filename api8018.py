@@ -3204,6 +3204,40 @@ def _mem_doc_of(citations) -> dict:
     return {"so_hieu": top, "loai": docs[0].get("loai_van_ban") or "", "ts": time.time()}
 
 
+def _mem_focus_entry(t, pk, resolved_q: str) -> dict:
+    """Bản ghi "thực thể đang nói" (danh xưng của người lấy theo câu đã giải: thầy / cô …)."""
+    noun = (_mem_env.entity_nouns(t) or [""])[0]
+    if _mem_env.is_person_table(t):
+        pw = mem_resolver.norm_aligned(resolved_q)
+        words = (_mem_cfg().get("followup") or {}).get("person_words") or []
+        noun = next((w for w in words if re.search(rf"\b{re.escape(mem_resolver.norm_aligned(w).strip())}\b", pw)), "")
+    return {"table": t, "pk": pk, "name": _mem_env.entity_name(t, pk), "noun": noun, "ts": time.time()}
+
+
+def _mem_replay_history(history, state: dict) -> dict:
+    """[int1] Trạng thái trống (vd 8018 vừa restart / quá hạn) mà client gửi `history` (các câu hỏi TRƯỚC của người dùng,
+    chỉ chữ) → dựng lại slot bằng resolver + matcher (0 LLM; chỉ chạy khi trạng thái trống, tối đa 3 câu gần nhất)."""
+    qs = [q.strip()[:MAX_QUESTION_CHARS] for q in (history or []) if isinstance(q, str) and q.strip()][-3:]
+    st = dict(state)
+    for q in qs:
+        q = patterns.expand_abbreviations(q, get_config().get("abbreviations"), _abbr_patterns())
+        hits = matcher.match(q)
+        r = mem_resolver.resolve(q, hits, st, _mem_env, _mem_cfg())
+        rq = r.question if (r.mode == "slot" and r.question != q) else q
+        if rq != q:
+            hits = matcher.match(rq)
+            if r.focus:
+                hits = _mem_apply_focus(hits, r.focus)
+        st["last_resolved"] = rq
+        ent = [h for h in hits if h.pk is not None]
+        if ent and len({(h.table, h.pk) for h in ent}) == 1:
+            st["focus"], st["last_kind"] = _mem_focus_entry(ent[0].table, ent[0].pk, rq), "entity"
+        else:
+            st["last_kind"] = "other"
+    _set_trace(memory_history_replayed=len(qs))
+    return st
+
+
 def _mem_after_answer(status_code: int, citations=None):
     """Cập nhật trạng thái phiên sau khi trả lời (gọi trong ask(), sau _ask_impl)."""
     m = getattr(_warning_ctx, "mem", None)
@@ -3217,14 +3251,7 @@ def _mem_after_answer(status_code: int, citations=None):
     st = m["state"]
     st["last_resolved"] = m.get("resolved") or m["question"]
     if f and f[1] is not None:
-        t, pk = f
-        noun = (_mem_env.entity_nouns(t) or [""])[0]
-        if _mem_env.is_person_table(t):
-            pw = mem_resolver.norm_aligned(st["last_resolved"])
-            words = (_mem_cfg().get("followup") or {}).get("person_words") or []
-            hit = next((w for w in words if re.search(rf"\b{re.escape(mem_resolver.norm_aligned(w).strip())}\b", pw)), "")
-            noun = hit
-        st["focus"] = {"table": t, "pk": pk, "name": _mem_env.entity_name(t, pk), "noun": noun, "ts": time.time()}
+        st["focus"] = _mem_focus_entry(f[0], f[1], st["last_resolved"])
     elif f and f[0] and f[1] is None:
         st["focus"] = None        # lượt vừa rồi trả lời cấp CẢ BẢNG (vd "ngành nào cao nhất") -> bỏ thực thể cũ
     if m.get("skip_update"):
@@ -3248,6 +3275,7 @@ def _mem_after_answer(status_code: int, citations=None):
 # → mời đăng nhập + gợi ý câu đầy đủ; slot của khách giữ RAM 15 phút (memory.guest_state_ttl_s), không lưu văn bản.
 # ============================================================
 import auth_api
+import integration_clients
 
 def _mem_forget(user_id: str, session_id: str = None):
     """[M3] Hội thoại / tài khoản bị xóa → bỏ trạng thái slot + phiên RAM tương ứng (không còn dùng làm ngữ cảnh)."""
@@ -3278,6 +3306,7 @@ def _doc_not_found_text(so_hieu: str) -> str:
 
 def _mem_mark_no_result():
     """[mem4] Lượt này không có kết quả (agent không chắc / ngoài phạm vi / không thấy trong văn bản đang xét)."""
+    _warning_ctx.answer_no_result = True           # [int1] meta.answer_status = no_result (mọi request)
     m = getattr(_warning_ctx, "mem", None)
     if m is not None:
         m["no_result"] = True
@@ -3293,6 +3322,21 @@ def _auth_principal():
     return getattr(_warning_ctx, "auth", None)
 
 
+def _answer_status() -> str:
+    """[int1] Trạng thái câu trả lời có cấu trúc để client tích hợp quyết định (vd chuyển sang công cụ khác khi no_result)
+    — KHÔNG đổi nội dung trả lời."""
+    path = _get_trace().get("path") or ""
+    if path.startswith("refused"):
+        return "refused"
+    if path == "memory:needs_login":
+        return "needs_login"
+    if path == "memory:clarify_person":
+        return "clarify"
+    if getattr(_warning_ctx, "answer_no_result", False) or _get_trace().get("table_ops") == "no_data_for_filter":
+        return "no_result"
+    return "ok"
+
+
 def _auth_meta() -> dict:
     t = getattr(_warning_ctx, "turn_id", None)
     if _auth_principal() and getattr(_warning_ctx, "auth_session", None) and t:
@@ -3302,7 +3346,7 @@ def _auth_meta() -> dict:
 
 def _guest_login_required() -> bool:
     """Khách + auth đang bật + chính sách login_required."""
-    if _auth_principal() or not auth_api.auth_enabled():
+    if _auth_principal() or getattr(_warning_ctx, "client", None) or not auth_api.auth_enabled():
         return False
     return (_mem_cfg().get("guest_policy_when_auth") or "login_required") == "login_required"
 
@@ -3374,6 +3418,7 @@ def _build_ask_response(session_id, answer_text, citations, response_time_ms,
             "reused_context_from_previous_turn": reused,
             **_mem_meta(),        # [M1] resolved_question / context_mode khi câu được giải ngữ cảnh
             **_auth_meta(),       # [M3] message_id (người đăng nhập) để gắn phản hồi vào lịch sử
+            "answer_status": _answer_status(),   # [int1] ok | no_result | clarify | needs_login | refused
         },
     }
 
@@ -3469,6 +3514,19 @@ def ask():
     if _perr is not None:
         return jsonify({"error": _perr.message, "code": _perr.code}), 401
     _warning_ctx.auth = _principal
+    # [int1] client tích hợp tin cậy (header X-Client-Key) — nhớ ngữ cảnh theo session/user của client, rate limit theo user
+    _warning_ctx.client, _warning_ctx.answer_no_result = None, False
+    if not _principal:
+        try:
+            _cl = integration_clients.client_from_headers(request.headers, get_config())
+        except integration_clients.ClientError as e:
+            return jsonify({"error": e.message, "code": e.code}), e.status
+        if _cl:
+            _cl["user_ref"] = integration_clients.user_ref(_cl, body)
+            _cl["session_key"] = integration_clients.session_key(_cl, body)
+            _warning_ctx.client = _cl
+            _set_trace(client=_cl["name"])     # không ghi id người dùng
+            user_name, user_email = f"{_cl['name']}:{_cl['user_ref']}", ""   # [Q10] không ghi email / id gốc
     _turn_id = uuid.uuid4().hex
     _warning_ctx.turn_id = _turn_id
     _set_trace(question_len=len(question),
@@ -4385,8 +4443,16 @@ def _expand_group_match(matches: list, table: str, cfg: dict,
 
 def _ask_impl():
     # [N1] Request eval từ IP nội bộ (test tự động) không tính rate limit.
+    _cl = getattr(_warning_ctx, "client", None)
     if _get_trace().get("eval_effective"):
         allowed, retry_after = True, 0
+    elif _cl:
+        # [int1] mọi người dùng của client đi chung 1 IP máy chủ → giới hạn theo từng người + trần cả client
+        allowed, retry_after = check_rate_limit(f"{_cl['name']}:{_cl['user_ref']}", "client_user",
+                                                int(_cl.get("rate_per_user_per_min") or 15))
+        if allowed:
+            allowed, retry_after = check_rate_limit(_cl["name"], "client_total",
+                                                    int(_cl.get("rate_total_per_min") or 300))
     else:
         allowed, retry_after = check_rate_limit(request.remote_addr)
     _reset_warnings()   
@@ -4430,6 +4496,9 @@ def _ask_impl():
     if _principal:      # [M2] phiên + khóa trạng thái theo user trong JWT (bỏ qua user_id trong body)
         session_id = _auth_session(_principal, body.get("session_id"), (body.get("prompt") or "").strip())
         user_id_req = "u:" + _principal["user_id"]
+    elif _cl:           # [int1] phiên của client: namespace tên client + id người dùng đã băm (2 người không lẫn nhau)
+        session_id = _cl["session_key"] or f"{_cl['name']}:{uuid.uuid4().hex}"
+        user_id_req = f"{_cl['name']}:{_cl['user_ref']}"
     session = get_session(session_id, user_id_req)
     session["ts"] = time.time()
     start_time = time.time()
@@ -4489,7 +4558,7 @@ def _ask_impl():
         return None
 
     # [M1] Bộ nhớ hội thoại: trạng thái phiên + dấu hiệu nối tiếp bề mặt (không cần matcher)
-    mem_on = _mem_enabled() or bool(_principal and not getattr(_warning_ctx, "memory_off", False))   # [M2]
+    mem_on = _mem_enabled() or bool((_principal or _cl) and not getattr(_warning_ctx, "memory_off", False))   # [M2][int1]
     guest_lr = mem_on and _guest_login_required()          # [M2] khách khi auth bật (Q2/Q3)
     if mem_on:
         _mkey = (session_id, user_id_req or "_anonymous_")
@@ -4498,6 +4567,8 @@ def _ask_impl():
         _ps = getattr(_warning_ctx, "auth_session", None)
         if _principal and _mstate["turn"] == 0 and _ps and isinstance(_ps.get("state"), dict):
             _mstate = dict(_mstate, **_ps["state"])         # [M2] cache trượt (vd sau restart) → trạng thái đã lưu
+        if _cl and _mstate["turn"] == 0 and isinstance(body.get("history"), list) and body["history"]:
+            _mstate = _mem_replay_history(body["history"], _mstate)    # [int1] dựng lại ngữ cảnh từ câu hỏi trước
         _warning_ctx.mem = {"key": _mkey, "state": _mstate, "turn": _mstate["turn"] + 1, "cache": _mcache,
                             "question": question, "resolved": None, "focus": None, "kind": "standalone"}
         _msurface = mem_resolver.surface_signal(question, _mem_cfg(), _mem_env)
