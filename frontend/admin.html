@@ -846,7 +846,7 @@ function _resumePollingFor(baseName, jobId, step, fromIdx = 0){
 }
 
 async function startStepJob(baseName, fileType, step, isRedo){
-  if(step === 'ocr' && !confirm('OCR dùng Qwen3.5:4b self-host (hoặc Tesseract nếu bạn chọn). Tiếp tục?')) return;
+  if(step === 'ocr' && !confirm('OCR dùng engine bạn chọn ở ô OCR Engine (Qwen3.5-35B vLLM, Qwen3.5:4b hoặc Tesseract). Tiếp tục?')) return;
   if(isRedo){
     const warnText = {
       ocr: 'OCR lại sẽ ghi đè .txt hiện tại.',
@@ -1685,6 +1685,7 @@ async function openFileDetail(baseName, fileType, opts = {}){
         <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--adm-muted)">
           OCR Engine
           <select id="ocr-backend-select" style="padding:6px 10px;border-radius:6px;background:var(--adm-panel2);border:1px solid var(--adm-border);color:var(--adm-text);min-width:220px">
+            <option value="qwen35_vllm">Qwen3.5-35B-A3B — vLLM 8037, chính xác hơn</option>
             <option value="qwen3_5">Qwen3.5:4b — self-host, miễn phí</option>
             <option value="tesseract">Tesseract — miễn phí, cần soát kỹ</option>
           </select>

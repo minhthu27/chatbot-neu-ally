@@ -155,12 +155,13 @@ def _atomic_write_json(path: str, data):
 #                          đánh header. Cần admin soát kỹ hơn ở 'prepare'.
 # ============================================================
 OCR_BACKEND = os.getenv("OCR_BACKEND", "qwen3_5").strip().lower()
-if OCR_BACKEND not in ("qwen3_5", "tesseract"):
+if OCR_BACKEND not in ("qwen3_5", "qwen35_vllm", "tesseract"):
     raise ValueError(f"OCR_BACKEND='{OCR_BACKEND}' không hợp lệ trong .env - chỉ nhận "
-                      f"'qwen3_5' (mặc định, self-host qua Ollama vision) hoặc "
+                      f"'qwen3_5' (mặc định, self-host qua Ollama vision), "
+                      f"'qwen35_vllm' (qwen3.5-35b-a3b-int4 qua vLLM 8037) hoặc "
                       f"'tesseract' (self-host, soát tay kỹ hơn).")
 
-if OCR_BACKEND == "qwen3_5":
+if OCR_BACKEND in ("qwen3_5", "qwen35_vllm"):
     import requests
     # Server Ollama VISION — KHÁC server Ollama text ở 8037 (chỉ có model text
     # như qwen2.5:14b-instruct-ctx16k). Server 11434 chạy các model có vision.
@@ -175,6 +176,11 @@ if OCR_BACKEND == "qwen3_5":
     # → 8192 đủ. Nếu nâng MAX_DIM lên 2200-2400 (đọc bảng phụ lục nét hơn):
     # vision token ~3000 → cần num_ctx ≥ 8192, nên set 12288 hoặc 16384.
     OLLAMA_VISION_NUM_CTX = int(os.getenv("OLLAMA_VISION_NUM_CTX", "8192"))   
+    # [OCR35] qwen35_vllm: cùng máy chủ/khóa với chat của api8018 (llm_factory: LLM_BASE_URL, LLM_SECKEY)
+    VLLM_OCR_BASE_URL = os.getenv("LLM_BASE_URL", "http://10.2.13.58:8037/vllm/v1").rstrip("/")
+    VLLM_OCR_MODEL = os.getenv("VLLM_OCR_MODEL") or os.getenv("LLM_CHAT_MODEL") or "qwen3.5-35b-a3b-int4"
+    VLLM_OCR_TIMEOUT = int(os.getenv("VLLM_OCR_TIMEOUT", "240"))
+    VLLM_OCR_MAX_TOKENS = int(os.getenv("VLLM_OCR_MAX_TOKENS", "4000"))
     pytesseract = None    
     TESSERACT_LANG = None
     
@@ -550,11 +556,77 @@ def find_suspicious_pages(full_text: str) -> list:
     return suspicious
 
 
+def ocr_page_vllm(image, max_retries: int = 2):
+    """[OCR35] OCR 1 trang bằng qwen3.5-35b-a3b-int4 (đa phương thức) qua vLLM 8037,
+    API OpenAI-compatible, ảnh gửi dạng data URL base64. Retry giống ocr_page_qwen35."""
+    key = os.getenv("LLM_SECKEY") or os.getenv("OLLAMA_SECKEY", "research")
+    last = ""
+    for attempt in range(max_retries + 1):
+        try:
+            b64, size_mb = image_to_base64_pure(image)
+            payload = {
+                "model": VLLM_OCR_MODEL,
+                "temperature": 0,
+                "max_tokens": VLLM_OCR_MAX_TOKENS,
+                "chat_template_kwargs": {"enable_thinking": False},
+                "messages": [{"role": "user", "content": [
+                    {"type": "text", "text": OCR_PROMPT},
+                    {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}},
+                ]}],
+            }
+            t0 = time.time()
+            r = requests.post(f"{VLLM_OCR_BASE_URL}/chat/completions",
+                              headers={"x-ollama-seckey": key}, json=payload,
+                              timeout=VLLM_OCR_TIMEOUT)
+            if r.status_code != 200:
+                last = f"HTTP {r.status_code} — {r.text[:200]}"
+                print(f"    ✗ Attempt {attempt+1}: {last}")
+                if attempt < max_retries:
+                    time.sleep(2)
+                    continue
+                return (f"[CẢNH BÁO TỰ ĐỘNG: Lỗi API OCR (vLLM) sau {max_retries+1} lần thử. "
+                        f"{last[:120]}. Kiểm tra {VLLM_OCR_BASE_URL} và model '{VLLM_OCR_MODEL}'. "
+                        f"CẦN SOÁT TAY ẢNH GỐC.]")
+            text = (r.json()["choices"][0]["message"].get("content") or "").strip()
+            text = strip_code_fence(llm_factory.strip_think(text)).strip()
+            print(f"    → Attempt {attempt+1}: ảnh {size_mb:.1f}MB, nhận {len(text)} ký tự, "
+                  f"{time.time()-t0:.1f}s")
+        except Exception as e:
+            print(f"    ✗ Attempt {attempt+1}: LỖI — {type(e).__name__}: {e}")
+            if attempt < max_retries:
+                time.sleep(2)
+                continue
+            return (f"[CẢNH BÁO TỰ ĐỘNG: Lỗi OCR (vLLM) sau {max_retries+1} lần thử. "
+                    f"Chi tiết: {type(e).__name__}: {str(e)[:300]}. CẦN SOÁT TAY ẢNH GỐC.]")
+
+        if not text:
+            print(f"    ✗ Attempt {attempt+1}: model trả về RỖNG")
+            if attempt < max_retries:
+                time.sleep(1)
+                continue
+            return (f"[CẢNH BÁO TỰ ĐỘNG: Model trả về RỖNG sau {max_retries+1} lần thử. "
+                    f"CẦN SOÁT TAY ẢNH GỐC.]")
+        if looks_like_repetition(text) and attempt < max_retries:
+            print(f"    ⚠ Attempt {attempt+1}: NGHI LẶP (len={len(text)}) — thử lại")
+            time.sleep(1)
+            continue
+        if is_bad_output(text) and attempt < max_retries:
+            print(f"    ⚠ Attempt {attempt+1}: output chứa LaTeX/HTML — thử lại")
+            time.sleep(1)
+            continue
+        return text
+
+    return (f"[CẢNH BÁO TỰ ĐỘNG: Không OCR được sau {max_retries + 1} lần thử. "
+            f"CẦN KIỂM TRA TAY LẠI ẢNH GỐC.]")
+
+
 def ocr_page(image, max_retries: int = 2):
     """Dispatcher theo OCR_BACKEND - nơi DUY NHẤT quyết định dùng backend nào,
     để ocr_one_pdf() gọi 1 hàm chung mà không cần biết đang chạy backend nào."""
     if OCR_BACKEND == "tesseract":
         return ocr_page_tesseract(image)
+    if OCR_BACKEND == "qwen35_vllm":
+        return ocr_page_vllm(image, max_retries=max_retries)
     return ocr_page_qwen35(image, max_retries=max_retries)
 
 def _log_suspicious_summary(full_text: str):

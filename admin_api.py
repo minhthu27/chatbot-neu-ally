@@ -199,7 +199,7 @@ def _find_raw_file(base_name, file_type):
 # ============================================================
 # [FIX TESSERACT] Helper validate OCR backend từ request
 # ============================================================
-_VALID_OCR_BACKENDS = ("qwen3_5", "tesseract")
+_VALID_OCR_BACKENDS = ("qwen3_5", "qwen35_vllm", "tesseract")
 
 
 def _build_ocr_env(ocr_backend_raw) -> dict | None:
