@@ -666,3 +666,84 @@ def _compare_two(df_full, cfg, q, entity_pks, meas, years, group_vals, comp, nam
     if skipped and comp.get("cross_entity_exclude_note"):
         notes.append(comp["cross_entity_exclude_note"])
     return finish("compare", head + "\n\n" + "\n".join(lines))
+
+
+# [q1] Câu CÓ/KHÔNG về một giá trị nhóm (vd "có xét tuyển bằng phương thức Đánh giá năng lực không") mà các dòng của
+# ĐÚNG thực thể/năm đã lọc không có giá trị đó → trả lời 0-LLM: liệt kê giá trị nhóm thật có + dòng dữ liệu (trước:
+# agent tự suy luận, eval #21 dao động "chưa có dữ liệu" / đúng). Chỉ dùng group_nouns ≥ 2 từ ("phương thức", "nhóm
+# xét tuyển") — "nhóm" đơn quá chung ("nhóm ngành …"). Không chắc → None (caller giao agent như cũ).
+_GROUP_PHRASE_STOP = set("khong ko hay hoac neu thi va voi cua nam la de duoc khi o tai cho nhu ma".split())
+_GROUP_PHRASE_BAD = set("nao gi nhung cac may bao nhieu khac".split())
+_YESNO_Q_RE = re.compile(r"\bco\b.*\bkhong\b|\bkhong\s*$")
+
+
+def _orig_span(question: str, norm_tokens: list) -> str:
+    words = re.findall(r"\w+", question)
+    nw = [normalize_vn(w) for w in words]
+    n = len(norm_tokens)
+    for i in range(len(nw) - n + 1):
+        if nw[i:i + n] == norm_tokens:
+            return " ".join(words[i:i + n])
+    return " ".join(norm_tokens)
+
+
+def absent_group_value_answer(question: str, df: pd.DataFrame, cfg: dict,
+                              year_col: str = YEAR_COL_DEFAULT) -> Optional[str]:
+    comp = cfg.get("comparison_defaults") or {}
+    gcol = comp.get("group_column")
+    if df is None or df.empty or not gcol or gcol not in df.columns:
+        return None
+    q = _norm_q(question)
+    if not _YESNO_Q_RE.search(q):
+        return None
+    pk = cfg.get("primary_key")
+    if pk in df.columns and df[pk].astype(str).nunique() != 1:
+        return None
+    gnouns = sorted({normalize_vn(n) for n in (comp.get("group_nouns") or []) if len(normalize_vn(n).split()) >= 2},
+                    key=len, reverse=True)
+    labels = cfg.get("column_labels") or {}
+    label_words = [normalize_vn(labels[gcol])] if labels.get(gcol) else []
+    phrase, used_gn = None, None
+    for gn in gnouns:
+        m = re.search(r"\b" + re.escape(gn) + r"\b((?:\s+\w+){1,8})", q)
+        if not m:
+            continue
+        rest = m.group(1).split()
+        while rest and rest[0] in ("bang", "theo", "la"):
+            rest = rest[1:]
+        raw = []
+        for w in rest:
+            if w in _GROUP_PHRASE_STOP or w.isdigit():
+                break
+            raw.append(w)
+        toks = raw
+        # bỏ phần đuôi của nhãn cột ("phương thức XÉT TUYỂN Đánh giá…") — trừ khi cả cụm là bí danh đã khai báo
+        # ("xét tuyển kết hợp")
+        known = {normalize_vn(a) for a in (comp.get("group_aliases") or {})}
+        known |= {normalize_vn(k) for k in ((cfg.get("categorical_filters") or {}).get(gcol) or {})}
+        if " ".join(raw) not in known:
+            for lw in label_words:
+                tail = lw[len(gn):].split() if lw.startswith(gn) else []
+                if tail and raw[:len(tail)] == tail:
+                    toks = raw[len(tail):]
+            while toks and toks[0] in ("bang", "theo", "la"):
+                toks = toks[1:]
+        if toks:
+            phrase, used_gn = toks, gn
+            break
+    if not phrase or any(w in _GROUP_PHRASE_BAD for w in phrase) or len(" ".join(phrase)) < 3:
+        return None
+    if detect_group_values(" ".join(phrase), df, cfg):
+        return None                                   # giá trị có trong các dòng → để đường thường trả lời
+    vals = [str(v) for v in dict.fromkeys(df[gcol].dropna().astype(str)) if not _is_empty(v)]
+    if not vals:
+        return None
+    name_cols = [c for c in (cfg.get("name_columns") or []) if c in df.columns]
+    name = str(df[name_cols[0]].iloc[0]) if name_cols else ""
+    noun = (cfg.get("entity_nouns") or [""])[0]
+    gnoun = _orig_span(question, used_gn.split()).lower()
+    years = sorted({_fmt(v) for v in df[year_col].dropna()}) if year_col in df.columns else []
+    where = (f"{noun} **{name}**" if name else "dữ liệu này").strip()
+    yr = f" năm {', '.join(years)}" if years else ""
+    return (f"Dữ liệu của {where}{yr} không có {gnoun} **{_orig_span(question, phrase)}**. "
+            f"{gnoun[:1].upper() + gnoun[1:]} có trong dữ liệu: {_fmt_list(vals)}.")

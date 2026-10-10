@@ -206,6 +206,26 @@ if(typeof DOMPurify !== 'undefined'){
   </div>
 </div>
 
+<!-- [q1] Đổi mật khẩu -->
+<div class="modal-backdrop" id="pw-modal" style="display:none">
+  <form class="modal-box" id="pw-form" autocomplete="on">
+    <h3>Đổi mật khẩu</h3>
+    <p style="font-size:13px;color:var(--text-muted)">Sau khi đổi, các thiết bị khác sẽ bị đăng xuất; thiết bị này vẫn giữ đăng nhập.</p>
+    <input type="text" name="username" id="pw-user" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
+    <label for="pw-old">Mật khẩu hiện tại</label>
+    <input type="password" id="pw-old" autocomplete="current-password" required>
+    <label for="pw-new">Mật khẩu mới (ít nhất 10 ký tự)</label>
+    <input type="password" id="pw-new" autocomplete="new-password" minlength="10" maxlength="128" required>
+    <label for="pw-new2">Nhập lại mật khẩu mới</label>
+    <input type="password" id="pw-new2" autocomplete="new-password" minlength="10" maxlength="128" required>
+    <div id="pw-error" style="color:#ef4444;min-height:18px;font-size:13px" role="alert"></div>
+    <div class="modal-actions">
+      <button type="button" onclick="closePwModal()">Hủy</button>
+      <button type="submit" class="primary" id="pw-submit">Đổi mật khẩu</button>
+    </div>
+  </form>
+</div>
+
 <div class="modal-backdrop" id="dislike-modal" style="display:none">
   <div class="modal-box">
     <h3>Cho chúng tôi biết thêm</h3>
@@ -263,6 +283,7 @@ const ICONS = {
   thumbsUp: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14Z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>',
   download: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
   login: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>',
+  key: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>',
   thumbsDown: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10Z"/><path d="M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"/></svg>',
 };
 
@@ -364,11 +385,11 @@ function clearGuestIdentity(){
 }
 
 // Đóng modal khi click backdrop
-['settings-modal', 'dislike-modal', 'auth-modal', 'confirm-modal'].forEach(id => {
+['settings-modal', 'dislike-modal', 'auth-modal', 'confirm-modal', 'pw-modal'].forEach(id => {
   document.getElementById(id).addEventListener('click', (e) => {
     if(e.target.id !== id) return;
     ({'settings-modal': closeSettings, 'dislike-modal': closeDislikeModal,
-      'auth-modal': closeAuthModal, 'confirm-modal': closeConfirm})[id]();
+      'auth-modal': closeAuthModal, 'confirm-modal': closeConfirm, 'pw-modal': closePwModal})[id]();
   });
 });
 
@@ -594,6 +615,41 @@ function confirmDeleteAccount(){
   });
 }
 
+// ---- [q1] đổi mật khẩu ----
+function openPwModal(){
+  document.getElementById('sb-user-menu').classList.remove('open');
+  ['pw-old', 'pw-new', 'pw-new2'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('pw-user').value = (AUTH.user && AUTH.user.email) || '';
+  document.getElementById('pw-error').textContent = '';
+  document.getElementById('pw-modal').style.display = 'flex';
+  document.getElementById('pw-old').focus();
+}
+function closePwModal(){
+  document.getElementById('pw-modal').style.display = 'none';
+  ['pw-old', 'pw-new', 'pw-new2'].forEach(id => document.getElementById(id).value = '');
+}
+document.getElementById('pw-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('pw-error');
+  err.textContent = '';
+  const oldPw = document.getElementById('pw-old').value, newPw = document.getElementById('pw-new').value;
+  if(newPw !== document.getElementById('pw-new2').value){ err.textContent = 'Hai lần nhập mật khẩu mới không khớp.'; return; }
+  if(newPw === oldPw){ err.textContent = 'Mật khẩu mới phải khác mật khẩu hiện tại.'; return; }
+  const btn = document.getElementById('pw-submit');
+  btn.disabled = true;
+  try{
+    const r = await chatFetch('/auth/change-password', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                              body: JSON.stringify({old_password: oldPw, new_password: newPw})});
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok){ err.textContent = j.error || ('Lỗi ' + r.status); return; }
+    AUTH.access = j.access_token;          // token mới của thiết bị này (token cũ đã bị thu hồi)
+    rtSet(j.refresh_token);
+    closePwModal();
+    showToast('Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất.');
+  }catch(ex){ err.textContent = 'Không kết nối được máy chủ.'; }
+  finally{ btn.disabled = false; }
+});
+
 // ---- menu người dùng (dựng bằng DOM, nhãn qua textContent) ----
 function isAdmin(){ return isLoggedIn() && AUTH.user.role === 'admin'; }
 // Mục Admin: máy chủ bật đăng nhập → CHỈ tài khoản vai trò admin; máy chủ tắt đăng nhập → như trước (trang admin vẫn cần API Key)
@@ -614,6 +670,7 @@ function buildUserMenu(){
   if(canSeeAdmin()) add(ICONS.shield, 'Admin', goAdmin);
   if(isLoggedIn()){
     sep();
+    add(ICONS.key, 'Đổi mật khẩu', openPwModal);
     add(ICONS.download, 'Tải dữ liệu của tôi', exportMyData);
     add(ICONS.trash, 'Xóa toàn bộ lịch sử', confirmDeleteAllHistory);
     add(ICONS.trash, 'Xóa tài khoản', confirmDeleteAccount);

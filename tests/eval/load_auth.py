@@ -19,7 +19,7 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BASE))
 from memory.auth import hash_password  # noqa: E402
-from memory.store import JsonMemoryStore, read_conv  # noqa: E402
+from memory.store_factory import open_store  # noqa: E402  [M4]
 
 API = sys.argv[1].rstrip("/")
 N = int(sys.argv[2]) if len(sys.argv) > 2 else 10
@@ -43,7 +43,7 @@ def call(path, body, token=None):
 
 def ensure_users():
     creds = json.loads(CREDS.read_text()) if CREDS.exists() else {}
-    st = JsonMemoryStore(DATA_DIR)
+    st = open_store(DATA_DIR)
     for i in range(N):
         tag = f"load{i}"
         email = f"load.u{i}@st.neu.edu.vn"
@@ -85,14 +85,20 @@ def main():
     [t.start() for t in ts]
     [t.join() for t in ts]
     wall = time.time() - t0
-    time.sleep(2)                                    # chờ bộ ghi nền
+    st = open_store(DATA_DIR)                        # [M4] đọc đúng kho máy chủ đang dùng (json | mongo)
+
+    def hist(r):
+        ms = st.list_messages(r["uid"], r["sid"])
+        return len(ms) == 4 and all(m["user_id"] == r["uid"] for m in ms)
+    for _ in range(30):                              # chờ bộ ghi nền (Mongo từ xa: vài giây)
+        time.sleep(1)
+        if all(hist(r) for r in res.values() if r.get("uid")):
+            break
     bad = 0
     for i in range(N):
         r = res.get(i) or {"ok": False, "why": "không chạy"}
         if r.get("uid"):
-            d = read_conv(DATA_DIR / "conv", r["uid"])
-            mine = [m for m in d["messages"].values() if m["session_id"] == r["sid"]]
-            r["hist_ok"] = len(mine) == 4 and all(m["user_id"] == r["uid"] for m in d["messages"].values())
+            r["hist_ok"] = hist(r)
             r["ok"] = r["ok"] and r["hist_ok"]
         bad += not r["ok"]
         print(f"{'PASS' if r['ok'] else 'FAIL'} user{i}: {NGANH[i % len(NGANH)]} → {r.get('rq')!r} "

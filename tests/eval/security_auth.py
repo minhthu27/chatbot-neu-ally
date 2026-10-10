@@ -26,11 +26,51 @@ from dotenv import dotenv_values
 BASE_DIR = Path(__file__).resolve().parents[2]
 API = sys.argv[1].rstrip("/")
 TRACE_LOG = os.getenv("TRACE_LOG")
-SECRET = dotenv_values(BASE_DIR / ".env").get("MEMORY_JWT_SECRET") or ""
+_ENV = dotenv_values(BASE_DIR / ".env")
+# [q1] bản thử ký bằng khóa riêng (MEMORY_JWT_SECRET_ENV, mặc định MEMORY_JWT_SECRET_TEST nếu có trong .env)
+SECRET_ENV = os.getenv("MEMORY_JWT_SECRET_ENV") or ("MEMORY_JWT_SECRET_TEST" if _ENV.get("MEMORY_JWT_SECRET_TEST")
+                                                    else "MEMORY_JWT_SECRET")
+SECRET = _ENV.get(SECRET_ENV) or ""
+PROD_SECRET = _ENV.get("MEMORY_JWT_SECRET") or ""
 CREDS = BASE_DIR / "data" / "memory_test_creds.json"
 DATA_DIR = Path(os.getenv("MEMORY_DATA_DIR") or BASE_DIR / "data" / "memory_test")
 RESULTS = []
 SEEN_SECRETS = []          # mật khẩu / token đã dùng → quét log
+
+
+_ST = {}
+
+
+def _store():
+    """[M4] Kho mà máy chủ đang dùng (MEMORY_STORE=json | mongo) — để kiểm lịch sử / audit / tài khoản."""
+    if "s" not in _ST:
+        sys.path.insert(0, str(BASE_DIR))
+        from memory.store_factory import open_store
+        _ST["s"] = open_store(DATA_DIR)
+    return _ST["s"]
+
+
+def conv_of(uid):
+    st = _store()
+    if getattr(st, "kind", "json") == "mongo":
+        return {"sessions": {x["_id"]: x for x in st.db.chat_sessions.find({"user_id": uid})},
+                "messages": {x["_id"]: x for x in st.db.messages.find({"user_id": uid})}}
+    from memory.store import read_conv
+    return read_conv(DATA_DIR / "conv", uid)
+
+
+def audit_text():
+    st = _store()
+    if getattr(st, "kind", "json") == "mongo":
+        return "\n".join(json.dumps(a, ensure_ascii=False) for a in st.read_audit())
+    return (DATA_DIR / "audit.jsonl").read_text(encoding="utf-8")
+
+
+def users_text():
+    st = _store()
+    if getattr(st, "kind", "json") == "mongo":
+        return json.dumps(st.list_users(), ensure_ascii=False)
+    return (DATA_DIR / "users.json").read_text(encoding="utf-8") if (DATA_DIR / "users.json").exists() else ""
 
 
 def check(name, ok, detail=""):
@@ -69,9 +109,9 @@ def account(tag, via_store=False):
         # tạo thẳng vào store (8923 tự nạp lại users.json) — khỏi tốn lượt đăng ký 10/giờ/IP
         sys.path.insert(0, str(BASE_DIR))
         from memory.auth import hash_password
-        from memory.store import JsonMemoryStore
+        from memory.store_factory import open_store
         creds[tag] = secrets.token_urlsafe(18)
-        JsonMemoryStore(DATA_DIR).create_user(email, hash_password(creds[tag]), f"Sec {tag}")
+        open_store(DATA_DIR).create_user(email, hash_password(creds[tag]), f"Sec {tag}")
         CREDS.write_text(json.dumps(creds))
         os.chmod(CREDS, 0o600)
     if tag not in creds:
@@ -104,7 +144,7 @@ def claims(uid, **over):
 
 def main():
     if len(SECRET) < 32:
-        sys.exit("Thiếu MEMORY_JWT_SECRET trong .env")
+        sys.exit(f"Thiếu {SECRET_ENV} trong .env")
     st, j, _ = call("POST", "/auth/login", {})
     if st == 404:
         sys.exit("Auth đang TẮT trên máy chủ (MEMORY_AUTH_ENABLE=1?)")
@@ -134,6 +174,13 @@ def main():
         "sub user giả": jwt.encode(claims("0" * 24), SECRET, algorithm="HS256"),
         "tv cũ": jwt.encode(claims(A["uid"], tv=-1), SECRET, algorithm="HS256"),
     }
+    real = jwt.decode(A["access"], options={"verify_signature": False})
+    good = claims(A["uid"], tv=real.get("tv", 0), role=real.get("role", "student"))
+    if SECRET_ENV != "MEMORY_JWT_SECRET" and PROD_SECRET and PROD_SECRET != SECRET:
+        bad["ký bằng khóa PRODUCTION (bản thử phải dùng khóa riêng)"] = jwt.encode(good, PROD_SECRET, algorithm="HS256")
+    # đối chứng: claims đúng ký bằng khóa của máy chủ → phải được nhận (các ca "khóa đúng, claims sai" mới có nghĩa)
+    st, j, _ = call("GET", "/me", token=jwt.encode(good, SECRET, algorithm="HS256"))
+    check(f"đối chứng: token tự ký bằng {SECRET_ENV} được máy chủ nhận", st == 200, st)
     for name, tok in bad.items():
         st, j, _ = ask("Điểm chuẩn ngành Ngôn ngữ Anh năm 2024", tok)
         st2, j2, _ = call("GET", "/me", token=tok)
@@ -154,16 +201,17 @@ def main():
     check("A hỏi tiếp trong phiên của mình → giải ngữ cảnh đúng",
           ja2.get("session_id") == sid_a and "2023" in ((ja2.get("meta") or {}).get("resolved_question") or ""),
           (ja2.get("meta") or {}).get("resolved_question"))
-    time.sleep(1.5)                       # chờ bộ ghi nền
-    sys.path.insert(0, str(BASE_DIR))
-    from memory.store import read_conv
-    da, db = read_conv(DATA_DIR / "conv", A["uid"]), read_conv(DATA_DIR / "conv", B["uid"])
+    for _ in range(20):                   # chờ bộ ghi nền (Mongo từ xa: vài giây)
+        time.sleep(1)
+        da, db = conv_of(A["uid"]), conv_of(B["uid"])
+        if sum(m["session_id"] == sid_a for m in da["messages"].values()) >= 4:
+            break
     check("lịch sử A đã ghi nền, chỉ chứa tin của A",
           sid_a in da["sessions"] and all(m["user_id"] == A["uid"] for m in da["messages"].values())
           and sum(m["session_id"] == sid_a for m in da["messages"].values()) == 4)
     check("phiên của A không lọt vào file của B", sid_a not in db["sessions"]
           and all(m["session_id"] != sid_a for m in db["messages"].values()))
-    audit = (DATA_DIR / "audit.jsonl").read_text(encoding="utf-8")
+    audit = audit_text()
     check("audit ghi idor_session", '"idor_session"' in audit)
 
     # ---- 3b. [M3] lịch sử phía server: IDOR trên /me/*, xuất, xóa, thống kê admin
@@ -234,7 +282,7 @@ def main():
     st, _, _ = call("POST", "/auth/refresh", {"refresh_token": A["refresh"]})
     st2, _, _ = call("POST", "/auth/refresh", {"refresh_token": r1["refresh_token"]})
     check("dùng lại refresh cũ → 401 và token mới cùng họ cũng bị thu hồi", st == 401 and st2 == 401, f"{st}/{st2}")
-    audit = (DATA_DIR / "audit.jsonl").read_text(encoding="utf-8")
+    audit = audit_text()
     check("audit ghi refresh_reuse", '"refresh_reuse"' in audit)
     B2 = account("b")
     call("POST", "/auth/logout", {"refresh_token": B2["refresh"]})
@@ -262,6 +310,39 @@ def main():
     st, j2, _ = call("POST", "/auth/login", {"email": "khong.ton.tai.x@st.neu.edu.vn", "password": "sai-x-1234567"})
     check("thông báo lỗi chung (không lộ email có tồn tại)", j2.get("error") == "Email hoặc mật khẩu không đúng.",
           j2.get("error"))
+
+    # ---- 6b. [q1] đổi mật khẩu (tài khoản mới mỗi lần chạy, tạo thẳng vào store)
+    print("… chờ 61 s cho cửa sổ giới hạn đăng nhập theo IP trống (ca đổi mật khẩu)")
+    time.sleep(61)
+    C = account("pw" + secrets.token_hex(3), via_store=True)
+    C2 = call("POST", "/auth/login", {"email": C["email"], "password": C["pw"]})[1]      # "thiết bị khác"
+    new_pw = secrets.token_urlsafe(15)
+    SEEN_SECRETS.extend([new_pw, C2.get("access_token", ""), C2.get("refresh_token", "")])
+    st, _, _ = call("POST", "/auth/change-password", {"old_password": C["pw"], "new_password": new_pw})
+    st2, _, _ = call("POST", "/auth/change-password", {"old_password": C["pw"], "new_password": new_pw},
+                     token=C["access"][:-3] + "AAA")
+    check("đổi mật khẩu: không Bearer / Bearer hỏng → 401", st == 401 and st2 == 401, f"{st}/{st2}")
+    st, j, _ = call("POST", "/auth/change-password", {"old_password": "sai-" + secrets.token_hex(6),
+                                                      "new_password": new_pw}, token=C["access"])
+    st2, j2, _ = call("POST", "/auth/change-password", {"old_password": C["pw"], "new_password": "ngan"},
+                      token=C["access"])
+    check("đổi mật khẩu: sai mật khẩu cũ / mật khẩu mới yếu → 400, không đổi gì",
+          (st, j.get("code"), st2, j2.get("code")) == (400, "bad_old_password", 400, "weak_password")
+          and call("GET", "/me", token=C["access"])[0] == 200, f"{st} {j.get('code')} {st2} {j2.get('code')}")
+    st, j, _ = call("POST", "/auth/change-password", {"old_password": C["pw"], "new_password": new_pw},
+                    token=C["access"])
+    SEEN_SECRETS.extend([j.get("access_token", ""), j.get("refresh_token", "")])
+    olds = [call("GET", "/me", token=C["access"])[0], call("GET", "/me", token=C2.get("access_token"))[0],
+            call("POST", "/auth/refresh", {"refresh_token": C2.get("refresh_token")})[0],
+            call("POST", "/auth/login", {"email": C["email"], "password": C["pw"]})[0]]
+    news = [call("GET", "/me", token=j.get("access_token"))[0],
+            call("POST", "/auth/login", {"email": C["email"], "password": new_pw})[0]]
+    check("đổi mật khẩu: OK → token/refresh cũ (mọi thiết bị) + mật khẩu cũ hết hiệu lực; token mới + mật khẩu mới dùng được",
+          st == 200 and olds == [401, 401, 401, 401] and news == [200, 200], f"{st} {olds} {news}")
+    audit = audit_text()
+    users = users_text()
+    check("đổi mật khẩu: audit change_password, kho không chứa mật khẩu rõ",
+          '"change_password"' in audit and new_pw not in users and new_pw not in audit)
 
     # ---- 7. brute force theo IP (CUỐI: làm 127.0.0.1 bị chặn đăng nhập 60 s)
     sts = [call("POST", "/auth/login", {"email": f"bf{i}@st.neu.edu.vn", "password": "x" * 12},

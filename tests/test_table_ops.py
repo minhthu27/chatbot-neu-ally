@@ -149,5 +149,39 @@ class TestTableOps(unittest.TestCase):
         self.assertNotIn("Tính theo", r2["text"])
 
 
+class TestAbsentGroupValue(unittest.TestCase):
+    """[q1] câu có/không về phương thức không có trong dòng của thực thể/năm (eval #21)."""
+    @classmethod
+    def setUpClass(cls):
+        m = MultiEntityMatcher(_registry_path(), base_dir=str(BASE))
+        cls.cfg = dict(m.registry["nganh"])
+        cls.cfg.setdefault("comparison_defaults", dict(_SAMPLE_COMP, group_nouns=["nhóm", "phương thức"]))
+        cls.cfg.setdefault("entity_nouns", ["ngành"])
+        df = m.dataframe_safe("nganh")
+        cls.d15 = df[(df.Manganh.astype(str) == "7220201") & (df.Nam == 2015)]
+        cls.d24 = df[(df.Manganh.astype(str) == "7220201") & (df.Nam == 2024)]
+
+    def f(self, q, d):
+        return table_ops.absent_group_value_answer(q, d, self.cfg, "Nam")
+
+    def test_absent_value_answered(self):
+        out = self.f("Ngành Ngôn ngữ Anh năm 2015 có xét tuyển bằng phương thức Đánh giá năng lực không nếu có "
+                     "điểm chuẩn là bao nhiêu?", self.d15)
+        self.assertIn("không có phương thức **Đánh giá năng lực**", out)
+        self.assertIn("Chuẩn", out)
+        out = self.f("Ngôn ngữ Anh 2015 có phương thức xét tuyển kết hợp không?", self.d15)
+        self.assertIn("**xét tuyển kết hợp**", out)
+
+    def test_present_or_unclear_left_to_normal_path(self):
+        for q, d in [("Ngôn ngữ Anh 2015 có phương thức Chuẩn không?", self.d15),
+                     ("Ngôn ngữ Anh 2024 có phương thức xét tuyển kết hợp không?", self.d24),
+                     ("Ngôn ngữ Anh 2024 có phương thức thi THPT không?", self.d24),
+                     ("Ngôn ngữ Anh 2024 có phương thức xét tuyển nào?", self.d24),
+                     ("Ngôn ngữ Anh 2024 có phương thức xét tuyển không?", self.d24),
+                     ("Ngôn ngữ Anh 2024 phương thức Đánh giá năng lực điểm bao nhiêu", self.d24),
+                     ("Ngôn ngữ Anh 2024 có nhóm ngành kinh tế không?", self.d24)]:
+            self.assertIsNone(self.f(q, d), q)
+
+
 if __name__ == "__main__":
     unittest.main()

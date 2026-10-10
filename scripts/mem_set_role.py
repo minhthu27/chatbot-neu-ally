@@ -15,7 +15,7 @@ BASE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE))
 
 from memory.auth import ROLES, norm_role  # noqa: E402
-from memory.store import JsonMemoryStore  # noqa: E402
+from memory.store_factory import open_store  # noqa: E402  [M4] json | mongo theo MEMORY_STORE
 
 
 def main():
@@ -24,9 +24,9 @@ def main():
     ap.add_argument("--role", required=True, choices=ROLES)
     a = ap.parse_args()
     ddir = os.getenv("MEMORY_DATA_DIR")
-    if not ddir:
+    if not ddir and (os.getenv("MEMORY_STORE") or "json") == "json":
         sys.exit("Thiếu MEMORY_DATA_DIR (vd $PWD/data/memory_test).")
-    st = JsonMemoryStore(ddir)
+    st = open_store(ddir)
     u = st.find_user_by_email(a.email)
     if not u:
         sys.exit("Không có tài khoản với email này.")

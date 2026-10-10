@@ -105,6 +105,23 @@ class TestFlags(_Base):
             self.assertEqual(r.status_code, 503)
             self.assertEqual(r.get_json()["code"], "auth_unavailable")
 
+    def test_secret_env_selects_key(self):
+        # [q1] bản thử: MEMORY_JWT_SECRET_ENV=MEMORY_JWT_SECRET_TEST → token ký bằng khóa production bị từ chối
+        other = "t" * 48
+        with mock.patch.dict(os.environ, {"MEMORY_JWT_SECRET_ENV": "MEMORY_JWT_SECRET_TEST",
+                                          "MEMORY_JWT_SECRET_TEST": other}):
+            tok = self.reg().get_json()["access_token"]
+            self.assertEqual(self.me(tok).status_code, 200)
+            claims = jwt.decode(tok, other, algorithms=["HS256"], audience="neually-chat")
+            self.assertEqual(self.me(jwt.encode(claims, SECRET, algorithm="HS256")).status_code, 401)
+
+    def test_secret_env_invalid_name_fail_closed(self):
+        for bad in ("LLM_SECKEY", "API_AUTH_TOKEN", "MEMORY_JWT_SECRET_TEST;x"):
+            auth_api._svc.update(service=None, provider=None, writer=None, err=None)
+            with mock.patch.dict(os.environ, {"MEMORY_JWT_SECRET_ENV": bad, "LLM_SECKEY": "x" * 64,
+                                              "API_AUTH_TOKEN": "y" * 64}):
+                self.assertEqual(self.login().status_code, 503, bad)
+
 
 class TestRegisterLogin(_Base):
     def test_register_ok(self):
@@ -252,6 +269,64 @@ class TestTokens(_Base):
         self.cfg["memory"]["enable_auth"] = False
         with app.test_request_context(headers={"Authorization": "Bearer xxx"}):
             self.assertEqual(auth_api.principal_from_request(), (None, None))       # auth tắt: bỏ qua header
+
+
+class TestChangePassword(_Base):
+    """[q1] POST /auth/change-password."""
+    NEW = "matkhau-moi-456"
+
+    def setUp(self):
+        super().setUp()
+        j = self.reg().get_json()
+        self.acc, self.rt, self.uid = j["access_token"], j["refresh_token"], j["user"]["_id"]
+
+    def chpw(self, old, new, tok=None, ip="10.0.0.1"):
+        return self.c.post("/auth/change-password", json={"old_password": old, "new_password": new},
+                           headers={"Authorization": f"Bearer {tok or self.acc}"}, environ_base={"REMOTE_ADDR": ip})
+
+    def test_ok_rotates_everything(self):
+        other = self.login().get_json()
+        r = self.chpw(GOOD, self.NEW)
+        self.assertEqual(r.status_code, 200)
+        j = r.get_json()
+        self.assertTrue(j["ok"])
+        self.assertEqual(self.me(j["access_token"]).status_code, 200)          # thiết bị đang dùng: token mới
+        self.assertEqual(self.me(self.acc).status_code, 401)                   # access cũ chết (tv+1)
+        self.assertEqual(self.me(other["access_token"]).status_code, 401)
+        for rt in (self.rt, other["refresh_token"]):                           # mọi refresh cũ bị thu hồi
+            self.assertEqual(self.c.post("/auth/refresh", json={"refresh_token": rt}).status_code, 401)
+        self.assertEqual(self.c.post("/auth/refresh", json={"refresh_token": j["refresh_token"]}).status_code, 200)
+        self.assertEqual(self.login(pw=GOOD).status_code, 401)                 # mật khẩu cũ hết dùng
+        self.assertEqual(self.login(pw=self.NEW).status_code, 200)
+        acts = [a["action"] for a in auth_api.service()[0].store.read_audit()]
+        self.assertIn("change_password", acts)
+        u = auth_api.service()[0].store.get_user(self.uid)
+        self.assertNotIn(self.NEW, json.dumps(u))
+
+    def test_rejects(self):
+        self.assertEqual(self.c.post("/auth/change-password", json={"old_password": GOOD,
+                                                                    "new_password": self.NEW}).status_code, 401)
+        self.assertEqual(self.chpw(GOOD, self.NEW, tok="xxx").status_code, 401)
+        r = self.chpw("sai-mat-khau-1", self.NEW)
+        self.assertEqual((r.status_code, r.get_json()["code"]), (400, "bad_old_password"))
+        self.assertEqual(self.chpw(GOOD, "ngan").get_json()["code"], "weak_password")
+        self.assertEqual(self.chpw(GOOD, GOOD).get_json()["code"], "same_password")
+        self.assertEqual(self.chpw(GOOD, {"x": 1}).get_json()["code"], "weak_password")
+        self.assertEqual(self.me(self.acc).status_code, 200)                   # thất bại → không đổi gì
+
+    def test_wrong_old_password_locks(self):
+        for i in range(5):
+            r = self.chpw(f"sai-mat-khau-{i}", self.NEW, ip=f"10.0.1.{i}")
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(r.get_json()["code"], "locked")
+        self.assertEqual(self.chpw(GOOD, self.NEW, ip="10.0.2.1").status_code, 429)  # khóa cả khi đúng
+        self.assertEqual(self.login(ip="10.0.2.2").status_code, 429)
+
+    def test_rate_limited(self):
+        self.cfg["auth"]["change_password_rate_per_hour"] = 2
+        self.chpw("sai-1-xxxxxx", self.NEW)
+        self.chpw("sai-2-xxxxxx", self.NEW)
+        self.assertEqual(self.chpw(GOOD, self.NEW).status_code, 429)
 
 
 class TestCookieMode(_Base):

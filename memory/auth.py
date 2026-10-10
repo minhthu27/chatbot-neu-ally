@@ -43,6 +43,7 @@ DEFAULTS = {
     "login_rate_account_per_min": 10,
     "register_rate_ip_per_hour": 10,
     "refresh_rate_ip_per_min": 30,
+    "change_password_rate_per_hour": 10,
     "retention_days": 180,
     "audit_retention_days": 180,
     "consent_version": "v1-nhap",
@@ -414,6 +415,45 @@ class LocalPasswordProvider(AuthProvider):
             raise AuthError("pending", "Tài khoản đang chờ quản trị viên duyệt.", 403)
         svc.record_success(u, ip)
         return u
+
+
+# ---------- [q1] đổi mật khẩu (người dùng đã đăng nhập) ----------
+def change_password(prov: "LocalPasswordProvider", user_id: str, old_password, new_password, ip: str = "",
+                    ua: str = "") -> dict:
+    """Mật khẩu cũ đúng + mới hợp lệ → lưu băm mới, token_version+1 (mọi access token cũ hết hiệu lực), thu hồi MỌI
+    refresh (thiết bị khác bị đăng xuất), audit; trả cặp token MỚI cho thiết bị đang dùng. Mật khẩu cũ sai tính vào
+    bộ đếm khóa tạm như đăng nhập sai (chống dò mật khẩu bằng token bị đánh cắp)."""
+    svc, c = prov.svc, prov.svc.cfg()
+    ok, wait = svc.limiter.hit(("chpw_user", user_id), int(c["change_password_rate_per_hour"]), 3600)
+    if ok:
+        ok, wait = svc.limiter.hit(("chpw_ip", ip), int(c["login_rate_ip_per_min"]), 60)
+    if not ok:
+        raise AuthError("rate_limited", "Quá nhiều yêu cầu, vui lòng thử lại sau.", 429, wait)
+    u = svc.store.get_user(user_id)
+    if not u or u.get("status") != "active" or not u.get("password_hash"):
+        raise AuthError("invalid_token", "Token không hợp lệ.", 401)
+    svc.check_locked(u["email"])
+    if not isinstance(old_password, str) or not old_password or len(old_password) > 1024 \
+            or not verify_password(old_password, u["password_hash"]):
+        svc.record_fail(u["email"], ip)
+        svc.check_locked(u["email"])
+        raise AuthError("bad_old_password", "Mật khẩu hiện tại không đúng.", 400)
+    msg = prov.validate_password(new_password)
+    if msg:
+        raise AuthError("weak_password", msg, 400)
+    if hmac.compare_digest(new_password.encode("utf-8"), old_password.encode("utf-8")):
+        raise AuthError("same_password", "Mật khẩu mới phải khác mật khẩu hiện tại.", 400)
+    new_hash = hash_password(new_password)                    # scrypt chậm → ngoài khóa store
+    with svc.store._lock:
+        cur = svc.store.get_user(user_id) or u
+        u2 = svc.store.update_user(user_id, password_hash=new_hash,
+                                   token_version=int(cur.get("token_version") or 0) + 1,
+                                   failed_logins=0, failed_first_at=None, locked_until=None,
+                                   password_changed_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        n = svc.store.revoke_refresh_user(user_id)
+    svc.store.audit(f"user:{user_id}", "change_password", target=user_id, reason=f"thu hồi {n} refresh",
+                    ip_hash=svc.ip_hash(ip))
+    return svc.issue_pair(u2, ua)
 
 
 def public_user(u: dict) -> dict:

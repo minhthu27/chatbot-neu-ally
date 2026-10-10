@@ -69,5 +69,44 @@ class TestNewTableNoCode(unittest.TestCase):
         self.assertIsNone(A.detect_yesno_question("Trần Văn Bình có phải tiến sĩ không", cfg, ROW))
 
 
+class TestRoleYesNo(unittest.TestCase):
+    """[q1] "X có phải là <vai trò> không" — vai trò lấy từ GIÁ TRỊ cột role_columns của bảng (0 LLM)."""
+    CFG = {"path": "__q1_fake__.csv", "primary_key": "id", "name_columns": ["ten"],
+           "display_columns": ["id", "ten", "chuc_vu", "ngach", "don_vi"], "role_columns": ["ngach", "chuc_vu"],
+           "group_columns": ["don_vi"],
+           "column_labels": {"ten": "Họ tên", "chuc_vu": "Chức vụ", "ngach": "Ngạch", "don_vi": "Đơn vị"}}
+
+    def setUp(self):
+        A._sp_role_terms_cache[self.CFG["path"]] = {
+            "chuc_vu": ["truong khoa", "pho truong khoa", "truong bo mon"],
+            "ngach": ["giang vien", "giang vien chinh", "chuc vu: truong khoa"]}
+
+    def tearDown(self):
+        A._sp_role_terms_cache.pop(self.CFG["path"], None)
+
+    def ans(self, q, row):
+        yn = A.detect_yesno_question(q, self.CFG, row)
+        return yn and A._sp_yesno_sentence(yn[0], yn[1], row["ten"], row, self.CFG, *yn[2:])
+
+    def test_no_role(self):
+        row = {"id": 1, "ten": "Bùi Văn A", "chuc_vu": None, "ngach": "Giảng viên", "don_vi": "Khoa X"}
+        out = self.ans("Bùi Văn A có phải là Trưởng khoa không?", row)
+        self.assertTrue(out.startswith("Không,"), out)
+        self.assertIn("chức vụ Trưởng khoa", out)
+
+    def test_yes_and_deputy(self):
+        row = {"id": 2, "ten": "Lê B", "chuc_vu": "Trưởng khoa", "ngach": "Giảng viên chính", "don_vi": "Khoa X"}
+        self.assertTrue(self.ans("Lê B có phải trưởng khoa không", row).startswith("Đúng,"))
+        self.assertTrue(self.ans("Lê B có phải trưởng khoa Khoa X không", row).startswith("Đúng,"))
+        self.assertIsNone(A.detect_yesno_question("Lê B có phải trưởng khoa Khoa Y không", self.CFG, row))
+        row2 = dict(row, chuc_vu="Phó trưởng khoa")
+        self.assertTrue(self.ans("Lê B có phải là trưởng khoa không", row2).startswith("Không,"))
+
+    def test_unknown_phrase_not_role(self):
+        row = {"id": 3, "ten": "Lê C", "chuc_vu": None, "ngach": "Giảng viên", "don_vi": "Khoa X"}
+        self.assertIsNone(A.detect_yesno_question("Lê C có phải người Hà Nội không", self.CFG, row))
+        self.assertIsNone(A.uncovered_content("Lê C có phải là Trưởng khoa không", "t", self.CFG, row) or None)
+
+
 if __name__ == "__main__":
     unittest.main()

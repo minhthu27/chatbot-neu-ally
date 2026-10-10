@@ -1479,6 +1479,23 @@ _AGENT_DEBUG_RE = re.compile(
     r"(?i)(?:\|\s*nan\s*\||\bnan\s*$|\bdtype\b|Empty DataFrame|^\s*Columns:"
     r"|Kiểu dữ liệu cột|Các giá trị (?:duy nhất|năm duy nhất)|Tất cả các tên|^\s*-{3}\s*\S.*\s-{3}\s*$)", re.M)
 _AGENT_YEAR_ARRAY_RE = re.compile(r"\[(?:19|20)\d\d(?:\s+(?:19|20)\d\d){2,}")   # mảng năm in thô: lặp ≥ 2 lần mới tính
+# [q1] Dòng siêu dữ liệu do agent tự print() khi lọc bảng (eval #88 "Số dòng chứa 'Trung': 0 … trong dataframe",
+# #19 "Số dòng sau khi lọc: 5"): đếm dòng/bản ghi, shape/len, nhắc tới dataframe/df → bỏ CẢ DÒNG; chỉ nhắm từ chỉ
+# cấu trúc bảng (dòng/hàng/bản ghi/row) nên "Số giảng viên tên Huy: 16" vẫn giữ.
+_AGENT_META_CORE = (
+    r"^\s*(?:tổng\s+)?(?:số|số lượng)\s+(?:dòng|hàng|bản ghi|records?|rows?)\b[^\n:]{0,60}:"
+    r"|\b(?:sau|trước) khi lọc\b|\b(?:shape|len)\s*(?:\(|:)"
+    r"|^\s*(?:number of|num|filtered|length)\b[^\n:]{0,40}:"
+    r"|\b(?:tìm thấy|có)\s+\d+\s+(?:dòng|bản ghi|rows?)\b")
+_AGENT_META_LINE_RE = re.compile(r"(?im)^[^\n]*(?:" + _AGENT_META_CORE + r")[^\n]*\n?")
+# Observation (bản in của code) thêm: dòng nhắc dataframe / df.xxx / df[...]; Final Answer (văn LLM) thì "dataframe"
+# chỉ đổi thành "dữ liệu" (_AGENT_JARGON_RE).
+_AGENT_META_OBS_RE = re.compile(
+    r"(?im)^[^\n]*(?:" + _AGENT_META_CORE + r"|\bdata\s?frame\b|\bdf(?:\.\w+|\[))[^\n]*\n?")
+
+
+def _agent_strip_meta(text: str, observation: bool = True) -> str:
+    return (_AGENT_META_OBS_RE if observation else _AGENT_META_LINE_RE).sub("", text or "").strip()
 AGENT_UNSURE_TEMPLATE = (
     "Mình chưa xác định chắc chắn được dữ liệu cho câu hỏi này nên chưa đưa ra con số, để tránh trả lời sai. "
     "Bạn có thể ghi rõ tên hoặc mã {noun}và năm cần tra cứu{suggest}.")
@@ -1512,7 +1529,9 @@ def _name_suggestions(question: str, n: int = 3) -> list:
 
 
 def _agent_safe_observation(grounded: str, question: str) -> str:
-    if not _AGENT_DEBUG_RE.search(grounded or "") and len(_AGENT_YEAR_ARRAY_RE.findall(grounded or "")) < 2:
+    raw, grounded = grounded, _agent_strip_meta(grounded)
+    if ((grounded or not (raw or "").strip()) and not _AGENT_DEBUG_RE.search(grounded)
+            and len(_AGENT_YEAR_ARRAY_RE.findall(grounded)) < 2):
         return grounded
     _set_trace(agent_answer="unsure_debug_output")
     _mem_mark_no_result()                 # [mem4] lượt không có kết quả → không phá ngữ cảnh hội thoại
@@ -1532,12 +1551,13 @@ def agent_structured_answer(result: dict, captured_stdout: str = "", question: s
              if getattr(a, "tool", "") != "_Exception"]
     grounded = extract_grounded_answer({**result, "intermediate_steps": steps}, captured_stdout)
     out = llm_factory.strip_think(str(result.get("output") or "")).strip()
+    out = _agent_strip_meta(out, observation=False)     # [q1] trước khi đổi "dataframe" → "dữ liệu"
     out = re.sub(r"(dữ liệu)(\s+dữ liệu)+", r"\1", _AGENT_JARGON_RE.sub("dữ liệu", out))
     if (not out or grounded in _EMPTY_ANSWER_TEXTS
             or any(b.lower() in out.lower() for b in _AGENT_BAD_OUTPUT)):
         _set_trace(agent_answer="observation")
         return _agent_safe_observation(grounded, question)
-    src = clean_structured_for_display(grounded)
+    src = clean_structured_for_display(_agent_strip_meta(grounded))   # [q1] số của dòng "Số dòng: 5" không tính là nguồn
     src_nums = _agent_nums(_AGENT_ROW_INDEX_RE.sub("", src))
     # MỌI số trong Final Answer (kể cả số nhỏ: "15 giảng viên") phải có trong Observation/stdout THẬT —
     # LLM chỉ thấy Observation, không thấy print() trước đó → có thể tự đếm sai (eval #37 07/10: 15 thay vì 16).
@@ -3899,6 +3919,77 @@ def detect_yesno_question(question: str, cfg: dict, row: dict):
     for pat, col, val in targets or []:
         if re.search(pat, q) and _sp_columns_ok(cfg, row, col):
             return col, val
+    return _sp_role_yesno(question, cfg, row)
+
+
+# [q1] "X có phải là Trưởng khoa không?" — cụm sau "có phải (là)/là" là cụm CÓ THẬT trong các giá trị của cột vai trò
+# (registry role_columns) → (cột, cụm gốc, "role"); trả lời bằng _sp_yesno_sentence (0 LLM). Trước: rơi vào LLM khoanh
+# vùng ("phải" bị coi là nội dung ngoài bảng), câu trả lời có lượt thiếu chữ "Không" (g1_scoped). Cụm có phần đuôi là
+# đơn vị ("Trưởng khoa Quản trị kinh doanh") chỉ nhận khi phần đuôi khớp đơn vị của chính người đó; không chắc → None.
+_SP_ROLE_YN_RE = re.compile(r"\b(?:co phai la|co phai|phai la|la)\s+(.+?)\s+(?:khong|ko)\b")
+_SP_ROLE_TRAIL = ("phai", "dung", "co", "a", "nhi", "vay", "the")
+_SP_ROLE_NEG_PREFIX = ("pho",)          # "Phó trưởng khoa" không phải "Trưởng khoa" (registry: role_negative_prefixes)
+_sp_role_terms_cache: dict = {}
+
+
+def _sp_role_values(cfg: dict) -> dict:
+    """{cột vai trò: [giá trị đã chuẩn hóa]} của CẢ bảng (để biết cụm hỏi có phải tên vai trò thật)."""
+    key = cfg.get("path")
+    if key in _sp_role_terms_cache:
+        return _sp_role_terms_cache[key]
+    out = {}
+    try:
+        t = next((t for t, c in matcher.registry.items() if c is cfg or (key and c.get("path") == key)), None)
+        df = matcher.dataframe(t) if t else None
+        for col in cfg.get("role_columns") or []:
+            if df is not None and col in df.columns:
+                out[col] = sorted({normalize_vn(str(v)) for v in df[col].dropna() if str(v).strip()})
+    except Exception as e:
+        print(f"⚠️  [q1] _sp_role_values lỗi: {e}")
+    _sp_role_terms_cache[key] = out
+    return out
+
+
+def _sp_role_hit(term: str, value_norm: str, neg: tuple) -> bool:
+    for m in re.finditer(r"\b" + re.escape(term) + r"\b", value_norm):
+        before = value_norm[:m.start()].split()
+        if not (before and before[-1] in neg):
+            return True
+    return False
+
+
+def _sp_role_yesno(question: str, cfg: dict, row: dict):
+    q = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", normalize_vn(question))).strip()
+    m = _SP_ROLE_YN_RE.search(q)
+    if not m:
+        return None
+    words = m.group(1).split()
+    while words and words[-1] in _SP_ROLE_TRAIL:
+        words = words[:-1]
+    if not words or len(words) > 10:
+        return None
+    neg = tuple(cfg.get("role_negative_prefixes") or _SP_ROLE_NEG_PREFIX)
+    roles = _sp_role_values(cfg)
+    unit = normalize_vn(_sp_val(row, (cfg.get("group_columns") or ["department"])[0]))
+    for n in range(len(words), 0, -1):
+        term, rest = " ".join(words[:n]), " ".join(words[n:])
+        if len(term) < 4 or term in neg:
+            continue
+        # cột: người này khớp cụm ở cột nào thì lấy cột đó; không thì cột có NHIỀU giá trị chứa cụm nhất
+        cand = [(sum(_sp_role_hit(term, v, ()) for v in vals), col) for col, vals in roles.items()
+                if _sp_columns_ok(cfg, row, col)]
+        cand = [(n, c) for n, c in cand if n]
+        own = [c for _, c in cand if _sp_role_hit(term, normalize_vn(_sp_val(row, c)), neg)]
+        for col in (own[:1] or [c for _, c in sorted(cand, key=lambda x: -x[0])][:1]):
+            if rest and not (unit and re.search(r"\b" + re.escape(rest) + r"\b", unit)):
+                return None                       # đuôi không phải đơn vị của người này → để đường cũ
+            # cụm gốc (có dấu) để hiển thị
+            ow = re.findall(r"\w+", question)
+            on = [normalize_vn(w) for w in ow]
+            tw = term.split()
+            label = next((" ".join(ow[i:i + len(tw)]) for i in range(len(on) - len(tw) + 1)
+                          if on[i:i + len(tw)] == tw), term)
+            return col, label, "role"
     return None
 
 
@@ -3999,9 +4090,25 @@ def _sp_field_sentence(col: str, name: str, row: dict, cfg: dict) -> str:
     return f"{_sp_label(cfg, col).capitalize()} của {name} là {val}."
 
 
-def _sp_yesno_sentence(col: str, target: str, name: str, row: dict, cfg: dict = None) -> str:
+def _sp_yesno_sentence(col: str, target: str, name: str, row: dict, cfg: dict = None, kind: str = "") -> str:
     cur = _sp_val(row, col)
     cfg = cfg or {}
+    if kind == "role":                    # [q1] vai trò: so theo cụm từ (không phải bằng nhau)
+        neg = tuple(cfg.get("role_negative_prefixes") or _SP_ROLE_NEG_PREFIX)
+        lab = _sp_label(cfg, col)
+        unit_col = (cfg.get("group_columns") or [None])[0]
+        unit = _sp_val(row, unit_col) if unit_col and _sp_columns_ok(cfg, row, unit_col) else ""
+        at = f" ({_sp_label(cfg, unit_col)}: {unit})" if unit else ""
+        if cur and _sp_role_hit(normalize_vn(target), normalize_vn(cur), neg):
+            return f"Đúng, {name} có {lab} là {cur}{at}."
+        if cur:
+            return f"Không, theo dữ liệu {name} có {lab} là {cur}{at}, không phải {target}."
+        others = [f"{_sp_label(cfg, c)}: {_sp_val(row, c)}" for c in (cfg.get("role_columns") or [])
+                  if c != col and _sp_val(row, c) and _sp_columns_ok(cfg, row, c)]
+        if unit:
+            others.append(f"{_sp_label(cfg, unit_col)}: {unit}")
+        return (f"Không, dữ liệu không ghi {name} giữ {lab} {target}"
+                + (f" ({'; '.join(others)})." if others else "."))
     if "yesno_labels" in cfg:            # [G1] nhãn + cột dự phòng từ registry, không tên cột trong code
         lab = (cfg.get("yesno_labels") or {}).get(col) or _sp_label(cfg, col)
         if normalize_vn(cur) == normalize_vn(target):
@@ -4304,7 +4411,7 @@ def render_single_person_answer(question: str, hit, row: dict, cfg: dict) -> str
     if name:
         yn = detect_yesno_question(question, cfg, row)
         if yn:
-            return f"{_sp_yesno_sentence(yn[0], yn[1], name, row, cfg)}\n\n{SINGLE_PERSON_CLOSING}"
+            return f"{_sp_yesno_sentence(yn[0], yn[1], name, row, cfg, *yn[2:])}\n\n{SINGLE_PERSON_CLOSING}"
         fields = detect_field_question(question, cfg, row)
         if len(fields) == 1:
             return f"{_sp_field_sentence(fields[0], name, row, cfg)}\n\n{SINGLE_PERSON_CLOSING}"
@@ -4548,6 +4655,13 @@ def _ask_impl():
                        k2_version=k2_rec.get("version"))
             answer_text = k2_rec["answer"]
             session["history"] = (session["history"] + [(q, answer_text)])[-SESSION_MAX_HISTORY:]
+            # [q1] câu đã duyệt cũng là "thực thể đang nói": citation bảng của bản ghi có ĐÚNG 1 thực thể → ghi focus
+            # (trước: không ghi → "ngành đó năm 2024" ngay sau lượt K2 không giải được / nhầm ngành)
+            _ents = {(c.get("table"), str(c.get("pk"))) for c in (k2_rec.get("citations") or [])
+                     if isinstance(c, dict) and c.get("kind") == "table" and c.get("table") in matcher.registry
+                     and c.get("pk") not in (None, "")}
+            if len(_ents) == 1:
+                _mem_note_focus(*_ents.pop())
             resp = _build_ask_response(
                 session_id, answer_text, k2_rec.get("citations") or [],
                 (time.time() - start_time) * 1000, reused=False, model_id=model_id_req)
@@ -4597,6 +4711,15 @@ def _ask_impl():
                 _warning_ctx.mem.update(needs_login=True, skip_update=True,
                                         suggested=_res.question if (_res.mode == "slot"
                                                                     and _res.question != question) else None)
+                if _warning_ctx.mem["suggested"] and _mem_cfg().get("guest_track_suggested", True) is not False:
+                    # [q1] ngữ cảnh (slot RAM của khách, Q3) đi theo CÂU GỢI Ý: "Còn ngành NNA 2025 thì sao?" bị mời đăng
+                    # nhập rồi "Còn năm 2024?" → gợi ý NNA 2024 (trước: giữ thực thể cũ → gợi ý CNTT 2024, hội thoại #38)
+                    _sh = matcher.match(_warning_ctx.mem["suggested"])
+                    if _res.focus:
+                        _sh = _mem_apply_focus(_sh, _res.focus)
+                    _se = {(h.table, h.pk) for h in _sh if h.pk is not None}
+                    _warning_ctx.mem.update(skip_update=False, resolved=_warning_ctx.mem["suggested"],
+                                            focus=next(iter(_se)) if len(_se) == 1 else None)
                 _set_trace(path="memory:needs_login")
                 _txt = (get_config().get("memory") or {}).get("guest_login_template") or GUEST_CONTEXT_TEMPLATE
                 if _warning_ctx.mem["suggested"]:
@@ -4904,8 +5027,25 @@ def _ask_impl():
                         except Exception as e:
                             print(f"⚠️  [N1.5] render_direct lỗi, dùng agent như cũ: {e}")
                             direct = None
+                    # [q1] câu có/không về giá trị nhóm (phương thức) KHÔNG có trong dòng của thực thể/năm → 0-LLM
+                    absent = None
+                    if (ops_text is None and not direct and not years_missing and len(matches) == 1
+                            and _cfg_flag("enable_absent_group_answer", True)):
+                        try:
+                            absent = table_ops.absent_group_value_answer(question, agent_df, cfg, _yc)
+                            if absent:
+                                rows_txt = direct_answer.render_direct(
+                                    agent_df, cfg, question, year_col=_yc,
+                                    max_rows=_cfg_int("max_direct_rows", direct_answer.DEFAULT_MAX_DIRECT_ROWS))
+                                absent += ("\n\n" + rows_txt) if rows_txt else ""
+                        except Exception as e:
+                            print(f"⚠️  [q1] absent_group_value_answer lỗi, dùng agent như cũ: {e}")
+                            absent = None
                     if ops_text:
                         structured_parts.append(f"[{table}]\n{ops_text}")
+                    elif absent:
+                        _set_trace(direct_answer=True, absent_group=True)
+                        structured_parts.append(TABLE_OPS_MARKER + f"[{table}]\n{absent}")
                     elif direct:
                         _set_trace(direct_answer=True)
                         # [GĐ-B6] câu mẫu 1 dòng do code sinh -> trả nguyên văn (không LLM)

@@ -3,6 +3,8 @@
 Bật: general_config.json memory.enable_auth (mặc định false) hoặc env MEMORY_AUTH_ENABLE=1 (bản thử).
 TẮT → mọi /auth/*, /me trả 404 và /ask chạy y hệt trước M2 (không tạo store, không đọc Bearer).
 Bật mà thiếu MEMORY_JWT_SECRET (≥ 32 ký tự) → /auth/* trả 503 (fail-closed); /ask có Bearer → 401.
+[q1] Bản thử dùng khóa RIÊNG: MEMORY_JWT_SECRET_ENV=MEMORY_JWT_SECRET_TEST (tên biến chứa khóa; chỉ nhận tên
+MEMORY_JWT_SECRET*) — token ký ở 8923 không dùng được trên 8018 và ngược lại. Không đặt → MEMORY_JWT_SECRET (production).
 Dữ liệu: MEMORY_DATA_DIR (bản thử data/memory_test; mặc định data/memory_prod).
 
 Refresh token:
@@ -16,6 +18,7 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -23,8 +26,8 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request
 
 from memory.auth import (AuthError, AuthService, LocalPasswordProvider, merged_cfg, public_user, MIN_SECRET_LEN,
-                         ROLES, norm_role, verify_password)
-from memory.store import JsonMemoryStore
+                         ROLES, norm_role, verify_password, change_password)
+from memory.store_factory import open_store, store_kind
 from memory.writer import BackgroundWriter
 
 log = logging.getLogger("auth_api")
@@ -34,7 +37,8 @@ COOKIE_NAME = "neually_rt"
 bp = Blueprint("auth_api", __name__)
 _get_config = lambda: {}          # noqa: E731 — api8018 gán qua init()
 _init_lock = threading.Lock()
-_svc = {"service": None, "provider": None, "writer": None, "err": None}
+_svc = {"service": None, "provider": None, "writer": None, "err": None, "fail_at": 0.0}
+STORE_RETRY_S = 30          # [M4] kho (Mongo) không kết nối được → thử lại sau chừng này giây (không chờ 5 s mỗi request)
 
 
 _hooks = {"forget": None}     # [M3] api8018 gắn: xóa trạng thái slot trong RAM khi hội thoại / tài khoản bị xóa
@@ -78,23 +82,49 @@ def data_dir() -> Path:
     return Path(d)
 
 
+DEFAULT_SECRET_ENV = "MEMORY_JWT_SECRET"
+_SECRET_ENV_RE = re.compile(r"MEMORY_JWT_SECRET[A-Z0-9_]*")
+
+
+def secret_env_name():
+    """Tên biến môi trường chứa khóa JWT (None nếu MEMORY_JWT_SECRET_ENV đặt tên không hợp lệ → fail-closed)."""
+    name = (os.getenv("MEMORY_JWT_SECRET_ENV") or DEFAULT_SECRET_ENV).strip()
+    if not _SECRET_ENV_RE.fullmatch(name):
+        log.warning("[q1] MEMORY_JWT_SECRET_ENV không hợp lệ (chỉ nhận MEMORY_JWT_SECRET*) — tắt đăng nhập")
+        return None
+    return name
+
+
 def service():
     """(AuthService, LocalPasswordProvider) hoặc (None, None) nếu thiếu secret — tạo lười, 1 lần."""
     if _svc["service"] is not None:
         return _svc["service"], _svc["provider"]
     with _init_lock:
         if _svc["service"] is None:
-            secret = os.getenv("MEMORY_JWT_SECRET") or ""
+            name = secret_env_name()
+            secret = (os.getenv(name) or "") if name else ""
             if len(secret) < MIN_SECRET_LEN:
                 _svc["err"] = "missing_secret"
                 return None, None
+            if name == DEFAULT_SECRET_ENV and data_dir().resolve() != (BASE / "data" / "memory_prod").resolve():
+                log.warning("[q1] kho dữ liệu KHÔNG phải memory_prod nhưng dùng khóa JWT production — "
+                            "nên đặt MEMORY_JWT_SECRET_ENV=MEMORY_JWT_SECRET_TEST")
             c = auth_cfg()
-            store = JsonMemoryStore(data_dir(), c["retention_days"], c["audit_retention_days"])
+            if _svc["err"] == "store_unavailable" and time.time() - _svc["fail_at"] < STORE_RETRY_S:
+                return None, None
+            try:
+                store = open_store(data_dir(), c["retention_days"], c["audit_retention_days"])
+            except Exception as e:           # [M4] Mongo không kết nối được: fail-closed, KHÔNG log URI
+                _svc.update(err="store_unavailable", fail_at=time.time())
+                log.warning(f"[M4] không mở được kho {store_kind()}: {type(e).__name__}")
+                return None, None
             svc = AuthService(store, secret, lambda: (_get_config() or {}).get("auth"))
             _svc["writer"] = BackgroundWriter(periodic=store.purge_expired)
             _svc["provider"] = LocalPasswordProvider(svc)
             _svc["service"] = svc
-            log.warning(f"[M2] auth bật — store tại {data_dir()}")
+            _svc["err"] = None
+            log.warning(f"[M2] auth bật — store {store_kind()}"
+                        + (f" tại {data_dir()}" if store_kind() == "json" else f" (DB {store.db.name})"))
     return _svc["service"], _svc["provider"]
 
 
@@ -137,6 +167,9 @@ def principal_from_request():
     except AuthError as e:
         # trang chỉ cần biết "hãy refresh rồi gửi lại" (yêu cầu 08/10: mọi token hỏng/hết hạn → token_expired)
         return None, AuthError("token_expired", e.message, 401)
+    except Exception as e:            # [M4] kho lỗi (vd Mongo mất kết nối) — /ask không 500
+        log.warning(f"[M4] kho lỗi khi kiểm Bearer: {type(e).__name__}")
+        return None, AuthError("token_expired", "Đăng nhập tạm thời không khả dụng.", 401)
 
 
 ME_RATE_PER_MIN = 60
@@ -165,8 +198,22 @@ def _gate():
         return None
     svc, _ = service()
     if svc is None:
+        if _svc.get("err") == "store_unavailable":          # [M4] kho (Mongo) không kết nối được
+            return jsonify({"error": "Dịch vụ tài khoản tạm thời gián đoạn, vui lòng thử lại sau.",
+                            "code": "auth_unavailable"}), 503
         return jsonify({"error": "Đăng nhập chưa được cấu hình trên máy chủ.", "code": "auth_unavailable"}), 503
     return None
+
+
+@bp.errorhandler(Exception)
+def _store_error(e):
+    """[M4] Lỗi kho (vd Mongo mất kết nối) trong /auth/*, /me*, /admin/users* → 503 JSON (không lộ chi tiết / URI).
+    Lỗi HTTP của Flask (404, 405…) giữ nguyên."""
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return e
+    log.warning(f"[M4] lỗi kho/xử lý ở {request.path}: {type(e).__name__}")
+    return jsonify({"error": "Dịch vụ tài khoản tạm thời gián đoạn, vui lòng thử lại sau.", "code": "store_unavailable"}), 503
 
 
 @bp.after_request
@@ -276,6 +323,20 @@ def logout_all():
     if cookie_mode():
         resp.delete_cookie(COOKIE_NAME, path="/auth", secure=True, httponly=True, samesite="Strict")
     return resp
+
+
+@bp.route("/auth/change-password", methods=["POST"])
+def change_password_route():
+    """[q1] Đổi mật khẩu: Bearer + {old_password, new_password} → cặp token mới; thiết bị khác bị đăng xuất."""
+    svc, prov = service()
+    try:
+        p = _require_access()
+        b = _body()
+        pair = change_password(prov, p["user_id"], b.get("old_password"), b.get("new_password"), _client_ip(),
+                               request.headers.get("User-Agent", ""))
+    except AuthError as e:
+        return _err(e)
+    return _token_response(pair, 200, {"ok": True})
 
 
 @bp.route("/me", methods=["GET"])

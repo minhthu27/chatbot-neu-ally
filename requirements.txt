@@ -19,3 +19,6 @@ pytesseract  # CHỈ cần nếu dùng OCR_BACKEND=tesseract trong .env (pipelin
              #   Ubuntu/Debian: sudo apt install tesseract-ocr tesseract-ocr-vie
              #   Windows: github.com/UB-Mannheim/tesseract/wiki (tick chọn Vietnamese)
 PyJWT==2.10.1
+# [M4] kho MongoDB (MEMORY_STORE=mongo); dnspython cần cho URI mongodb+srv
+pymongo==4.18.3
+dnspython==2.9.0

@@ -1,5 +1,33 @@
 # C3 — Dọn dữ liệu test trước demo (FAQ log + phản hồi)
 
+## Cập nhật 10/10/2026 — lập lại nhóm (chỉ ĐỌC, chưa xóa gì)
+
+`scripts/c3_group_faq.py` chạy lại 10/10 04:4x trên FAQ log production (**416 câu**; file nhóm 06/10 cũ giữ ở
+`data/staging/c3/faq_groups_20261006.json.before_q1`). Kết quả: **A 100 · B 5 · C 27 · D 2 · K 2 · E 280**.
+Từ 09/10 production bật đăng nhập: câu của người đăng nhập cũng vào FAQ log (ghi id tài khoản, không email).
+
+Nhóm C lần này lẫn nhiều câu **hỏi nhiều lần / dùng cho demo** — KHÔNG nên xóa cả nhóm: `học phí k68` (x23),
+`Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` (x19 — Cảnh 5 cần câu này trong FAQ), `Thầy Phạm Thảo` (x18), `điểm chuẩn cntt 2025` (x11),
+`Ngành nào có điểm chuẩn cao nhất năm 2024?` (x8), `Số điện thoại của TS. Nguyễn Quang Huy trường Công nghệ` (x6), các câu nhớ ngữ cảnh
+09/10 (`còn 2024 thì sao`, `Thế năm 2023?`, liêm chính học thuật…). Đề xuất: xóa **A + B + D** và **14 câu C rõ là thử** (hỏi ≤ 2 lần,
+06–07/10, có ký tự lạ / ghi chú kèm như "(có nhãn đã duyệt)"):
+
+```bash
+cd ~/chatbot_test
+.venv/bin/python scripts/c3_group_faq.py        # lập lại nhóm NGAY TRƯỚC KHI XÓA (bắt thêm câu mới); chỉ đọc
+K=$(.venv/bin/python -c "import json;g=json.load(open('data/staging/c3/faq_groups_20261006.json'));print('|'.join(r['key'] for r in g['C'] if (r['count'] or 0)<=2 and r['last_asked']<='2026-10-07'))")
+.venv/bin/python scripts/c3_delete_faq.py --groups A,B,D --extra-keys "$K"           # XEM TRƯỚC (10/10: 121 câu)
+.venv/bin/python scripts/c3_delete_faq.py --groups A,B,D --extra-keys "$K" --apply   # anh/chị chạy: xóa, có sao lưu
+```
+- Nên chạy **sau** C1 + quay video + buổi demo thử, vì câu hỏi trong lúc đó cũng vào FAQ log (lệnh lập nhóm lại sẽ xếp các câu trong
+  `...` của C1/C2 vào nhóm C — xem danh sách nhóm C in ra trước khi thêm khóa).
+- `--apply` tự sao lưu `faq_log.json.before_c3_<thời gian>`; câu đã duyệt (K2) bị API từ chối 409 → bỏ qua; không cần restart.
+- 14 khóa C hiện tại: `"ngành nào cao nhất năm 2024|## các môn thầy nguyễn trung tuấn giảng dạy|các môn thầy nguyễn trung tuấn giảng dạy|có bao nhiêu ngành có điểm chuẩn trên 28 năm 2025?|công bố khoa học của thầy nguyễn trung tuấn|năm nào ngành ngôn ngữ anh có nhiều nhóm xtkh nhất?|quá trình đào tạo của thầy nguyễn trung tuấn|ngành nào cao nhất năm 2024"|ngành nào có điểm cao nhất năm 2024|điểm chuẩn cntt 2025 (có nhãn đã duyệt)|điểm chuẩn cntt 2030|điểm chuẩn cntt 2030, cùng các câu từ chối|điểm chuẩn ngành luật 2024 / điểm chuẩn luật 2024 / khoa luật có những ai|kinh nghiệm làm việc của trần thị bích`
+
+---
+
+## Bản 06/10 (giữ để tra cứu)
+
 Lập ngày 06/10/2026 từ `data/processed/conflict/faq_log.json` (326 câu). Mọi câu đều ghi người hỏi "Khách",
 không có email → **không phân biệt được bằng người hỏi**; phân nhóm theo nội dung.
 Danh sách đầy đủ (có khóa): `data/staging/c3/faq_groups_20261006.json`.

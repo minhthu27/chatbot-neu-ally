@@ -19,7 +19,7 @@ sys.path.insert(0, str(BASE))
 
 from general_config import get_config  # noqa: E402
 from memory.auth import AuthError, AuthService, LocalPasswordProvider, merged_cfg  # noqa: E402
-from memory.store import JsonMemoryStore  # noqa: E402
+from memory.store_factory import open_store  # noqa: E402  [M4] json | mongo theo MEMORY_STORE
 
 
 def main():
@@ -29,10 +29,10 @@ def main():
     ap.add_argument("--role", default="student", choices=["student", "elevated_student", "teacher"])   # admin: dùng mem_set_role.py
     a = ap.parse_args()
     ddir = os.getenv("MEMORY_DATA_DIR")
-    if not ddir:
+    if not ddir and (os.getenv("MEMORY_STORE") or "json") == "json":
         sys.exit("Thiếu MEMORY_DATA_DIR (vd $PWD/data/memory_test).")
     cfg = merged_cfg(get_config().get("auth"))
-    store = JsonMemoryStore(ddir, cfg["retention_days"], cfg["audit_retention_days"])
+    store = open_store(ddir, cfg["retention_days"], cfg["audit_retention_days"])
     # secret giả chỉ để dựng service (script không phát token)
     prov = LocalPasswordProvider(AuthService(store, "x" * 32, lambda: get_config().get("auth")))
     email = prov.normalize_email(a.email)

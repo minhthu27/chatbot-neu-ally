@@ -77,6 +77,32 @@ class TestAgentAnswer(unittest.TestCase):
         ok = "Dữ liệu có các năm từ 2018 đến 2026."
         self.assertEqual(self._run("vllm", ok, obs), ok)
 
+    # [q1] dòng siêu dữ liệu agent tự in (eval #88, #19) không bao giờ tới người dùng
+    def test_vllm_meta_lines_not_shown(self):
+        obs = "Số dòng chứa 'Trung': 0\nKhông tìm thấy ngành nào chứa từ 'Trung' trong dataframe."
+        out = self._run("vllm", "Agent stopped due to iteration limit or time limit.", obs)
+        self.assertNotIn("Số dòng", out)
+        self.assertNotIn("dataframe", out)
+        self.assertIn("chưa xác định chắc chắn", out)
+        out = self._run("vllm", "Agent stopped due to iteration limit or time limit.", "Số dòng sau khi lọc: 5")
+        self.assertIn("chưa xác định chắc chắn", out)
+
+    def test_vllm_meta_line_removed_rest_kept(self):
+        obs = "Số dòng sau khi lọc: 2\n" + OBS
+        self.assertEqual(self._run("vllm", "Agent stopped due to iteration limit or time limit.", obs), OBS)
+        out = "Số lượng dòng: 2\nNăm 2020 (35.60) cao hơn năm 2019 (33.65)."
+        self.assertEqual(self._run("vllm", out), "Năm 2020 (35.60) cao hơn năm 2019 (33.65).")
+
+    def test_vllm_meta_number_not_a_source(self):
+        # "13" chỉ có ở dòng đếm → Final Answer nói "13 năm" không được coi là có nguồn
+        obs = "Số dòng sau khi lọc: 13\n" + OBS
+        self.assertEqual(self._run("vllm", "Có 13 năm, năm 2020 là 35.60, năm 2019 là 33.65.", obs), OBS)
+
+    def test_count_of_entities_kept(self):
+        obs = "Số giảng viên tên Huy: 16\n11  Bùi Hữu Huy"
+        self.assertEqual(A._agent_strip_meta(obs), obs)
+        self.assertEqual(A._agent_strip_meta("Tổng số bản ghi: 3\nShape: (3, 4)\nlen(df) = 3\nX"), "X")
+
     def test_ollama_unchanged(self):
         self.assertEqual(self._run("ollama", "Năm 2020 (35.60) cao hơn năm 2019 (33.65)."), OBS)
 
