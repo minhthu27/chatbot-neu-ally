@@ -5,6 +5,11 @@
 
 Bạn tiếp tục dự án **NEU-Ally** (`~/chatbot_test`) — chatbot tư vấn tuyển sinh / học tập / quy chế của Đại học Kinh tế Quốc dân.
 
+**10/10 tối — NGƯỜI DÙNG CHỐT: production GIỮ kho JSON (không chuyển Mongo). Code M4 (tùy chọn MEMORY_STORE=mongo, mặc định json)
+đóng gói `release_m4/` — CHỜ NGƯỜI DÙNG: `DRY_RUN=1 bash scripts/deploy_m4.sh` (đạt) → `bash scripts/deploy_m4.sh` (chỉ restart 8018,
+hành vi không đổi); rollback `scripts/rollback_m4.sh`. Commit `5ba2a6a` trên nhánh `q1-m4-20261010` (gộp vào main: `git checkout main &&
+git merge --ff-only q1-m4-20261010`). Hướng dẫn test nhớ ngữ cảnh: `docs/HUONG_DAN_TEST_NHO_NGU_CANH.md`. Cá nhân hóa (M5) CHƯA làm.**
+
 ## 0. CÁCH LÀM (người dùng yêu cầu 09/10)
 - **Bắt đầu làm luôn**, ít hỏi xác nhận: với các việc ở mục 3, tự chẩn đoán bằng trace/log → sửa theo cơ chế tổng quát → kiểm thử đầy
   đủ (mục 5) → báo kết quả. Chỉ hỏi khi: đụng production, xóa/ghi đè dữ liệu thật, đổi khóa/bảo mật, việc ngoài danh sách, hoặc
