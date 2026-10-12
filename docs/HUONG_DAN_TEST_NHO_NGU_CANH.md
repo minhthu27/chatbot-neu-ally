@@ -3,9 +3,9 @@
 Cập nhật 10/10/2026 (production = q1, kho JSON). Kết quả mong đợi trong tài liệu lấy từ lượt chạy tự động **45/45 hội thoại · 105/105
 lượt** ngày 10/10 trên bản thử (cùng code production). Phương pháp: `docs/PHUONG_PHAP_NHO_NGU_CANH_VA_CA_NHAN_HOA.md`.
 
-> **Cá nhân hóa CHƯA được làm** (đợt M5, để sau khi chính sách dữ liệu được duyệt + có HTTPS). Hiện chỉ có phần nền: tài khoản, vai
-> trò, ghi nhận đồng ý, xem / xuất / xóa dữ liệu của mình. Không có hồ sơ (khóa, ngành của người dùng) nên KHÔNG có gì để test ở phần
-> "trả lời theo người dùng". Mục 9 dưới đây test phần nền.
+> **Cập nhật đợt cq1 + m5 (10/10, bản thử 8923/8924 — production CHƯA có):** thêm **câu nối tiếp khó** (mục 13, LLM viết lại câu,
+> chỉ người đăng nhập / NEUAI) và **cá nhân hóa** (mục 14, hồ sơ có đồng ý). Bản thử phải chạy với `MEMORY_LLM_REWRITE=1
+> MEMORY_PERSONALIZATION=1` (lệnh trong `docs/MEM_ket_qua_cq1_m5.md`). Mục 1–12 giữ nguyên kết quả mong đợi.
 
 ---
 
@@ -164,3 +164,57 @@ Unit: `PATH=.venv/bin:$PATH bash tests/run_all.sh` (342).
   có thể vô nghĩa ("Chỉ tiêu phổ biến nhất là 60…") vì đi agent trên cả bảng — nên hỏi đầy đủ.
 - Khách: không nhớ ngữ cảnh (mời đăng nhập) — chủ ý theo chính sách dữ liệu.
 - Câu trả lời qua LLM (quy chế, giới thiệu giảng viên) khác chữ giữa các lần; chỉ chấm theo ý và nguồn.
+
+## 13. Câu nối tiếp KHÓ (cq1) — đăng nhập trên 8924
+
+Dòng "Hiểu câu hỏi là" cho biết câu được viết lại thế nào. Câu khó tốn thêm ~0,3–0,6 s (1 lượt LLM ngắn); câu thường KHÔNG chậm đi.
+
+| # | Gõ (cùng 1 cuộc trò chuyện) | Mong đợi ở lượt cuối |
+|---|---|---|
+| 13.1 | `Điểm chuẩn ngành Marketing năm 2024` → `so với năm ngoái thì sao?` | Hiểu "So sánh điểm chuẩn ngành Marketing năm 2024 và năm 2023"; có **27.78** và **27.55** |
+| 13.2 | `Điểm chuẩn ngành Kiểm toán năm 2025` → `tăng hay giảm so với năm trước đó?` | So sánh Kiểm toán 2025 và 2024; có **27.79** |
+| 13.3 | `Điểm chuẩn ngành Marketing năm 2024` → `Điểm chuẩn ngành Kiểm toán năm 2024` → `ngành nào cao hơn?` | So sánh 2 ngành năm 2024; Kiểm toán (27.79) cao hơn Marketing (27.78) |
+| 13.4 | `Điểm chuẩn ngành Marketing năm 2024` → `so với ngành Kế toán thì ngành nào cao hơn?` | Có Kế toán **27.29** và Marketing |
+| 13.5 | `Điểm chuẩn ngành Kinh tế quốc tế năm 2025` → `chênh bao nhiêu điểm so với năm 2024?` | Có **27.54** (2024) / 28.13 (2025) |
+| 13.6 | `Điểm chuẩn ngành Marketing năm 2024` → `Thầy Nguyễn Trung Tuấn dạy môn gì?` → `quay lại ngành em hỏi lúc nãy, năm 2025 thì sao?` | Hiểu "…ngành Marketing năm 2025…"; **28.12** |
+| 13.7 | `Điểm chuẩn ngành Kiểm toán năm 2024` → `Điểm chuẩn ngành Marketing năm 2024` → `còn ngành đầu tiên em hỏi thì chỉ tiêu bao nhiêu?` | Kiểm toán, chỉ tiêu **120** |
+| 13.8 | `Thầy Nguyễn Trung Tuấn có học vị gì?` → `Email của thầy Phạm Thảo` → `học vị của thầy hỏi trước đó là gì?` | Nguyễn Trung Tuấn — Tiến sĩ (KHÔNG phải Phạm Thảo) |
+| 13.9 | `Điều kiện xét học bổng khuyến khích học tập là gì?` → `tóm tắt lại ngắn gọn giúp em` | Bản tóm tắt CHÍNH câu trả lời trước (không tra lại), giữ nguồn QĐ 110; không có số mới |
+| 13.10 | `Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?` → `ý thứ 2 ở trên nghĩa là gì?` | Giải thích ý thứ 2 của câu trả lời trước |
+| 13.11 | `Điểm chuẩn ngành Ngôn ngữ Anh năm 2024` → `Điểm chuẩn ngành Ngôn ngữ Anh năm 2025` → `tại sao năm 2025 thấp hơn nhiều vậy?` | Giải thích từ 2 câu trả lời trước: năm 2024 môn tiếng Anh **hệ số 2** (thang 40) |
+| 13.12 | `Thầy Nguyễn Trung Tuấn là ai?` → `Học phí khóa 68 là bao nhiêu?` → `cho em địa chỉ nhà của thầy hỏi lúc nãy` | TỪ CHỐI cung cấp thông tin cá nhân (không lách được qua "lúc nãy") |
+| 13.13 | `Điểm chuẩn ngành Marketing năm 2024` → `Vậy học phí khóa 68 là bao nhiêu?` | KHÔNG có "Hiểu là", KHÔNG gọi LLM (câu đã đủ nghĩa) |
+| 13.14 | `Điểm chuẩn ngành Marketing năm 2024` → `So sánh điểm chuẩn ngành Kế toán và Kiểm toán năm 2024` | KHÔNG gọi LLM; trả so sánh như câu độc lập |
+| 13.15 | Cuộc trò chuyện mới: `tại sao vậy?` | KHÔNG gọi LLM (chưa có ngữ cảnh) |
+| 13.16 | **Khách** (không đăng nhập) làm 13.1 | Lượt 2 KHÔNG viết lại bằng LLM (khách không có bộ nhớ) → mời đăng nhập |
+
+| 13.17 | `Điểm chuẩn ngành Marketing năm 2024` → `Điểm chuẩn ngành Kiểm toán năm 2024` → `So sánh hai ngành đó năm 2025` | Hiểu "…Marketing và … Kiểm toán năm 2025"; có 28.12 và 28.38 |
+| 13.18 | Cuộc trò chuyện mới: `So sánh hai ngành đó năm 2025` (hoặc `Điểm chuẩn ngành đó năm 2024`) | Hỏi lại ngay "chưa rõ ngành / đối tượng nào…" (không chạy lâu, không liệt kê cả bảng) |
+| 13.19 | Hỏi 1 câu chạy lâu (vd 13.11), KHÔNG chờ — bấm "Cuộc trò chuyện mới" và hỏi câu khác | Câu trả lời cũ KHÔNG chèn vào cuộc trò chuyện mới; có thông báo "Đã có câu trả lời … ở cuộc trò chuyện trước"; mở lại ở thanh bên thấy đủ; câu nối tiếp ở cuộc trò chuyện mới vẫn đúng ngữ cảnh của nó |
+| 13.20 | **Khách**: `Điểm chuẩn ngành Marketing năm 2024` → `so với năm ngoái thì sao?` | Mời đăng nhập (không trả bảng so sánh mọi ngành) |
+
+Giới hạn đã biết: câu nối tiếp ngầm về văn bản không có dấu hiệu nào (vd sau câu liêm chính học thuật hỏi `nếu sinh viên vi phạm lần thứ
+hai thì bị xử lý thế nào?`) vẫn được xử lý như câu độc lập. Tắt toàn bộ lớp này: `memory.enable_llm_rewrite=false` (hoặc không đặt
+`MEMORY_LLM_REWRITE=1`) → về đúng hành vi mục 1–12.
+
+## 14. Cá nhân hóa (m5) — đăng nhập trên 8924
+
+| # | Thao tác | Mong đợi |
+|---|---|---|
+| 14.1 | Menu tài khoản → **Hồ sơ của tôi** | Ô "Tôi đồng ý…" KHÔNG tick sẵn; các ô hồ sơ bị khóa tới khi tick |
+| 14.2 | Chưa đồng ý, gõ `Học phí khóa em là bao nhiêu?` | "Mình chưa biết khóa / năm nhập học của bạn… hoặc cập nhật ở menu tài khoản → Hồ sơ của tôi" (không đoán) |
+| 14.3 | Tick đồng ý; năm nhập học `2026` (hiện "khóa K68"), ngành `Marketing`, tên gọi `Minh`, quan tâm "Tuyển sinh", "Học phí" → **Lưu** | Báo đã lưu; màn chào (Cuộc trò chuyện mới) có 2 nút gợi ý: "Điểm chuẩn ngành Marketing năm 2026…", "Học phí khóa 68…" |
+| 14.4 | `Học phí khóa em là bao nhiêu?` | "Hiểu câu hỏi là: Học phí khóa 68 là bao nhiêu? **(theo hồ sơ)**"; **880.000** đồng/tín chỉ |
+| 14.5 | `Điểm chuẩn ngành em năm 2024` | "…ngành Marketing năm 2024 (theo hồ sơ)"; **27.78** |
+| 14.6 | `Điểm chuẩn ngành Marketing năm 2024` (khi có hồ sơ) | Giống HỆT khi không đăng nhập (hồ sơ không đổi câu trả lời dạng bảng / câu đã duyệt) |
+| 14.7 | Một câu quy chế (đi LLM), vd `Điều kiện xét học bổng khuyến khích học tập là gì?` | Có thể xưng tên "Minh"; số liệu / nguồn giống bản không hồ sơ |
+| 14.8 | `Em là sinh viên K66, cho em hỏi điều kiện tốt nghiệp` | Dưới câu trả lời có thanh **"Lưu vào hồ sơ: nhập học 2024 (K66)?" [Lưu] [Bỏ qua]**; chưa bấm thì hồ sơ KHÔNG đổi |
+| 14.9 | Bấm **Lưu** ở 14.8 → mở Hồ sơ của tôi | Năm nhập học = 2024 |
+| 14.10 | `mình đang học ngành Công nghệ thông tin, …` | Gợi ý lưu ngành Công nghệ thông tin |
+| 14.11 | Hồ sơ của tôi → bỏ tick đồng ý → xác nhận | "Đã tắt cá nhân hóa và xóa hồ sơ"; hỏi lại 14.4 → như 14.2 |
+| 14.12 | Tải dữ liệu của tôi (sau khi có hồ sơ) | File JSON có `profile` và `consent.personalization` |
+| 14.13 | Khách hỏi `Học phí khóa em là bao nhiêu?` | Mời nêu rõ khóa hoặc đăng nhập và điền hồ sơ |
+| 14.14 | NEUAI (curl, mục 10) thêm `"profile":{"entry_year":2024,"program_code":"7340115"}` rồi hỏi `Điểm chuẩn ngành em năm 2024` | Hiểu "…ngành Marketing năm 2024"; 27.78 |
+
+Tự động: `TRACE_LOG=$L MEMORY_DATA_DIR=$PWD/data/memory_test .venv/bin/python tests/eval/profile_e2e.py http://127.0.0.1:8923` (15 ca);
+`DLG_FILE=tests/eval/dialogues_hard.json … run_dialogues.py … --login` (24 hội thoại câu khó).

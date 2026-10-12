@@ -36,7 +36,8 @@ DEFAULT_OLLAMA_MODEL = "qwen2.5:14b-instruct-ctx16k"
 
 # Trần độ dài đầu ra + timeout theo vai trò (chỉ nhánh vLLM). num_predict=-1 của Ollama KHÔNG
 # được chuyển thành "vô hạn": vLLM max_model_len 32768 — câu sinh lố sẽ chiếm GPU dùng chung.
-DEFAULT_MAX_TOKENS = {"synth": 1024, "agent": 512, "router": 128, "conflict": 512, "metadata": 512}
+DEFAULT_MAX_TOKENS = {"synth": 1024, "agent": 512, "router": 128, "conflict": 512, "metadata": 512,
+                      "rewrite": 160}   # [cq1] viết lại câu nối tiếp khó (JSON ngắn)
 # [L0-MODEL-SWITCH 07/10] ReAct với qwen3.5 (vai trò agent): model viết "Action Input: <code>" rồi TỰ BỊA kết
 # quả, viết tiếp "Thought: … Final Answer" trong CÙNG lượt (không có dòng "Observation:" nên stop của agent không
 # bắt) → parser báo OUTPUT_PARSING_FAILURE, code không chạy (eval #11 07/10). Dùng stop "\nThought:" thì hỏng
@@ -56,8 +57,8 @@ def truncate_after_action(text):
     return text[:m.start()] if m else text
 
 
-DEFAULT_TIMEOUT_S = {"synth": 60, "agent": 60, "router": 15, "conflict": 120, "metadata": 60}
-JSON_ROLES = ("router", "conflict", "metadata")
+DEFAULT_TIMEOUT_S = {"synth": 60, "agent": 60, "router": 15, "conflict": 120, "metadata": 60, "rewrite": 3}
+JSON_ROLES = ("router", "conflict", "metadata", "rewrite")
 
 _THINK_RE = re.compile(r"<think>.*?</think>\s*", re.S)
 _THINK_OPEN_RE = re.compile(r"^\s*<think>.*", re.S)   # thẻ mở không đóng (bị cắt bởi max_tokens)
@@ -97,7 +98,8 @@ def vllm_settings(role: str) -> dict:
         "model": model,
         "max_tokens": _int_env(f"LLM_MAX_TOKENS_{up}", DEFAULT_MAX_TOKENS[role]),
         "timeout": _int_env(f"LLM_TIMEOUT_{up}", DEFAULT_TIMEOUT_S[role]),
-        "max_retries": _int_env("LLM_MAX_RETRIES", 1),
+        # [cq1] rewrite nằm trên đường /ask: không thử lại (timeout 3 s là trần thật)
+        "max_retries": 0 if role == "rewrite" else _int_env("LLM_MAX_RETRIES", 1),
         "json": role in JSON_ROLES,
     }
 
@@ -181,7 +183,7 @@ def _make_ollama(role: str):
     if role == "agent":
         return ChatOllama(model=s["agent_model"], temperature=0, base_url=s["base_url"],
                           keep_alive=s["keep_alive"], client_kwargs=s["client_kwargs"])
-    if role == "router":
+    if role in ("router", "rewrite"):
         try:
             return ChatOllama(model=s["agent_model"], temperature=0, base_url=s["base_url"],
                               format="json", keep_alive=s["keep_alive"], client_kwargs=s["client_kwargs"])

@@ -23,6 +23,8 @@
 | Thời điểm và phiên bản đồng ý điều khoản / chính sách | Khi đăng ký | Chứng minh sự đồng ý | Đến khi bạn xóa tài khoản |
 | Nội dung hội thoại: câu hỏi, câu hỏi đã được hệ thống hiểu lại ("Hiểu câu hỏi là: …"), câu trả lời, nguồn tham khảo, phản hồi "không hài lòng" của bạn | Khi bạn đã đăng nhập và hỏi | Mở lại lịch sử; nhớ ngữ cảnh câu hỏi nối tiếp | **180 ngày** kể từ lần cập nhật cuối của cuộc trò chuyện, hoặc đến khi bạn xóa |
 | Trạng thái ngữ cảnh ngắn gọn (ngành / giảng viên / năm đang hỏi) | Trong cuộc trò chuyện | Hiểu câu nối tiếp ("còn năm 2024 thì sao?") | Cùng cuộc trò chuyện |
+| Hồ sơ cá nhân hóa (tùy chọn): tên gọi, năm nhập học (suy ra khóa), ngành đang học, chủ đề quan tâm | Chỉ khi bạn BẬT đồng ý cá nhân hóa và tự điền (hoặc bấm "Lưu vào hồ sơ" khi hệ thống gợi ý) | Hiểu câu như "học phí khóa em", "điểm chuẩn ngành em"; xưng hô; gợi ý câu hỏi. KHÔNG làm thay đổi số liệu trả lời | Đến khi bạn xóa hồ sơ, tắt đồng ý (hồ sơ bị xóa ngay) hoặc xóa tài khoản |
+| Bộ nhớ hội thoại ngắn: tối đa 12 câu hỏi gần nhất, đoạn đầu câu trả lời, câu trả lời gần nhất; khi phiên dài có thể kèm 1 đoạn tóm tắt chủ đề | Trong cuộc trò chuyện (người đăng nhập) | Hiểu câu nối tiếp khó ("so với năm ngoái?", "ngành em hỏi lúc nãy", "tóm tắt lại") | Cùng cuộc trò chuyện (lưu kèm cuộc trò chuyện, xóa khi bạn xóa cuộc trò chuyện) |
 | Phiên đăng nhập (mã làm mới, chỉ lưu dạng băm) | Khi đăng nhập | Giữ đăng nhập | **14 ngày**, hoặc đến khi đăng xuất |
 | Nhật ký bảo mật: đăng nhập, đăng nhập sai, khóa tạm, xuất / xóa dữ liệu (chỉ mã tài khoản, địa chỉ IP dạng băm; không nội dung chat) | Khi có sự kiện | An toàn hệ thống | **180 ngày** |
 
@@ -44,6 +46,7 @@ câu trả lời — áp dụng cho cả khách và người đăng nhập; vớ
 - **Xóa tài khoản** (nhập lại mật khẩu): xóa tài khoản, hội thoại, phiên đăng nhập; nhật ký bảo mật chỉ còn mã tài khoản đã xóa
   và tự hết hạn sau 180 ngày.
 - **Đăng xuất mọi nơi** nếu nghi lộ mật khẩu.
+- **Hồ sơ của tôi** (menu tài khoản): bật / tắt đồng ý cá nhân hóa, sửa hoặc xóa hồ sơ bất kỳ lúc nào; tắt đồng ý = xóa hồ sơ.
 
 ### 2.4 Bảo vệ dữ liệu
 Mật khẩu băm scrypt; phiên đăng nhập ngắn (15 phút) + mã làm mới xoay vòng, dùng lại mã cũ thì thu hồi toàn bộ phiên; khóa tạm 15 phút

@@ -4,6 +4,9 @@
 `qwen3.5-35b-a3b-int4`). Thiết kế chi tiết: `docs/MEM_bao_cao_thiet_ke_20261006.md`; kết quả từng đợt: `docs/MEM_ket_qua_M0_M1.md`,
 `MEM_ket_qua_M2.md`, `MEM_ket_qua_M3.md`.*
 
+> **Cập nhật 10/10 (đợt cq1 + m5, bản thử — chưa lên production):** thêm **lớp lai "luật trước — LLM khi cần — ký ức chạy nền"** cho câu
+> nối tiếp khó và **cá nhân hóa tối thiểu**. Xem mục 3.5 và mục 4 (đã làm). Kết quả: `docs/MEM_ket_qua_cq1_m5.md`.
+
 ---
 
 ## 1. Trả lời ngắn
@@ -91,7 +94,25 @@ câu hỏi ─► [1] dấu hiệu bề mặt (< 1 ms) ─► [2] bộ khớp th
 - **Người đăng nhập:** được nhớ ngữ cảnh, có lịch sử 180 ngày, có thể mở lại, đổi tên, xóa, xuất dữ liệu (JSON), xóa tài khoản. Admin
   **không** đọc được nội dung hội thoại, chỉ xem số liệu tổng hợp.
 
-### 3.4 Lớp dự phòng bằng LLM (đã thiết kế, đang tắt)
+### 3.5 Câu nối tiếp khó: lai luật + LLM + ký ức nền (đợt cq1, 10/10)
+Luật (3.1) không phủ được câu suy luận tự do. Thay vì chuyển hẳn sang Buffer + Summary + Vector Search chạy đồng bộ như NEU-Research,
+NEU-Ally **kế thừa từng thành phần nhưng đặt lại vị trí** để giữ 3 cam kết (câu thường không chậm, đường 0-LLM không đổi, LLM không
+dùng nhầm số liệu lượt trước):
+
+| Thành phần (NEU-Research) | Trong NEU-Ally | Chi phí |
+|---|---|---|
+| Buffer Memory | 12 câu hỏi gần nhất (+ đối tượng / văn bản của từng lượt) + 300 ký tự đầu của 2 câu trả lời gần nhất — CHỈ làm đầu vào cho bước **viết lại câu**, không vào prompt trả lời | 0 (RAM) |
+| Summary Memory | Tóm tắt **chạy nền** (bộ ghi nền) khi phiên ≥ 6 lượt, 4 lượt/lần, chỉ làm ngữ cảnh viết lại; cờ `memory.enable_async_summary` | 0 trên đường /ask |
+| Vector Search trên hội thoại | Danh sách lượt cũ có nhãn đối tượng → LLM tự chọn lượt được nhắc ("lúc nãy", "đầu tiên"); không nhúng vector đồng bộ (máy nhúng 0,3–2,6 s) | < 1 ms |
+| LLM hiểu câu | **Tầng 1**: 1 lượt LLM ngắn (≤ 160 token, tắt thinking, timeout 3 s) → `{kind, question}`; câu viết lại đi lại pipeline cũ | p50 ≈ 0,4 s, CHỈ câu khó |
+| — | **Tầng 2**: hỏi về chính câu trả lời trước ("tóm tắt lại", "ý thứ 2", "tại sao năm nay thấp hơn") → trả lời chỉ từ 2 câu trả lời trước, số mới bị chặn | 1 lượt LLM |
+
+**Cổng 0-LLM** (`memory/llm_rewrite.hard_signal`): chỉ gọi LLM khi có ngữ cảnh + dấu hiệu khó (nhắc lượt trước, hỏi về câu trả lời
+trước, so sánh / lý do khi câu chưa tự đủ, chỉ định mơ hồ). Câu đã tự đủ ("So sánh điểm chuẩn ngành Kế toán và Kiểm toán năm 2024") và
+câu luật đã giải được KHÔNG gọi LLM. **Kiểm bằng code** mọi câu viết lại: thực thể / năm / số / văn bản phải có trong câu hỏi hoặc lịch sử
+(năm ±1 khi người hỏi nói "năm ngoái/năm sau"); sai → hành vi cũ. Khách không có buffer (giữ chính sách). Tắt: `memory.enable_llm_rewrite`.
+
+### 3.4 Lớp dự phòng bằng LLM (thiết kế ban đầu — nay là mục 3.5)
 Với câu mơ hồ mà luật không giải được ("tại sao vậy?", "so với năm ngoái?"), thiết kế có một bước LLM viết lại câu. Bước này **chỉ
 dành cho người đăng nhập**, có giới hạn thời gian 4 s, và phải **kiểm bằng code**: mọi thực thể, số, năm trong câu viết lại phải xuất
 hiện trong câu hỏi hoặc trong ngữ cảnh. Cờ `memory.enable_llm_rewrite` đang **tắt** vì bộ kiểm thử hiện tại đạt 100% mà không cần bước
@@ -100,6 +121,12 @@ này. Hiện tại câu mơ hồ đi pipeline như câu độc lập, giữ đú
 ---
 
 ## 4. Cá nhân hóa: hiện trạng và thiết kế
+
+**Đã làm ở đợt m5 (10/10, bản thử):** hồ sơ 4 trường (tên gọi, năm nhập học → khóa, ngành, chủ đề quan tâm) trong "Hồ sơ của tôi";
+đồng ý RIÊNG (mặc định tắt; tắt = xóa hồ sơ); điền slot "khóa em / ngành em / năm em nhập học" (0 LLM, hiện "(theo hồ sơ)"); 1 dòng
+xưng hô ở cuối prompt đường có LLM (cấm đổi số liệu); gợi ý câu hỏi theo chủ đề quan tâm; học hồ sơ từ câu tự giới thiệu ("em là K66")
+nhưng CHỈ đề xuất — người dùng bấm "Lưu" mới lưu; NEUAI gửi `profile` tùy chọn. Đường 0-LLM và câu đã duyệt giữ nguyên chữ.
+Bảng dưới là thiết kế gốc (giữ để đối chiếu).
 
 | Mục | Hiện trạng (09/10) | Thiết kế M5 (chưa làm, chờ duyệt sau demo) |
 |---|---|---|
@@ -184,10 +211,11 @@ sang ghi nối thêm và ghi ngoài khóa; độ trễ thêm còn **1,9 ms**.
 5. **Riêng tư theo thiết kế**: khách không bị lưu văn bản; người đăng nhập tự quản dữ liệu; admin chỉ xem số tổng hợp.
 
 **Hạn chế (nêu rõ)**
-1. Luật chỉ phủ những mẫu câu nối tiếp đã biết. Câu "lạ" ("tại sao vậy?") hiện được xử lý như câu độc lập. Lớp LLM dự phòng đã thiết kế
-   nhưng đang tắt.
-2. Không nhớ chi tiết diễn đạt tự do qua nhiều lượt ("như em nói lúc nãy…"), vì không có buffer hay summary.
-3. Cá nhân hóa chưa bật.
+1. (Đã giảm ở cq1) Câu "lạ" có dấu hiệu nối tiếp nay qua Tầng 1 LLM; câu nối tiếp NGẦM không có dấu hiệu nào (vd sau câu về liêm chính
+   học thuật hỏi "nếu vi phạm lần hai thì sao") vẫn xử lý như câu độc lập.
+2. (Đã giảm ở cq1) Nhớ được "lúc nãy / đầu tiên / câu trả lời ở trên" trong phạm vi 12 lượt gần nhất; không nhớ chi tiết diễn đạt tự do
+   ngoài phạm vi đó (tóm tắt nền chỉ là đoạn ngắn).
+3. Cá nhân hóa (m5) mới ở bản thử; mở cho sinh viên thật cần chính sách dữ liệu được duyệt (Q7) và HTTPS (Q9).
 4. Lưu trữ JSON phù hợp quy mô thử nghiệm; khi nhiều người dùng phải chuyển MongoDB (M4) và cache dùng chung khi chạy nhiều tiến trình.
 
 **Hướng mở rộng (theo thứ tự đề xuất):** (1) bật LLM viết lại cho câu mơ hồ, đo trên log thật; (2) cá nhân hóa M5 khi chính sách được

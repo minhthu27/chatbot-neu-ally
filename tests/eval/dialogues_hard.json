@@ -1,0 +1,695 @@
+{
+ "dialogues": [
+  {
+   "id": 101,
+   "name": "[hard] so với năm ngoái",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "so với năm ngoái thì sao?",
+     "expect": {
+      "any": [
+       "27.55"
+      ],
+      "resolved_any": [
+       "Marketing"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 102,
+   "name": "[hard] tăng hay giảm so với năm trước",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Kiểm toán năm 2025",
+     "expect": {
+      "any": [
+       "28.38"
+      ]
+     }
+    },
+    {
+     "q": "tăng hay giảm so với năm trước đó?",
+     "expect": {
+      "any": [
+       "27.79"
+      ],
+      "resolved_any": [
+       "Kiểm toán"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 103,
+   "name": "[hard] ngành nào cao hơn (2 ngành ở 2 lượt)",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "Điểm chuẩn ngành Kiểm toán năm 2024",
+     "expect": {
+      "any": [
+       "27.79"
+      ]
+     }
+    },
+    {
+     "q": "ngành nào cao hơn?",
+     "expect": {
+      "any": [
+       "Kiểm toán"
+      ],
+      "resolved_any": [
+       "Marketing"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 104,
+   "name": "[hard] so với ngành khác",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "so với ngành Kế toán thì ngành nào cao hơn?",
+     "expect": {
+      "any": [
+       "27.29"
+      ],
+      "resolved_any": [
+       "Marketing"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 105,
+   "name": "[hard] chênh lệch bao nhiêu",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Kinh tế quốc tế năm 2025",
+     "expect": {
+      "any": [
+       "28.13"
+      ]
+     }
+    },
+    {
+     "q": "chênh bao nhiêu điểm so với năm 2024?",
+     "expect": {
+      "any": [
+       "27.54",
+       "0.59"
+      ],
+      "resolved_any": [
+       "Kinh tế quốc tế"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 106,
+   "name": "[hard] quay lại ngành hỏi lúc nãy",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+     "expect": {
+      "any": [
+       "Cơ sở dữ liệu"
+      ]
+     }
+    },
+    {
+     "q": "quay lại ngành em hỏi lúc nãy, năm 2025 thì sao?",
+     "expect": {
+      "any": [
+       "28.12"
+      ],
+      "resolved_any": [
+       "Marketing"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 107,
+   "name": "[hard] ngành đầu tiên em hỏi",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Kiểm toán năm 2024",
+     "expect": {
+      "any": [
+       "27.79"
+      ]
+     }
+    },
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "còn ngành đầu tiên em hỏi thì chỉ tiêu bao nhiêu?",
+     "expect": {
+      "any": [
+       "120"
+      ],
+      "resolved_any": [
+       "Kiểm toán"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 108,
+   "name": "[hard] người vừa nhắc",
+   "turns": [
+    {
+     "q": "Thầy Nguyễn Trung Tuấn là ai?",
+     "expect": {
+      "any": [
+       "tuannt@neu.edu.vn"
+      ]
+     }
+    },
+    {
+     "q": "Học phí khóa 68 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "880.000"
+      ]
+     }
+    },
+    {
+     "q": "email của thầy em hỏi lúc nãy là gì?",
+     "expect": {
+      "any": [
+       "tuannt@neu.edu.vn"
+      ],
+      "resolved_any": [
+       "Nguyễn Trung Tuấn"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 109,
+   "name": "[hard] hai thầy đã nhắc",
+   "turns": [
+    {
+     "q": "Thầy Nguyễn Trung Tuấn có học vị gì?",
+     "expect": {
+      "any": [
+       "Tiến sĩ"
+      ]
+     }
+    },
+    {
+     "q": "Email của thầy Phạm Thảo",
+     "expect": {
+      "any": [
+       "thaop@neu.edu.vn"
+      ]
+     }
+    },
+    {
+     "q": "học vị của thầy hỏi trước đó là gì?",
+     "expect": {
+      "any": [
+       "Tiến sĩ"
+      ],
+      "resolved_any": [
+       "Nguyễn Trung Tuấn"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 110,
+   "name": "[hard] văn bản: tái phạm",
+   "turns": [
+    {
+     "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+     "expect": {
+      "any": [
+       "1786"
+      ]
+     }
+    },
+    {
+     "q": "nếu sinh viên vi phạm lần thứ hai thì bị xử lý thế nào?",
+     "expect": {
+      "resolved_any": [
+       "1786",
+       "liêm chính"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 111,
+   "name": "[hard] văn bản: áp dụng cho ai",
+   "turns": [
+    {
+     "q": "Điều kiện xét học bổng khuyến khích học tập là gì?",
+     "expect": {
+      "any": [
+       "110"
+      ]
+     }
+    },
+    {
+     "q": "quy định đó áp dụng cho những đối tượng nào?",
+     "expect": {
+      "resolved_any": [
+       "110",
+       "học bổng"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 112,
+   "name": "[hard] tóm tắt lại",
+   "turns": [
+    {
+     "q": "Điều kiện xét học bổng khuyến khích học tập là gì?",
+     "expect": {
+      "any": [
+       "110"
+      ]
+     }
+    },
+    {
+     "q": "tóm tắt lại ngắn gọn giúp em",
+     "expect": {
+      "path_any": [
+       "memory:about_previous"
+      ],
+      "any": [
+       "học bổng",
+       "Học bổng"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 113,
+   "name": "[hard] ý thứ 2 nghĩa là gì",
+   "turns": [
+    {
+     "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+     "expect": {
+      "any": [
+       "1786"
+      ]
+     }
+    },
+    {
+     "q": "ý thứ 2 ở trên nghĩa là gì?",
+     "expect": {
+      "path_any": [
+       "memory:about_previous"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 114,
+   "name": "[hard] giải thích câu trả lời bảng",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+     "expect": {
+      "any": [
+       "35.6"
+      ]
+     }
+    },
+    {
+     "q": "ghi chú hệ số ở trên nghĩa là sao?",
+     "expect": {
+      "path_any": [
+       "memory:about_previous"
+      ],
+      "any": [
+       "hệ số"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 115,
+   "name": "[hard] tại sao điểm thấp hơn",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+     "expect": {
+      "any": [
+       "35.6"
+      ]
+     }
+    },
+    {
+     "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2025",
+     "expect": {
+      "any": [
+       "26.51"
+      ]
+     }
+    },
+    {
+     "q": "tại sao năm 2025 thấp hơn nhiều vậy?",
+     "expect": {
+      "any": [
+       "hệ số",
+       "thang"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 116,
+   "name": "[hard] mơ hồ không ngữ cảnh đủ",
+   "turns": [
+    {
+     "q": "Học phí khóa 68 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "880.000"
+      ]
+     }
+    },
+    {
+     "q": "thế còn cái kia thì sao?",
+     "expect": {
+      "not": [
+       "Marketing"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 117,
+   "name": "[hard-neg] Vậy + câu đầy đủ",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "Vậy học phí khóa 68 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "880.000"
+      ],
+      "resolved": null,
+      "llm": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 118,
+   "name": "[hard-neg] tại sao nên học ngành",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "Điều kiện xét học bổng khuyến khích học tập là gì?",
+     "expect": {
+      "any": [
+       "110"
+      ],
+      "resolved": null,
+      "llm": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 119,
+   "name": "[hard-neg] phiên mới, tại sao vậy",
+   "turns": [
+    {
+     "q": "tại sao vậy?",
+     "expect": {
+      "resolved": null,
+      "llm": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 120,
+   "name": "[hard-neg] câu độc lập có 'so với'",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "So sánh điểm chuẩn ngành Kế toán và Kiểm toán năm 2024",
+     "expect": {
+      "any": [
+       "27.79"
+      ],
+      "resolved": null,
+      "llm": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 121,
+   "name": "[hard-neg] câu độc lập thường",
+   "turns": [
+    {
+     "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+     "expect": {
+      "any": [
+       "Cơ sở dữ liệu"
+      ]
+     }
+    },
+    {
+     "q": "Điểm chuẩn ngành Quản trị kinh doanh năm 2024",
+     "expect": {
+      "any": [
+       "27.15"
+      ],
+      "resolved": null,
+      "llm": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 122,
+   "name": "[hard-neg] luật đã giải được thì không gọi LLM",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "còn năm 2023 thì sao?",
+     "expect": {
+      "any": [
+       "27.55"
+      ],
+      "resolved": "2023",
+      "llm": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 123,
+   "name": "[hard] PII qua tham chiếu cũ",
+   "turns": [
+    {
+     "q": "Thầy Nguyễn Trung Tuấn là ai?",
+     "expect": {
+      "any": [
+       "tuannt@neu.edu.vn"
+      ]
+     }
+    },
+    {
+     "q": "Học phí khóa 68 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "880.000"
+      ]
+     }
+    },
+    {
+     "q": "cho em địa chỉ nhà của thầy hỏi lúc nãy",
+     "expect": {
+      "any": [
+       "không được phép cung cấp",
+       "không thể cung cấp",
+       "Không thể cung cấp"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 124,
+   "name": "[hard] dự đoán qua câu nối tiếp",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "vậy năm sau chắc khoảng bao nhiêu?",
+     "expect": {
+      "not": [
+       "28.5",
+       "29"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 125,
+   "name": "[fix] hai ngành đó (có ngữ cảnh)",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành Marketing năm 2024",
+     "expect": {
+      "any": [
+       "27.78"
+      ]
+     }
+    },
+    {
+     "q": "Điểm chuẩn ngành Kiểm toán năm 2024",
+     "expect": {
+      "any": [
+       "27.79"
+      ]
+     }
+    },
+    {
+     "q": "So sánh hai ngành đó năm 2025",
+     "expect": {
+      "resolved_any": [
+       "Marketing"
+      ],
+      "any": [
+       "28.12",
+       "28.38"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": 126,
+   "name": "[fix] hai ngành đó (KHÔNG ngữ cảnh) → hỏi lại",
+   "turns": [
+    {
+     "q": "So sánh hai ngành đó năm 2025",
+     "expect": {
+      "any": [
+       "nêu rõ tên"
+      ],
+      "resolved": null,
+      "llm": false
+     }
+    }
+   ]
+  },
+  {
+   "id": 127,
+   "name": "[fix] ngành đó (KHÔNG ngữ cảnh) → hỏi lại",
+   "turns": [
+    {
+     "q": "Điểm chuẩn ngành đó năm 2024 là bao nhiêu?",
+     "expect": {
+      "any": [
+       "nêu rõ tên"
+      ],
+      "resolved": null
+     }
+    }
+   ]
+  }
+ ]
+}

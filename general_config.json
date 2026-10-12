@@ -96,7 +96,7 @@
   },
   "memory": {
     "enable_memory": true,
-    "enable_llm_rewrite": false,
+    "enable_llm_rewrite": true,
     "guest_policy": "legacy",
     "soft_followup_window_s": 600,
     "followup": {
@@ -262,7 +262,8 @@
         "kế hoạch",
         "điều lệ"
       ]
-    }
+    },
+    "enable_async_summary": false
   },
   "single_person": {
     "enable_scoped_llm": true,
@@ -338,5 +339,8 @@
         "rate_total_per_min": 300
       }
     ]
+  },
+  "personalization": {
+    "enabled": true
   }
 }

@@ -47,7 +47,7 @@ _THRESH_RE = re.compile(
 _OPS_STOPWORDS = set(DEFAULT_WEAK_KEY_STOPWORDS) | set(
     "nao co cao thap nhat hon lon nho nhieu it so sanh chenh lech trung binh bao may "
     "theo trong nhom tat ca cac giua hai 2 ca deu dat tren duoi tu tro len xuong muc "
-    "nguoi bang khi luc dung dau toi thieu khong qua tong so luong dem".split())
+    "nguoi bang khi luc dung dau toi thieu khong qua tong so luong dem tang giam".split())
 DEFAULT_MAX_COMPARE_ENTITIES = 6
 
 
@@ -332,6 +332,14 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
         return cmp_fn(df_full, cfg, q, list(dict.fromkeys(entity_pks)), meas, years, group_vals, comp,
                       name_col, pk, gcol, year_col, labels, notes, finish, max_rows)
 
+    # ---------------- (1b) [cq1] 1 thực thể, so 2 năm ("So sánh điểm chuẩn ngành X năm 2025 và năm 2024", "… tăng hay giảm …") ----
+    is_trend = _has_any(q, ("tang hay giam", "tang hoac giam", "tang", "giam"))
+    if n_ent == 1 and has_year and len(set(years)) == 2 and (is_cmp or is_trend) and not (is_max or is_min):
+        r = _compare_years(df_full, cfg, q, entity_pks[0], measures, numeric, sorted(set(years)), group_vals, comp,
+                           name_col, pk, gcol, year_col, labels, notes, finish, extra_stopwords)
+        if r is not None:
+            return r
+
     # ---------------- (2) Cao nhất / thấp nhất ----------------
     if (is_max or is_min) and not (is_max and is_min):
         cross = target in (name_col, pk)
@@ -440,6 +448,59 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
                 text += "\nKhông tính: " + "; ".join(ex) + "."
         return finish("avg", text)
     return None
+
+
+def _compare_years(df_full, cfg, q, pk_val, measures, numeric, years, group_vals, comp, name_col, pk, gcol, year_col,
+                   labels, notes, finish, extra_stopwords=None):
+    """[cq1] 1 thực thể × 2 năm: giá trị từng năm + chênh lệch + tăng/giảm (0 LLM). Mỗi năm phải còn ĐÚNG 1 dòng sau khi lọc
+    phương thức (mặc định / nêu trong câu) — nếu không → None (agent như cũ). Dòng có cột "không so trực tiếp được"
+    (cross_entity_exclude_nonnull, vd điểm nhân hệ số) ở 1 trong 2 năm → nêu giá trị + ghi chú, KHÔNG tính chênh lệch."""
+    if not measures:
+        dm = _default_measure(comp, numeric)
+        if not dm or _has_unknown_phrase(q, df_full, cfg, extra_stopwords):
+            return None
+        measures = [dm]
+    if len(measures) != 1:
+        return None
+    meas = measures[0]
+    d = df_full[df_full[pk].astype(str) == str(pk_val)]
+    d = d[d[year_col].astype("Int64").isin(years)]
+    if gcol:
+        if group_vals:
+            if len(group_vals) != 1:
+                return None
+            d = d[d[gcol].astype(str) == str(group_vals[0])]
+        elif comp.get("default_group_value") is not None:
+            d = d[d[gcol].astype(str) == str(comp["default_group_value"])]
+            if comp.get("default_group_note"):
+                notes.append(comp["default_group_note"])
+    d = d.dropna(subset=[meas])
+    per = {int(y): d[d[year_col].astype("Int64") == y] for y in years}
+    if any(len(x) != 1 for x in per.values()):
+        return None
+    (y1, r1), (y2, r2) = [(y, per[y].iloc[0]) for y in years]
+    v1, v2 = float(r1[meas]), float(r2[meas])
+    name = str(r1[name_col])
+    noun = (cfg.get("entity_nouns") or [""])[0]
+    lab = _label(labels, meas)
+    grp = f" ({_label(labels, gcol).lower()} {r1[gcol]})" if gcol else ""
+    excl = [c for c in (comp.get("cross_entity_exclude_nonnull") or []) if c in d.columns]
+    marks = {y: [str(r[c]) for c in excl if not _is_empty(r[c])] for y, r in ((y1, r1), (y2, r2))}
+
+    def val(y, v):
+        return f"năm {y}: **{_fmt(v)}**" + (f" ({'; '.join(marks[y])})" if marks[y] else "")
+    text = f"{lab} của {noun} **{name}**{grp} — {val(y1, v1)}; {val(y2, v2)}."
+    if marks[y1] or marks[y2]:
+        text += (f"\n\nHai năm **không so trực tiếp được** vì cách tính khác nhau ("
+                 + "; ".join(f"{_label(labels, c).lower()}" for c in excl) + ").")
+    else:
+        diff = round(abs(v2 - v1), 4)
+        if diff == 0:
+            text += f"\n\nHai năm **bằng nhau**."
+        else:
+            hi, lo = (y2, y1) if v2 > v1 else (y1, y2)
+            text += f"\n\nNăm {hi} **cao hơn** năm {lo} **{_fmt(diff)}**; từ {y1} sang {y2} {'tăng' if v2 > v1 else 'giảm'}."
+    return finish("compare_years", text)
 
 
 def _extreme(d, cfg, meas, target, is_max, years, gcol, group_vals, name_col, year_col,

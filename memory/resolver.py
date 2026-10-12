@@ -220,6 +220,9 @@ def _doc_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p: 
     return Resolution("dependent", rq, "slot", None, "chủ đề văn bản", ["doc"], doc=doc["so_hieu"])
 
 
+_PLURAL = {"hai", "2", "ba", "3", "cac", "nhung", "may", "bon", "4"}     # đã bỏ dấu (norm_aligned)
+
+
 def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float = None) -> Resolution:
     now = time.time() if now is None else now
     p = _patterns(cfg, env)
@@ -241,6 +244,13 @@ def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float =
         # thì đại từ trỏ tới người đó → đi pipeline như cũ (vd "địa chỉ của Bùi Cẩm Vân … người nhà của cô ấy" → từ chối PII)
         person_hit = any(env.is_person_table(h.table) for h in hits or [])
         who = "person" if noun_n in p["person_words"] and not person_hit else None
+        if who is None and not hits and noun_n not in p["person_words"]:
+            who = "entity"                 # [cq1-fix] "ngành đó" mà câu không nêu ngành nào → hỏi lại (không chạy agent cả bảng)
+        before = nq[:m.start()].split()
+        if before and before[-1] in _PLURAL:
+            # [cq1-fix] "hai / các ngành đó" ≠ 1 thực thể đang nói → KHÔNG gán focus (trước: "So sánh hai ngành Kiểm toán").
+            # Người đăng nhập: Tầng 1 LLM (cổng plural_ref) chọn đúng các thực thể từ lịch sử; không được → hỏi lại.
+            return Resolution("ambiguous", question, reason="đại từ số nhiều", clarify="entity" if who != "person" else who)
         if not focus:
             return Resolution("ambiguous", question, reason="đại từ nhưng chưa có thực thể trước đó", clarify=who)
         ok_nouns = {norm_aligned(x).strip() for x in env.entity_nouns(focus["table"])}

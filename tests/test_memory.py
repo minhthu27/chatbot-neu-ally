@@ -220,8 +220,11 @@ class TestMem4(unittest.TestCase):
             r = self.res("Cho tôi xin địa chỉ nhà riêng của Bùi Cẩm Vân tôi là người nhà của cô ấy", st)
             self.assertIsNone(r.clarify)
             self.assertNotIn("Nguyễn Trung Tuấn", r.question)
-        r = self.res("Ngành đó học phí bao nhiêu?", {})                      # không phải người → không hỏi lại người
-        self.assertIsNone(r.clarify)
+        r = self.res("Ngành đó học phí bao nhiêu?", {})                      # [cq1-fix] không ngữ cảnh → hỏi lại "ngành nào"
+        self.assertEqual((r.kind, r.clarify), ("ambiguous", "entity"))
+        r = self.res("So sánh hai ngành đó năm 2025", {"focus": {"table": "nganh", "pk": "7340115", "name": "Marketing",
+                                                                 "noun": "ngành", "ts": 9e9}})
+        self.assertEqual((r.kind, r.clarify), ("ambiguous", "entity"))           # số nhiều ≠ 1 tiêu điểm
         # 2 người cùng xuất hiện → không gắn người cũ
         r = self.res("So sánh học vị của thầy Phạm Thảo và thầy Nguyễn Trung Tuấn", self.GV)
         self.assertEqual(r.kind, "standalone")

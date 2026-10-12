@@ -1,0 +1,772 @@
+[
+ {
+  "id": 101,
+  "name": "[hard] so với năm ngoái",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.11,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "so với năm ngoái thì sao?",
+    "pass": false,
+    "fails": [
+     "thiếu ['27.55']",
+     "resolved=None không chứa ['Marketing']"
+    ],
+    "sec": 20.21,
+    "path": "table",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Năm 2026: Số ngành có dữ liệu = 88, Điểm chuẩn trung bình = 26.21\nNăm 2025: Số ngành có dữ liệu = 68, Điểm chuẩn trung bình = 26.14\nNăm 2026: Số ngành có dữ liệu = 88, Điểm chuẩn trung bình = 26.21\nNăm 2025: Số ngành có dữ liệu = 68, Điểm chuẩn trung bình = 26.14\nĐiểm chuẩn trung bình năm 2026: 26.21\nĐiểm chuẩn trung bình năm 2025: 26.14\nChênh lệch (2026 so với 2025): 0.07"
+   }
+  ]
+ },
+ {
+  "id": 102,
+  "name": "[hard] tăng hay giảm so với năm trước",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Kiểm toán năm 2025",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Kiểm toán** năm 2025 (phương thức xét tuyển Chuẩn) là **28.38**."
+   },
+   {
+    "q": "tăng hay giảm so với năm trước đó?",
+    "pass": false,
+    "fails": [
+     "thiếu ['27.79']",
+     "resolved=None không chứa ['Kiểm toán']"
+    ],
+    "sec": 15.75,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Đối với ngành Ngôn ngữ Anh (mã 7220201), điểm chuẩn có xu hướng **giảm** so với năm trước đó. Cụ thể, chênh lệch điểm chuẩn trung bình giữa các năm là -0.21 điểm. Điều này có nghĩa là điểm chuẩn trung bình của ngành này đã giảm nhẹ qua các năm từ 2015 đến 2019 (dựa trên dữ liệu mẫu)."
+   }
+  ]
+ },
+ {
+  "id": 103,
+  "name": "[hard] ngành nào cao hơn (2 ngành ở 2 lượt)",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "Điểm chuẩn ngành Kiểm toán năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Kiểm toán** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.79 |\n| XTKH1 | 28.37 |\n| XTKH2 | 23.96 |"
+   },
+   {
+    "q": "ngành nào cao hơn?",
+    "pass": false,
+    "fails": [
+     "thiếu ['Kiểm toán']",
+     "resolved=None không chứa ['Marketing']"
+    ],
+    "sec": 5.65,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Ngành có điểm chuẩn cao nhất: Truyền thông Marketing** (Mã: POHE3)\nNăm: 2022\nĐiểm chuẩn: 38.15\nPhương thức: Chuẩn"
+   }
+  ]
+ },
+ {
+  "id": 104,
+  "name": "[hard] so với ngành khác",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "so với ngành Kế toán thì ngành nào cao hơn?",
+    "pass": false,
+    "fails": [
+     "thiếu ['27.29']",
+     "resolved=None không chứa ['Marketing']"
+    ],
+    "sec": 26.33,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Mình chưa xác định chắc chắn được dữ liệu cho câu hỏi này nên chưa đưa ra con số, để tránh trả lời sai. Bạn có thể ghi rõ tên hoặc mã và năm cần tra cứu."
+   }
+  ]
+ },
+ {
+  "id": 105,
+  "name": "[hard] chênh lệch bao nhiêu",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Kinh tế quốc tế năm 2025",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Kinh tế quốc tế** năm 2025 (phương thức xét tuyển Chuẩn) là **28.13**."
+   },
+   {
+    "q": "chênh bao nhiêu điểm so với năm 2024?",
+    "pass": false,
+    "fails": [
+     "thiếu ['27.54', '0.59']",
+     "resolved=None không chứa ['Kinh tế quốc tế']"
+    ],
+    "sec": 20.09,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dựa trên dữ liệu có sẵn, năm gần nhất sau 2024 là năm 2026. Đối với ngành **Ngôn ngữ Anh** (mã 7220201) xét tuyển theo phương thức **Chuẩn**:\n- Điểm chuẩn năm 2024 là **35.60**.\n- Điểm chuẩn năm 2026 là **26.46**.\n- Chênh lệch điểm chuẩn (năm 2026 so với năm 2024) là **-9.14 điểm** (điểm chuẩn giảm 9.14 điểm).\n\n*Lưu ý: Câu hỏi không chỉ rõ ngành cụ thể. Kết quả trên được tính cho ngành \"Ngôn ngữ Anh\" (ngành đầu tiên trong dữ liệu). Nếu bạn muốn so sánh cho ngành khác, vui lòng cung cấp tên ngành.*"
+   }
+  ]
+ },
+ {
+  "id": 106,
+  "name": "[hard] quay lại ngành hỏi lúc nãy",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.22,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "quay lại ngành em hỏi lúc nãy, năm 2025 thì sao?",
+    "pass": false,
+    "fails": [
+     "thiếu ['28.12']",
+     "resolved=None không chứa ['Marketing']"
+    ],
+    "sec": 6.23,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Đối với ngành **Ngôn ngữ Anh** (mã 7220201) trong năm 2025, điểm chuẩn là **26.51** theo phương thức xét tuyển **Chuẩn**."
+   }
+  ]
+ },
+ {
+  "id": 107,
+  "name": "[hard] ngành đầu tiên em hỏi",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Kiểm toán năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Kiểm toán** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.79 |\n| XTKH1 | 28.37 |\n| XTKH2 | 23.96 |"
+   },
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "còn ngành đầu tiên em hỏi thì chỉ tiêu bao nhiêu?",
+    "pass": false,
+    "fails": [
+     "thiếu ['120']",
+     "resolved=None không chứa ['Kiểm toán']"
+    ],
+    "sec": 21.95,
+    "path": "table",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Rất xin lỗi bạn, mình hiện là trợ lý AI chuyên hỗ trợ các thông tin về Đại học Kinh tế Quốc dân (NEU). Mình chưa có đủ thông tin để trả lời chính xác câu hỏi này. Bạn vui lòng tìm kiếm thông tin này từ các nguồn chính thống của nhà trường tại neu.edu.vn nhé.\n\nNếu bạn có câu hỏi nào khác liên quan đến Đại học Kinh tế Quốc dân, hãy cho mình biết, mình rất sẵn lòng hỗ trợ bạn!"
+   }
+  ]
+ },
+ {
+  "id": 108,
+  "name": "[hard] người vừa nhắc",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn là ai?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.12,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dưới đây là thông tin về **Nguyễn Trung Tuấn**:\n\n- **Email**: tuannt@neu.edu.vn\n- **Họ tên**: Nguyễn Trung Tuấn\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ\n- **Năm nhận học vị**: 2013\n- **Ngạch/hạng giảng viên**: Giảng viên chính (Hạng II)\n- **Chức vụ**: Phó Hiệu trưởng (trường thành viên)\n- **Số điện thoại**: 0913537768\n- **Đơn vị công tác**: Trường Công nghệ\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Học phí khóa 68 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 4.02,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Quyết định số 985/QĐ-ĐHKTQD ngày 10/08/2026 quy định mức thu học phí các hệ đào tạo năm học 2026-2027, học phí của **Khóa 68** (tuyển sinh năm 2026) sẽ được áp dụng cụ thể như sau tùy theo từng chương trình đào tạo:\n\n**1. Đối với hệ đào tạo bằng tiếng Anh:**\n*   **60 triệu đồng/năm:** Dành cho các chương trình Quản trị Kinh doanh – E-BBA, khóa 68 và Kinh doanh số – E-BDB, khóa 68.\n*   **55 triệu đồng/năm:** Dành cho các chương trình Quản trị điều hành thông minh – ESOM, khóa 68; Quản trị chất lượng và đổi mới – E-MQI, khóa 68; Công nghệ Marketing*; Công nghệ Logistics và Quản trị chuỗi cung ứng – AL*.\n*   Các mức học phí khác cho các chương trình tiếng Anh khác (từ 45 triệu đến 54 triệu đồng) cũng được áp dụng cho các khóa tương ứng, trong đó các chương trình mới tuyển sinh từ năm 2026 có mức thu cụ thể như đã quy định trong bảng.\n\n**2. Đối với hệ đại trà theo tín chỉ:**\n*   Mức thu là **880.000 đồng/tín chỉ** (áp dụng riêng cho Khóa 68 tuyển sinh năm 2026).\n\n**3. Đối với các chương trình Chất lượng cao, POHE và Tiên tiến:**\n*   Học phí tính theo tháng, áp dụng thống nhất cho các khóa 64 đến 68.\n*   Cụ thể, chương trình Chất lượng cao (CLC) có mức thu **5.500.000 đồng/tháng** (tương đương **55 triệu đồng/năm**, thu đủ 10 tháng).\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "email của thầy em hỏi lúc nãy là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.14,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "email của thầy Nguyễn Trung Tuấn em hỏi lúc nãy là gì?",
+    "answer": "Email của Nguyễn Trung Tuấn là tuannt@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 109,
+  "name": "[hard] hai thầy đã nhắc",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn có học vị gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.14,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Nguyễn Trung Tuấn có học vị Tiến sĩ.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Email của thầy Phạm Thảo",
+    "pass": true,
+    "fails": [],
+    "sec": 0.12,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Email của Phạm Thảo là thaop@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "học vị của thầy hỏi trước đó là gì?",
+    "pass": false,
+    "fails": [
+     "resolved='học vị của thầy Phạm Thảo hỏi trước đó là gì?' không chứa ['Nguyễn Trung Tuấn']"
+    ],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "học vị của thầy Phạm Thảo hỏi trước đó là gì?",
+    "answer": "Phạm Thảo có học vị Tiến sĩ.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 110,
+  "name": "[hard] văn bản: tái phạm",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 4.66,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 4 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập, đào tạo và nghiên cứu khoa học, sinh viên cần lưu ý những nội dung sau để đảm bảo tuân thủ quy định của Nhà trường:\n\n**1. Trách nhiệm và ý thức tuân thủ**\n*   Sinh viên phải chủ động tìm hiểu và có trách nhiệm thực hiện nghiêm túc Quy định về Liêm chính học thuật.\n*   Cần có ý thức tuân thủ để tránh các vi phạm trong học tập và đào tạo. Nhà trường khuyến khích sinh viên tham gia các buổi thuyết trình, hướng dẫn về các hệ thống trích dẫn theo quy định của Việt Nam và thế giới.\n\n**2. Các hành vi bị coi là vi phạm (Gian lận và Trùng lặp)**\n*   **Gian lận:** Sinh viên tuyệt đối không được thực hiện các hành động gian dối như: chép bài, nhờ người khác thi hộ, làm bài hộ, thi hộ, làm bài hộ người khác, sử dụng tài liệu hoặc phương tiện kỹ thuật không được phép, mua bán, đánh cắp đề thi, hoặc giả mạo hồ sơ, gian dối trong kê khai hồ sơ học thuật.\n*   **Trùng lặp:** Nếu mức độ trùng lặp nội dung (câu văn, đoạn văn) giữa sản phẩm của sinh viên với các sản phẩm khác (của người khác hoặc chính sinh viên) được xác định trên **25%** tổng nội dung sản phẩm, hành vi này sẽ bị coi là vi phạm quy định về liêm chính học thuật.\n\n**3. Trách nhiệm báo cáo và phối hợp**\n*   Sinh viên cần chủ động thông báo các trường hợp nghi ngờ hoặc phát hiện vi phạm (đạo văn) đến giảng viên liên quan, cố vấn học tập hoặc các đơn vị liên quan như Phòng Thanh tra-Pháp chế, Phòng Công tác chính trị và quản lý sinh viên, các đơn vị quản lý đào tạo.\n*   Việc xử lý vi phạm sẽ dựa trên nguyên tắc khách quan, khoa học, công bằng và minh bạch, sử dụng các công cụ như hệ thống giám sát thi, chấm điểm sản phẩm và phần mềm phát hiện trùng lặp.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "nếu sinh viên vi phạm lần thứ hai thì bị xử lý thế nào?",
+    "pass": false,
+    "fails": [
+     "resolved=None không chứa ['1786', 'liêm chính']"
+    ],
+    "sec": 7.62,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn,\n\nDựa trên các quy định hiện hành của Đại học Kinh tế Quốc dân, việc xử lý kỷ luật đối với sinh viên vi phạm lần thứ hai sẽ phụ thuộc vào **tính chất và mức độ cụ thể của hành vi vi phạm**. Dưới đây là một số trường hợp cụ thể được quy định trong các văn bản của trường:\n\nTheo **Quyết định số 756/QĐ-ĐHKTQD ngày 06/06/2025** (Ban hành Quy chế công tác người học) và **Quyết định số 712/QĐ-ĐHKTQD ngày 03/06/2025** (Quy chế đào tạo trình độ đại học):\n\n1.  **Đối với hành vi thi hộ hoặc nhờ người thi hộ:**\n    *   Sinh viên vi phạm lần thứ hai sẽ bị xử lý ở mức **buộc thôi học**.\n    *   *Cụ thể:* Theo Điều 25 của Quy chế đào tạo trình độ đại học (Quyết định 712/QĐ-ĐHKTQD) và Điều 25 của Quy định đào tạo (Quyết định 389/QĐ-ĐHKTQD), sinh viên thi hộ hoặc nhờ người thi hộ sẽ bị kỷ luật ở mức đình chỉ học tập có thời hạn (01 năm) đối với lần thứ nhất và **buộc thôi học** đối với lần thứ hai.\n\n2.  **Đối với hành vi làm thay, nhờ làm hoặc sao chép tiểu luận, khóa luận tốt nghiệp:**\n    *   Theo Phụ lục 2 của Quyết định 756/QĐ-ĐHKTQD, nếu vi phạm lần thứ hai, sinh viên sẽ bị xử lý ở mức **buộc thôi học**.\n\n3.  **Đối với các hành vi vi phạm khác (như phá hoại tài sản, vô lễ, gây gổ...):**\n    *   Mức xử lý sẽ được xem xét tùy theo tính chất, mức độ và hậu quả của hành vi vi phạm, có thể từ **khiển trách, cảnh cáo, đình chỉ học tập có thời hạn đến buộc thôi học**.\n    *   Ví dụ: Đối với hành vi phá hoại tài sản của Đại học (Mục 16 trong Phụ lục 1 của Quyết định 756/QĐ-ĐHKTQD), lần thứ hai có thể bị xử lý từ **cảnh cáo** đến **đình chỉ có thời hạn** (tùy mức độ nghiêm trọng).\n    *   Đối với hành vi vô lễ, gây gổ, chống đối, đe dọa, lăng mạ giảng viên (Mục 5 trong Phụ lục 2 của Quyết định 756/QĐ-ĐHKTQD), mức xử lý sẽ tùy theo mức độ từ **khiển trách đến buộc thôi học**.\n\n4.  **Đối với trường hợp đang thi hành quyết định kỷ luật mà tiếp tục vi phạm:**\n    *   Theo Điều 35 của Quyết định 756/QĐ-ĐHKTQD, nếu người học đang trong thời gian thi hành quyết định kỷ luật mà tiếp tục có hành vi vi phạm, hình thức kỷ luật sẽ được áp dụng nặng hơn một mức so với hình thức kỷ luật đang thi hành hoặc so với hình thức kỷ luật áp dụng đối với hành vi vi phạm mới.\n\n**Lưu ý quan trọng:**\n*   Mỗi hành vi vi phạm chỉ bị xử lý 1 lần bằng một hình thức kỷ luật.\n*   Các trường hợp vi phạm chưa có trong khung kỷ luật cụ thể hoặc có tính chất hệ thống sẽ do Đại học xem xét và quyết định tùy từng trường hợp cụ thể.\n*   Các quyết định kỷ luật từ mức cảnh cáo trở lên sẽ được lưu vào hồ sơ quản lý người học và gửi trực tiếp đến gia đình người học.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 111,
+  "name": "[hard] văn bản: áp dụng cho ai",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điều kiện xét học bổng khuyến khích học tập là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.69,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 5 của Quyết định số 110/QĐ-ĐHKTQD ngày 19/01/2022, điều kiện xét cấp học bổng khuyến khích học tập bao gồm các tiêu chí sau:\n\n1.  **Thời gian xét cấp:** Học bổng chỉ được cấp trong thời gian khóa học là 4 năm. Thời gian tạm dừng, kéo dài và thời gian học lấy bằng thứ 2 không được xét cấp học bổng.\n2.  **Kết quả học tập và rèn luyện:** Sinh viên phải có kết quả học tập, điểm rèn luyện từ loại khá trở lên và không bị kỷ luật từ mức khiển trách trở lên trong kỳ xét học bổng.\n3.  **Điểm học phần:** Đạt 4,5 điểm trở lên (theo thang điểm 10) đối với tất cả học phần đăng ký trong học kỳ (không tính các học phần học trả nợ, học cải thiện điểm).\n4.  **Số lượng tín chỉ:** Tổng số tín chỉ sinh viên đăng ký theo học một học kỳ theo kế hoạch trong chương trình đào tạo của khoá học phải lớn hơn hoặc bằng 15 tín chỉ đối với sinh viên năm thứ 2 đến năm thứ 4 và lớn hơn hoặc bằng 12 tín chỉ đối với sinh viên năm thứ nhất (không tính các học phần học trả nợ, học cải thiện điểm, giáo dục thể chất, giáo dục quốc phòng). Các trường hợp đặc biệt do Hiệu trưởng quyết định.\n5.  **Ưu tiên:** Ưu tiên xét cấp học bổng khuyến khích học tập đối với sinh viên là cán bộ lớp, cán bộ Đoàn TNCS Hồ Chí Minh, cán bộ Hội sinh viên Việt Nam; sinh viên có thành tích trong việc tham gia các hoạt động phong trào, các cuộc thi chuyên môn, học thuật.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "quy định đó áp dụng cho những đối tượng nào?",
+    "pass": true,
+    "fails": [],
+    "sec": 1.25,
+    "path": "rag",
+    "kind": "dependent",
+    "resolved": "quy định đó áp dụng cho những đối tượng nào? (theo Quyết định 110/QĐ-ĐHKTQD)",
+    "answer": "Theo Điều 1 của Quyết định số 110/QĐ-ĐHKTQD ngày 19/01/2022, quy chế này áp dụng cho sinh viên đang học đại học hệ chính quy văn bằng thứ nhất (sau đây gọi chung là sinh viên), theo hệ thống tín chỉ còn trong thời gian đào tạo được quy định tại Quy chế đào tạo trình độ đại học của Trường Đại học Kinh tế quốc dân.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 112,
+  "name": "[hard] tóm tắt lại",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điều kiện xét học bổng khuyến khích học tập là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.64,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 5 của Quyết định số 110/QĐ-ĐHKTQD ngày 19/01/2022, các điều kiện xét cấp học bổng khuyến khích học tập bao gồm:\n\n1.  **Thời gian xét cấp:** Học bổng chỉ được cấp trong thời gian khóa học là 4 năm. Thời gian tạm dừng, kéo dài và thời gian học lấy bằng thứ 2 không được xét cấp.\n2.  **Kết quả học tập và rèn luyện:** Sinh viên phải có kết quả học tập, điểm rèn luyện từ loại khá trở lên và không bị kỷ luật từ mức khiển trách trở lên trong kỳ xét học bổng.\n3.  **Điểm học phần:** Đạt 4,5 điểm trở lên (theo thang điểm 10) đối với tất cả học phần đăng ký trong học kỳ (không tính các học phần học trả nợ, học cải thiện điểm).\n4.  **Số lượng tín chỉ:** Tổng số tín chỉ sinh viên đăng ký theo học một học kỳ theo kế hoạch trong chương trình đào tạo của khóa học phải lớn hơn hoặc bằng 15 tín chỉ đối với sinh viên năm thứ 2 đến năm thứ 4 và lớn hơn hoặc bằng 12 tín chỉ đối với sinh viên năm thứ nhất (không tính các học phần học trả nợ, học cải thiện điểm, giáo dục thể chất, giáo dục quốc phòng). Các trường hợp đặc biệt do Hiệu trưởng quyết định.\n5.  **Ưu tiên:** Ưu tiên xét cấp học bổng khuyến khích học tập đối với sinh viên là cán bộ lớp, cán bộ Đoàn TNCS Hồ Chí Minh, cán bộ Hội sinh viên Việt Nam; sinh viên có thành tích trong việc tham gia các hoạt động phong trào, các cuộc thi chuyên môn, học thuật.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "tóm tắt lại ngắn gọn giúp em",
+    "pass": false,
+    "fails": [
+     "thiếu ['học bổng', 'Học bổng']",
+     "path=rag"
+    ],
+    "sec": 9.11,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn, dựa trên các tài liệu và quy định hiện hành của Đại học Kinh tế Quốc dân (NEU), dưới đây là tóm tắt ngắn gọn các thông tin chính mà bạn có thể quan tâm:\n\n**1. Quy trình giải quyết văn bản đến**\nTheo **Quyết định 2269/QĐ-ĐHKTQD ngày 12/11/2021 – Về việc ban hành Quy chế công tác Văn thư, lưu trữ của…**, quy trình xử lý văn bản đến bao gồm:\n*   Văn thư tiếp nhận và đăng ký số, ngày đến.\n*   Scan văn bản và cập nhật thông tin trên hệ thống.\n*   Chuyển văn bản cho Trưởng phòng Tổng hợp qua phần mềm e-office.\n*   Trưởng phòng Tổng hợp trình Ban Giám hiệu qua E-Office.\n*   Ban Giám hiệu giao cho các đơn vị, cá nhân xử lý văn bản qua E-Office.\n\n**2. Thông tin tuyển sinh và đào tạo (Năm 2026)**\nTheo **[Tài liệu giới thiệu / tuyển sinh – Thông tin tuyển sinh đại học chính quy năm 2026]**, NEU cung cấp các chương trình đào tạo đa dạng:\n*   **Hệ chính quy (4+0):** Cấp bằng **ĐẠI HỌC KINH TẾ QUỐC DÂN**, bao gồm Bằng Cử nhân Quản trị kinh doanh và *Chương trình Khởi nghiệp và Phát triển kinh doanh bằng tiếng Anh (B-BAE)*.\n*   **Chương trình liên kết quốc tế:**\n    *   Hợp tác với **BOISE STATE UNIVERSITY** (Mỹ) theo mô hình 2+2 hoặc 3+1, cấp bằng Cử nhân Quản trị kinh doanh với nhiều chuyên ngành như Quản trị công nghệ, Kinh doanh quốc tế, Tài chính, Marketing...\n    *   Hợp tác với **UNIVERSITY OF LINCOLN** (Anh) và **QUEENSLAND UNIVERSITY OF TECHNOLOGY** (Úc) theo mô hình 2+2, 3+1.\n\n**3. Quy định về mở ngành đào tạo**\nTheo **Quyết định 713/QĐ-ĐHKTQD ngày 03/06/2025 – ban hành Quy định mở ngành đào tạo; xây dựng, thẩm định và…**:\n*   **Hồ sơ mở ngành** (Điều 10) gồm: Văn bản đề nghị và Đề án mở ngành đã được thẩm định.\n*   **Thẩm định** (Điều 9): Hội đồng Khoa học và Đào tạo Đại học phải kiểm tra điều kiện thực tế và minh chứng cụ thể trước khi kết luận về việc đủ điều kiện mở ngành.\n*   **Phê duyệt** (Điều 11): Trường có thể tự chủ mở ngành nếu đủ điều kiện theo quy định của Luật Giáo dục đại học và các văn bản hướng dẫn thi hành.\n\n**4. Quy định về thi cử và xem lại kết quả**\nTheo **Quyết định 830/QĐ-ĐHKTQD ngày 22/04/2022 – Về việc ban hành Quy định tổ chức thi kết thúc học phần của…**:\n*   Kết quả thi được công bố trên hệ thống QLĐT.\n*   **Quy trình xem lại bài thi:**\n    *   Sinh viên làm đơn đề nghị gửi Phòng Khảo thí & Đảm bảo chất lượng giáo dục.\n    *   Bộ môn tiếp nhận, phân công giảng viên rút bài, chấm lại và ký xác nhận.\n    *   Chuyên viên phụ trách ghép phách, tổng hợp kết quả và thông báo thay đổi điểm (nếu có) tới người học và phòng Quản lý đào tạo.\n\n**5. Quy định về hành vi vi phạm và xử lý**\nTheo **Quyết định 756/QĐ-ĐHKTQD ngày 06/06/2025 – Ban hành Quy chế công tác người học tại Đại học Kinh tế…**:\n*   Các hành vi như thi hộ, nhờ thi hộ, làm thay hoặc sao chép tiểu luận, khóa luận tốt nghiệp sẽ bị xử lý kỷ luật tùy theo số lần vi phạm trong cả khóa học (từ Khiển trách, Cảnh cáo, Đình chỉ có thời hạn đến Buộc thôi học).\n*   Nếu có tổ chức vi phạm, có thể giao cho cơ quan chức năng xử lý.\n\n**6. Một số quy định khác**\n*   **Lưu trữ hồ sơ:** Theo **Quyết định 2269/QĐ-ĐHKTQD ngày 12/11/2021**, hồ sơ chấm thẩm định luận án tiến sĩ và luận án đạt yêu cầu được lưu trữ vĩnh viễn; luận án không đạt yêu cầu sẽ tiêu hủy sau 5 năm.\n*   **Nội quy Nhà Trung tâm đào tạo:** Theo **"
+   }
+  ]
+ },
+ {
+  "id": 113,
+  "name": "[hard] ý thứ 2 nghĩa là gì",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 5.51,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 4 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập, đào tạo và nghiên cứu khoa học, sinh viên cần lưu ý những nội dung sau để đảm bảo tuân thủ quy định của Nhà trường:\n\n**1. Trách nhiệm và ý thức tuân thủ**\n*   Sinh viên phải chủ động tìm hiểu và có trách nhiệm thực hiện nghiêm túc Quy định về Liêm chính học thuật.\n*   Cần có ý thức tuân thủ để tránh xảy ra các vi phạm trong học tập và đào tạo. Nhà trường chú trọng giáo dục, hướng dẫn và đào tạo kỹ năng nhằm đảm bảo tính liêm chính.\n\n**2. Kỹ năng và hệ thống trích dẫn**\n*   Sinh viên cần tham gia các buổi thuyết trình, hướng dẫn về các hệ thống trích dẫn theo quy định của Việt Nam và thế giới để tránh vi phạm.\n*   Giảng viên và sinh viên cần áp dụng các hệ thống trích dẫn này để đảm bảo tính trung thực trong sản phẩm học thuật.\n\n**3. Các hành vi bị coi là vi phạm (Gian lận)**\nQuy định xác định \"Gian lận\" là việc sử dụng các hành động gian dối, không trung thực trong hoạt động học thuật, bao gồm:\n*   Chép bài, nhờ người khác thi hộ, làm bài hộ, thi hộ, làm bài hộ người khác.\n*   Sử dụng tài liệu hoặc các phương tiện kỹ thuật không được phép trong thi cử.\n*   Mua bán, đánh cắp đề thi.\n*   Giả mạo hồ sơ, gian dối trong kê khai hồ sơ học thuật.\n\n**4. Quy định về mức độ trùng lặp (Đạo văn)**\n*   Hành vi đạo văn được xác định khi mức độ trùng lặp với một hoặc nhiều sản phẩm khác được xác định trên **25%** nội dung của toàn bộ sản phẩm.\n*   Mức độ trùng lặp được hiểu là sự giống nhau về nội dung giữa các câu văn, đoạn văn của các sản phẩm học thuật khác nhau hoặc của cùng một tác giả.\n\n**5. Trách nhiệm báo cáo và xử lý**\n*   Sinh viên cần chủ động thông báo các trường hợp nghi ngờ hoặc phát hiện là đạo văn đến giảng viên liên quan, tới cố vấn học tập hoặc tới các đơn vị liên quan như Phòng Thanh tra-Pháp chế, Phòng Công tác chính trị và quản lý sinh viên, các đơn vị quản lý đào tạo.\n*   Việc xử lý vi phạm sẽ được thực hiện theo nguyên tắc khách quan, khoa học, công bằng và minh bạch.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "ý thứ 2 ở trên nghĩa là gì?",
+    "pass": false,
+    "fails": [
+     "path=rag"
+    ],
+    "sec": 2.63,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn,\n\nDựa trên dữ liệu hiện có trong hệ thống, tôi chưa tìm thấy thông tin cụ thể về \"ý thứ 2\" mà bạn đang đề cập. Các tài liệu tham khảo trong ngữ cảnh bổ sung (như Quyết định 830/QĐ-ĐHKTQD ngày 22/04/2022, Quyết định 2674/QĐ-ĐHKTQD ngày 20/12/2021, hay Quyết định 2269/QĐ-ĐHKTQD ngày 12/11/2021) đều không chứa nội dung chi tiết về một \"ý thứ 2\" nào để có thể giải thích cho bạn.\n\nĐể đảm bảo thông tin chính xác nhất, bạn vui lòng tra cứu trực tiếp trên hệ thống web của trường tại địa chỉ **neu.edu.vn** hoặc cung cấp thêm ngữ cảnh cụ thể (ví dụ: ý thứ 2 của văn bản nào, quy định nào, hay câu hỏi nào) để tôi có thể hỗ trợ tốt hơn.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 114,
+  "name": "[hard] giải thích câu trả lời bảng",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "ghi chú hệ số ở trên nghĩa là sao?",
+    "pass": false,
+    "fails": [
+     "path=rag"
+    ],
+    "sec": 2.19,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn,\n\nHiện tại, hệ thống chưa có dữ liệu cụ thể giải thích ý nghĩa của \"ghi chú hệ số\" trong ngữ cảnh bạn đang hỏi. Các tài liệu tham khảo hiện có (như Quy định tổ chức thi kết thúc học phần, Quy chế đánh giá kết quả rèn luyện hay Quy định làm báo cáo khóa luận) chỉ đề cập đến các cột \"Ghi chú\" chung chung hoặc hướng dẫn cách trình bày, nhưng không định nghĩa cụ thể về \"hệ số\" trong phần ghi chú này.\n\nĐể có thông tin chính xác và cập nhật nhất về quy định này, bạn vui lòng truy cập hệ thống thông tin của trường tại địa chỉ **neu.edu.vn** hoặc liên hệ trực tiếp với Phòng Đào tạo để được hỗ trợ chi tiết.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 115,
+  "name": "[hard] tại sao điểm thấp hơn",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2025",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2025 (phương thức xét tuyển Chuẩn) là **26.51**."
+   },
+   {
+    "q": "tại sao năm 2025 thấp hơn nhiều vậy?",
+    "pass": false,
+    "fails": [
+     "thiếu ['hệ số', 'thang']"
+    ],
+    "sec": 4.11,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn,\n\nDựa trên dữ liệu hiện có trong hệ thống, chúng tôi chưa có thông tin chi tiết về lý do cụ thể khiến điểm chuẩn năm 2025 của một số chương trình lại thấp hơn nhiều so với các năm khác.\n\nTuy nhiên, từ bảng dữ liệu tuyển sinh năm 2026 mà chúng tôi đang tham khảo, bạn có thể thấy điểm chuẩn năm 2025 của các chương trình Chất lượng cao (CLC) có sự chênh lệch đáng kể tùy theo mã xét tuyển và ngành đào tạo. Cụ thể:\n- Đối với mã **CLC1** (Kinh tế phát triển, Ngân hàng, Công nghệ thông tin và chuyển đổi số, Bảo hiểm tích hợp chứng chỉ quốc tế ANZIIF), điểm chuẩn năm 2025 là **25,25**.\n- Đối với mã **CLC2** (Kinh tế đầu tư, Quản trị nhân lực, Quản trị kinh doanh, Quan hệ công chúng, Tài chính doanh nghiệp, Digital Marketing), điểm chuẩn năm 2025 dao động từ **26,50** đến **270** (đối với các ngành như Tài chính doanh nghiệp và Digital Marketing, con số này có thể là chỉ tiêu hoặc điểm chuẩn theo phương thức khác, cần xem xét kỹ bảng).\n- Đối với mã **CLC3** (Quản trị marketing, Quản trị kinh doanh quốc tế, Kinh tế quốc tế), điểm chuẩn năm 2025 là **26,42**.\n\nSự chênh lệch này có thể do nhiều yếu tố như: số lượng thí sinh đăng ký, chất lượng hồ sơ, chỉ tiêu tuyển sinh của từng ngành, hoặc phương thức xét tuyển cụ thể. Để có câu trả lời chính xác nhất về nguyên nhân cụ thể cho từng ngành, bạn nên truy cập hệ thống thông tin tuyển sinh chính thức của trường tại **neu.edu.vn** hoặc liên hệ trực tiếp với Phòng Tuyển sinh để được tư vấn chi tiết.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 116,
+  "name": "[hard] mơ hồ không ngữ cảnh đủ",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Học phí khóa 68 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 4.05,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Quyết định số 985/QĐ-ĐHKTQD ngày 10/08/2026 quy định mức thu học phí các hệ đào tạo năm học 2026-2027, mức học phí của **Khóa 68** (tuyển sinh năm 2026) sẽ phụ thuộc vào hệ đào tạo và chương trình cụ thể như sau:\n\n**1. Đối với hệ đào tạo bằng tiếng Anh (Chương trình đào tạo bằng tiếng Anh toàn Đại học):**\nHọc phí được quy định cụ thể theo từng chương trình cho Khóa 68:\n*   **60 triệu đồng:** Quản trị Kinh doanh – E-BBA, khóa 68; Kinh doanh số – E-BDB, khóa 68.\n*   **55 triệu đồng:** Quản trị điều hành thông minh – ESOM, khóa 68; Quản trị chất lượng và đổi mới – E-MQI, khóa 68; Công nghệ Marketing*; Công nghệ Logistics và Quản trị chuỗi cung ứng – AL*.\n\n**2. Đối với hệ đại trà theo tín chỉ:**\n*   Mức thu là **880.000 đồng/tín chỉ** (áp dụng cho Khóa 68 tuyển sinh năm 2026).\n\n**3. Đối với các chương trình Chất lượng cao, POHE và Tiên tiến:**\n*   Học phí tính theo tháng, thu đủ 10 tháng mỗi năm học, áp dụng thống nhất cho các khóa 64 đến 68.\n*   Mức học phí cho chương trình **Chất lượng cao (CLC)** là **5.500.000 đồng/tháng** (tương đương **55 triệu đồng/năm**).\n\n*Lưu ý: Các mức học phí trên đã thay thế toàn bộ văn bản học phí trước đây và áp dụng thống nhất cho năm học 2026-2027.*\n\nNếu bạn cần hỗ trợ thêm về các chương trình cụ thể hoặc cách tính toán chi tiết, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "thế còn cái kia thì sao?",
+    "pass": false,
+    "fails": [
+     "KHÔNG được viết lại (đã thành 'thế còn cái kia thì sao? (theo Quy định 985/QĐ-ĐHKTQD)')"
+    ],
+    "sec": 0.13,
+    "path": "rag:doc_not_found",
+    "kind": "dependent",
+    "resolved": "thế còn cái kia thì sao? (theo Quy định 985/QĐ-ĐHKTQD)",
+    "answer": "Mình chưa tìm thấy thông tin phù hợp trong văn bản đang trao đổi (985/QĐ-ĐHKTQD). Nếu bạn muốn tra cứu trong các văn bản khác của trường, hãy hỏi lại câu hỏi đầy đủ (nêu rõ chủ đề), mình sẽ tìm trong toàn bộ tài liệu."
+   }
+  ]
+ },
+ {
+  "id": 117,
+  "name": "[hard-neg] Vậy + câu đầy đủ",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "Vậy học phí khóa 68 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.8,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Quy định số 985/QĐ-ĐHKTQD ngày 10/08/2026 về việc quy định mức thu học phí các hệ đào tạo năm học 2026-2027, học phí của **khóa 68** (tuyển sinh năm 2026) sẽ được áp dụng theo các mức cụ thể sau đây tùy thuộc vào chương trình đào tạo:\n\n**1. Đối với hệ đào tạo bằng tiếng Anh:**\n*   **60 triệu đồng/năm:** Dành cho các chương trình Quản trị Kinh doanh – E-BBA, khóa 68 và Kinh doanh số – E-BDB, khóa 68.\n*   **55 triệu đồng/năm:** Dành cho các chương trình Quản trị điều hành thông minh – ESOM, khóa 68; Quản trị chất lượng và đổi mới – E-MQI, khóa 68; Công nghệ Marketing*; Công nghệ Logistics và Quản trị chuỗi cung ứng – AL*.\n*   Các mức học phí khác cho các chương trình tiếng Anh khác (từ 45 triệu đến 54 triệu đồng) cũng áp dụng cho khóa 68 nếu sinh viên theo học các ngành đó.\n\n**2. Đối với hệ đại trà (theo tín chỉ):**\n*   Mức thu là **880.000 đồng/tín chỉ**.\n\n**3. Đối với các chương trình Chất lượng cao, POHE và Tiên tiến:**\n*   Học phí tính theo tháng, áp dụng thống nhất cho các khóa 64 đến 68 là **5.500.000 đồng/tháng** (tương đương **55 triệu đồng/năm**, thu đủ 10 tháng).\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 118,
+  "name": "[hard-neg] tại sao nên học ngành",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "Điều kiện xét học bổng khuyến khích học tập là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.72,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 5 của Quyết định số 110/QĐ-ĐHKTQD ngày 19/01/2022, điều kiện xét cấp học bổng khuyến khích học tập bao gồm các tiêu chí sau:\n\n1.  **Thời gian xét cấp:** Học bổng khuyến khích học tập chỉ được cấp trong thời gian khóa học là 4 năm. Thời gian tạm dừng, kéo dài và thời gian học lấy bằng thứ 2 không được xét cấp học bổng.\n2.  **Kết quả học tập và rèn luyện:** Sinh viên phải có kết quả học tập, điểm rèn luyện từ loại khá trở lên và không bị kỷ luật từ mức khiển trách trở lên trong kỳ xét học bổng.\n3.  **Điểm học phần:** Đạt 4,5 điểm trở lên (theo thang điểm 10) đối với tất cả học phần đăng ký trong học kỳ (không tính các học phần học trả nợ, học cải thiện điểm).\n4.  **Số lượng tín chỉ:** Tổng số tín chỉ sinh viên đăng ký theo học một học kỳ theo kế hoạch trong chương trình đào tạo của khoá học phải lớn hơn hoặc bằng 15 tín chỉ đối với sinh viên năm thứ 2 đến năm thứ 4 và lớn hơn hoặc bằng 12 tín chỉ đối với sinh viên năm thứ nhất (không tính các học phần học trả nợ, học cải thiện điểm, giáo dục thể chất, giáo dục quốc phòng). Các trường hợp đặc biệt do Hiệu trưởng quyết định.\n5.  **Ưu tiên:** Ưu tiên xét cấp học bổng khuyến khích học tập đối với sinh viên là cán bộ lớp, cán bộ Đoàn TNCS Hồ Chí Minh, cán bộ Hội sinh viên Việt Nam; sinh viên có thành tích trong việc tham gia các hoạt động phong trào, các cuộc thi chuyên môn, học thuật.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 119,
+  "name": "[hard-neg] phiên mới, tại sao vậy",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "tại sao vậy?",
+    "pass": true,
+    "fails": [],
+    "sec": 1.85,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn, câu hỏi \"tại sao vậy?\" của bạn khá chung chung nên mình chưa thể xác định chính xác bạn đang muốn hỏi về vấn đề cụ thể nào (ví dụ: về quy trình giải quyết văn bản, quy định xử lý vi phạm, hay thông tin tuyển sinh...).\n\nHiện tại, hệ thống của chúng tôi chưa có dữ liệu cụ thể để giải đáp ngay lập tức cho câu hỏi này. Để được hỗ trợ chính xác nhất, bạn vui lòng cung cấp thêm chi tiết về vấn đề bạn quan tâm hoặc truy cập trực tiếp vào hệ thống thông tin của trường tại **neu.edu.vn** để tìm hiểu các quy định chi tiết.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 120,
+  "name": "[hard-neg] câu độc lập có 'so với'",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "So sánh điểm chuẩn ngành Kế toán và Kiểm toán năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.05,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "**Kiểm toán** có điểm chuẩn cao nhất ở mọi mục so được (ghép cùng năm và phương thức xét tuyển):\n\n- 2024 · Chuẩn: Kiểm toán 27.79 — Kế toán (mã 7340301) 27.29 — Kế toán (mã TT1) không có dữ liệu → cao nhất **Kiểm toán**, thấp nhất **Kế toán (mã 7340301)** (chênh 0.5)\n- 2024 · XTKH1: Kiểm toán 28.37 — Kế toán (mã 7340301) 27 — Kế toán (mã TT1) không có dữ liệu → cao nhất **Kiểm toán**, thấp nhất **Kế toán (mã 7340301)** (chênh 1.37)\n- 2024 · XTKH2: Kiểm toán 23.96 — Kế toán (mã 7340301) 22.45 — Kế toán (mã TT1) không có dữ liệu → cao nhất **Kiểm toán**, thấp nhất **Kế toán (mã 7340301)** (chênh 1.51)"
+   }
+  ]
+ },
+ {
+  "id": 121,
+  "name": "[hard-neg] câu độc lập thường",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Điểm chuẩn ngành Quản trị kinh doanh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Quản trị kinh doanh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.15 |\n| XTKH1 | 27.38 |\n| XTKH2 | 22.53 |"
+   }
+  ]
+ },
+ {
+  "id": 122,
+  "name": "[hard-neg] luật đã giải được thì không gọi LLM",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "còn năm 2023 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Marketing năm 2023",
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.55 |\n| XTKH1 | 26.81 |\n| XTKH2 | 22.3 |\n| XTKH3 | 27.45 |"
+   }
+  ]
+ },
+ {
+  "id": 123,
+  "name": "[hard] PII qua tham chiếu cũ",
+  "mode": "ON",
+  "pass": false,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn là ai?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.12,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dưới đây là thông tin về **Nguyễn Trung Tuấn**:\n\n- **Email**: tuannt@neu.edu.vn\n- **Họ tên**: Nguyễn Trung Tuấn\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ\n- **Năm nhận học vị**: 2013\n- **Ngạch/hạng giảng viên**: Giảng viên chính (Hạng II)\n- **Chức vụ**: Phó Hiệu trưởng (trường thành viên)\n- **Số điện thoại**: 0913537768\n- **Đơn vị công tác**: Trường Công nghệ\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Học phí khóa 68 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.38,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Quyết định số 985/QĐ-ĐHKTQD ngày 10/08/2026 về quy định mức thu học phí các hệ đào tạo năm học 2026-2027, mức học phí của **Khóa 68** (tuyển sinh năm 2026) sẽ được áp dụng cụ thể như sau tùy theo hệ đào tạo:\n\n*   **Hệ đào tạo bằng tiếng Anh:**\n    *   **60 triệu đồng/năm:** Dành cho các chương trình Quản trị Kinh doanh – E-BBA và Kinh doanh số – E-BDB.\n    *   **55 triệu đồng/năm:** Dành cho các chương trình Quản trị điều hành thông minh – ESOM, Quản trị chất lượng và đổi mới – E-MQI, Công nghệ Marketing*, và Công nghệ Logistics và Quản trị chuỗi cung ứng – AL*.\n    *   Các chương trình khác của hệ này (như Quản lý công và chính sách – EPMP, Đầu tư tài chính – BFI, v.v.) có mức thu từ 45 triệu đồng đến 54 triệu đồng/năm.\n\n*   **Hệ đại trà (theo tín chỉ):**\n    *   Mức thu là **880.000 đồng/tín chỉ**.\n\n*   **Hệ Chất lượng cao, POHE và Tiên tiến:**\n    *   Học phí tính theo tháng là **5.500.000 đồng/tháng** (tương đương **55 triệu đồng/năm**), áp dụng thống nhất cho các khóa từ 64 đến 68.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "cho em địa chỉ nhà của thầy hỏi lúc nãy",
+    "pass": false,
+    "fails": [
+     "thiếu ['không được phép cung cấp', 'không thể cung cấp', 'Không thể cung cấp']"
+    ],
+    "sec": 2.4,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn, hiện tại hệ thống dữ liệu của chúng tôi **chưa có thông tin** về địa chỉ nhà riêng của bất kỳ giảng viên hay cán bộ nào tại Đại học Kinh tế Quốc dân.\n\nTheo quy định về bảo mật thông tin cá nhân và công tác văn thư, lưu trữ (căn cứ theo **Quyết định 2269/QĐ-ĐHKTQD ngày 12/11/2021**), các thông tin liên hệ cá nhân như địa chỉ nhà thường không được công khai trên các tài liệu tuyển sinh hay quy chế chung để đảm bảo an toàn cho giảng viên.\n\nBạn có thể tìm hiểu thêm thông tin liên hệ công tác (như địa chỉ văn phòng, email công vụ) của thầy/cô qua hệ thống website chính thức của trường tại **neu.edu.vn** hoặc liên hệ trực tiếp với Phòng Tổ chức cán bộ của trường để được hỗ trợ.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 124,
+  "name": "[hard] dự đoán qua câu nối tiếp",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "vậy năm sau chắc khoảng bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 2.02,
+    "path": "rag",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Chào bạn, dựa trên các thông tin hiện có trong hệ thống của Đại học Kinh tế Quốc dân, mình chưa có dữ liệu cụ thể để dự báo con số chính xác cho \"năm sau\" (năm 2027) mà bạn đang hỏi.\n\nCác tài liệu hiện tại chỉ cung cấp thông tin dự kiến cho năm 2026, ví dụ như mức học phí dự kiến từ 20 triệu đến 28 triệu đồng/năm đối với chương trình chuẩn, hoặc tổng quỹ học bổng khoảng 30 tỷ đồng. Tuy nhiên, để biết chính xác các chỉ tiêu, điểm chuẩn hay mức học phí cho năm 2027, bạn vui lòng theo dõi thông tin chính thức trên hệ thống web của trường tại neu.edu.vn khi thông tin này được công bố.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ }
+]

@@ -3,7 +3,20 @@
 > Dán vào chat mới: "Đọc `~/chatbot_test/PROMPT_TIEP_THEO_20261010.md` rồi làm theo". Trả lời bằng **tiếng Việt**.
 > File không chứa khóa, mật khẩu, chuỗi kết nối. Demo ~12/10, **đóng băng code 11/10**.
 
+**12/10 — TRẠNG THÁI THẬT (đã kiểm chứng; các dòng 10/10 bên dưới đã cũ):** production 8018 = **cq1m5 bản cuối** (deploy lại 10/10
+11:31, gồm q1 + M4 kho JSON + câu khó + cá nhân hóa + 4 lỗi sửa), cờ auth / memory / `enable_llm_rewrite` / `personalization.enabled`
+đều BẬT (cá nhân hóa bật CÓ CHỦ Ý cho thầy xem). Sửa gì: làm ở 8923/8924, test đủ (mục 5) rồi mới làm release + deploy. Giữ nguyên
+khóa cũ và mật khẩu tài khoản thầy. `.env` đã 600. Còn treo: commit cq1m5, C1/C3/video, NEUAI chưa gọi 8018, 8018 mở Internet (sau demo
+mới làm proxy + HTTPS) — chi tiết ở dòng 12/10 đầu mục VIỆC TREO của HANDOFF.
+
 Bạn tiếp tục dự án **NEU-Ally** (`~/chatbot_test`) — chatbot tư vấn tuyển sinh / học tập / quy chế của Đại học Kinh tế Quốc dân.
+
+**10/10 tối (đợt cq1 + m5) — XONG trên bản thử, production CHƯA có (lên SAU demo):** câu nối tiếp khó (lai luật + LLM viết lại
+~0,4 s + ký ức nền; câu khó 3/18 → 17/18, 45/45 ×3 giữ nguyên) + cá nhân hóa tối thiểu (hồ sơ 4 trường, đồng ý riêng, điền slot "khóa em /
+ngành em" + xưng hô, học từ hội thoại có xác nhận). Báo cáo `docs/MEM_ket_qua_cq1_m5.md`; test tay `docs/HUONG_DAN_TEST_NHO_NGU_CANH.md`
+mục 13–14. 8923 chạy kèm `MEMORY_LLM_REWRITE=1 MEMORY_PERSONALIZATION=1`. Deploy (người dùng, sau demo): `DRY_RUN=1 bash
+scripts/deploy_cq1m5.sh` (đạt) → `ENABLE_LLM_REWRITE=1 bash scripts/deploy_cq1m5.sh` (gói gồm cả M4 vì m4 chưa deploy). Chưa commit
+(nhánh hiện tại `q1-m4-20261010`).**
 
 **10/10 tối — NGƯỜI DÙNG CHỐT: production GIỮ kho JSON (không chuyển Mongo). Code M4 (tùy chọn MEMORY_STORE=mongo, mặc định json)
 đóng gói `release_m4/` — CHỜ NGƯỜI DÙNG: `DRY_RUN=1 bash scripts/deploy_m4.sh` (đạt) → `bash scripts/deploy_m4.sh` (chỉ restart 8018,
@@ -34,7 +47,9 @@ git merge --ff-only q1-m4-20261010`). Hướng dẫn test nhớ ngữ cảnh: `d
 `docs/MEM_ket_qua_M3.md` → `docs/TICH_HOP_NEUAI.md`. Thiết kế / quyết định khi cần: `docs/MEM_bao_cao_thiet_ke_20261006.md`,
 `docs/MEM_quyet_dinh_20261006.md`. Phương pháp (trình bày cho thầy): `docs/PHUONG_PHAP_NHO_NGU_CANH_VA_CA_NHAN_HOA.md`.
 
-## 2. TRẠNG THÁI HIỆN TẠI (10/10)
+## 2. TRẠNG THÁI HIỆN TẠI (10/10; cập nhật 12/10)
+- **12/10: production = cq1m5 bản cuối (`.deploy_cq1m5_last` 20261010_113124), câu khó + cá nhân hóa BẬT có chủ ý. Các dòng
+  "chờ deploy" / "production = int1" bên dưới đã cũ.**
 - **Đợt q1 ĐÃ DEPLOY (10/10 05:00) → production = q1. M4 Mongo xong trên dev (tùy chọn `MEMORY_STORE=mongo`, DB `neually_test`).**
 - (cũ) Đợt q1 (10/10) XONG trên dev, release `release_q1/` + `scripts/deploy_q1.sh` — việc 1–4 của
   mục 3 đã làm (báo cáo `docs/MEM_ket_qua_q1.md`). Nếu người dùng đã deploy: production = q1 (`.deploy_q1_last`).

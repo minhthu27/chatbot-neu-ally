@@ -2497,9 +2497,9 @@ def synthesize_answer(structured_answer: str, rag_hits: list, question: str) -> 
         context_text = "(không có)"
     _set_trace(rag_context_chars=len(context_text))
     structured_text = structured_answer if structured_answer else "(không có, chỉ dựa vào ngữ cảnh bổ sung nếu có)"
-    messages = SYNTH_PROMPT.format_messages(
+    messages = _pz_with_line(SYNTH_PROMPT.format_messages(          # [m5] + dòng xưng hô (nếu có hồ sơ + đồng ý)
         question=question, structured=structured_text, context=context_text, today=today
-    )
+    ))
     out = llm.invoke(messages).content
     # [GĐ-B] Model đôi khi chuyển sang tiếng Trung giữa câu (đã gặp ở eval #38) -> gọi lại 1 lần
     if _CJK_RE.search(out or ""):
@@ -3034,6 +3034,8 @@ Trả lời DUY NHẤT 1 dòng JSON, không thêm chữ nào khác, đúng đị
 # A/B: request eval:true từ IP nội bộ gửi "memory_off": true -> chạy luồng cũ.
 # ============================================================
 from memory import resolver as mem_resolver
+from memory import llm_rewrite as mem_llm          # [cq1] Tầng 1: LLM viết lại câu nối tiếp khó
+from memory import profile as mem_profile          # [m5] cá nhân hóa: hồ sơ 4 trường, điền slot + xưng hô
 from memory.state import StateCache
 
 _mem_cache = StateCache(ttl_s=SESSION_TTL_SECONDS)
@@ -3258,7 +3260,137 @@ def _mem_replay_history(history, state: dict) -> dict:
     return st
 
 
-def _mem_after_answer(status_code: int, citations=None):
+# ============================================================
+# [cq1] Câu nối tiếp KHÓ: Tầng 1 LLM viết lại (memory/llm_rewrite.py) + Tầng 2 hỏi về chính câu trả lời trước.
+# Bật: env MEMORY_LLM_REWRITE=1 (bản thử) hoặc general_config memory.enable_llm_rewrite=true. Chỉ người đăng nhập / client
+# tin cậy ("rich"); khách không có buffer (chính sách dữ liệu). Tóm tắt nền: MEMORY_ASYNC_SUMMARY=1 / enable_async_summary.
+# ============================================================
+_rewrite_llm = None
+_RECENT_MAX = 12
+
+
+def _mem_flag(env: str, key: str) -> bool:
+    if os.getenv(env) in ("0", "1"):
+        return os.getenv(env) == "1"
+    return _mem_cfg().get(key) is True
+
+
+def _mem_llm_call(prompt: str) -> str:
+    global _rewrite_llm
+    if _rewrite_llm is None:
+        _rewrite_llm = llm_factory.make_chat("rewrite")
+    return llm_factory.strip_think(str(_rewrite_llm.invoke(prompt).content or ""))
+
+
+def _mem_entities_of(text: str):
+    out = set()
+    for h in matcher.match(text) or []:
+        if h.pk is not None:
+            out.add((h.table, str(h.pk), _mem_env.entity_name(h.table, h.pk) or ""))
+    return out
+
+
+def _mem_llm_rewrite(question: str, state: dict, hits, hcfg: dict):
+    allowed = {(h.table, str(h.pk), _mem_env.entity_name(h.table, h.pk) or "") for h in hits or [] if h.pk is not None}
+    for t in (state or {}).get("recent") or []:
+        if t.get("table") and t.get("pk") is not None:
+            allowed.add((t["table"], str(t["pk"]), t.get("name") or ""))
+    f = (state or {}).get("focus")
+    if f and f.get("pk") is not None:
+        allowed.add((f["table"], str(f["pk"]), f.get("name") or ""))
+    return mem_llm.rewrite(question, state, hcfg, _mem_llm_call, _mem_entities_of, allowed,
+                           profile_line=getattr(_warning_ctx, "profile_line", "") or "")
+
+
+ABOUT_PREV_PROMPT = """Bạn là trợ lý tư vấn của Đại học Kinh tế Quốc dân. Người dùng hỏi về CHÍNH câu trả lời trước của bạn.
+Trả lời yêu cầu CHỈ dựa trên các câu trả lời trước bên dưới (tóm tắt, giải thích, làm rõ, liệt kê lại). TUYỆT ĐỐI không thêm số liệu,
+tên người, văn bản, điều khoản không có trong đó. Nếu câu trả lời trước không đủ để trả lời, nói rõ "Câu trả lời trước chưa có
+thông tin này" và gợi ý người dùng hỏi cụ thể. Trả lời ngắn gọn, tiếng Việt, markdown.
+
+{earlier}Câu hỏi trước: {prev_q}
+Câu trả lời trước:
+<<<
+{prev_a}
+>>>
+
+Yêu cầu của người dùng: {req}
+Trả lời:"""
+
+
+def _mem_about_previous(user_q: str, req: str, state: dict, session_id, start_time, model_id_req):
+    """[cq1] Tầng 2: trả lời từ CHÍNH câu trả lời trước (không tra lại nguồn). Số trong câu trả lời phải có trong câu trả lời
+    trước → không đạt thì None (đi pipeline như câu thường)."""
+    la = (state or {}).get("last_answer") or {}
+    text = la.get("text") or ""
+    if not text:
+        return None
+    try:
+        pv = la.get("prev") or {}
+        earlier = (f"Câu hỏi trước nữa: {pv.get('q')}\nCâu trả lời trước nữa:\n<<<\n{(pv.get('text') or '')[:2500]}\n>>>\n\n"
+                   if pv.get("text") else "")
+        text_all = text + " " + (pv.get("text") or "")
+        out = llm_factory.strip_think(str(llm.invoke(ABOUT_PREV_PROMPT.replace("{earlier}", earlier)
+                                                     .replace("{prev_q}", la.get("q") or "")
+                                                     .replace("{prev_a}", text).replace("{req}", req)).content or ""))
+    except Exception as e:
+        print(f"⚠️  [cq1] about_previous lỗi LLM: {type(e).__name__}")
+        return None
+    out = out.strip()
+    extra = _agent_nums(out) - _agent_nums(text_all) - _agent_nums(user_q) - _agent_nums(req) - set(_WHITELIST_NUMBERS)
+    extra -= {n for n in extra if re.fullmatch(r"[1-9]", n)}          # "ý 1, 2, 3" đánh số
+    if not out or extra:
+        _set_trace(about_previous_reject=sorted(extra)[:5] or "rỗng")
+        return None
+    _warning_ctx.mem.update(skip_update=True, resolved=req)          # giữ nguyên ngữ cảnh + câu trả lời gốc
+    _set_trace(path="memory:about_previous", resolved_question=req)
+    return jsonify(_build_ask_response(session_id, out, la.get("citations") or [], (time.time() - start_time) * 1000,
+                                       reused=False, model_id=model_id_req))
+
+
+CLARIFY_ENTITY_TEMPLATE = ("Mình chưa rõ bạn đang hỏi về ngành / đối tượng nào. Bạn vui lòng nêu rõ tên (vd \"so sánh điểm chuẩn "
+                           "ngành Marketing và Kế toán năm 2025\") để mình tra cứu chính xác nhé.")
+CLARIFY_GENERIC_TEMPLATE = ("Mình chưa rõ bạn đang hỏi về nội dung nào trong các câu trước. Bạn vui lòng nêu rõ tên ngành / "
+                            "giảng viên / văn bản và năm cần tra cứu nhé.")
+
+
+def _mem_record_turn(m: dict, st: dict, answer: str, citations):
+    """[cq1] Buffer (người đăng nhập / client tin cậy): lượt gần nhất + câu trả lời trước (cho Tầng 1/2). RAM; người đăng
+    nhập lưu kèm chat_sessions.state (dữ liệu của chính họ). Khách không gọi hàm này."""
+    f = st.get("focus") if st.get("last_kind") == "entity" else None
+    rec = {"q": (m.get("question") or "")[:300], "rq": (m.get("resolved") or None),
+           "ent": f"{f.get('noun') or ''} {f.get('name') or ''}".strip() if f else None,
+           "table": f.get("table") if f else None, "pk": str(f.get("pk")) if f and f.get("pk") is not None else None,
+           "name": f.get("name") if f else None,
+           "doc": (st.get("doc") or {}).get("so_hieu") if st.get("last_kind") == "doc" else None,
+           "a": re.sub(r"\s+", " ", answer or "")[:300], "path": _get_trace().get("path")}
+    st["recent"] = (list(st.get("recent") or []) + [rec])[-_RECENT_MAX:]
+    prev = st.get("last_answer")
+    st["last_answer"] = {"q": rec["rq"] or rec["q"], "text": (answer or "")[:4000], "citations": _cite_brief(citations),
+                         "prev": ({k: prev.get(k) for k in ("q", "text")} if isinstance(prev, dict) else None)}
+
+
+def _mem_schedule_summary(m: dict, st: dict):
+    if not _mem_flag("MEMORY_ASYNC_SUMMARY", "enable_async_summary"):
+        return
+    n = len(st.get("recent") or [])
+    if m["turn"] < 6 or m["turn"] % 4 != 0 or n < 4:
+        return
+    key, cache, snap = m["key"], m.get("cache", _mem_cache), json.loads(json.dumps(st, default=str))
+
+    def job():
+        t0 = time.time()
+        s = mem_llm.summarize(snap, mem_llm.cfg_of(_mem_cfg()), _mem_llm_call)
+        if s:
+            cache.patch(key, summary=s)
+        print(f"[cq1] tóm tắt nền lượt {m['turn']}: {len(s or '')} ký tự, {(time.time() - t0) * 1000:.0f} ms")
+    w = auth_api.writer()
+    if w:
+        w.submit(f"summary:{key}:{m['turn']}", job)
+    else:
+        threading.Thread(target=job, daemon=True).start()
+
+
+def _mem_after_answer(status_code: int, citations=None, answer: str = None):
     """Cập nhật trạng thái phiên sau khi trả lời (gọi trong ask(), sau _ask_impl)."""
     m = getattr(_warning_ctx, "mem", None)
     if not m or status_code != 200:
@@ -3285,6 +3417,12 @@ def _mem_after_answer(status_code: int, citations=None):
             st["doc"], st["last_kind"] = d, "doc"
         else:
             st["last_kind"] = "other"
+    if m.get("rich"):
+        try:
+            _mem_record_turn(m, st, answer, citations)
+            _mem_schedule_summary(m, st)
+        except Exception as e:
+            print(f"⚠️  [cq1] không ghi được buffer: {type(e).__name__}")
     m.get("cache", _mem_cache).put(m["key"], st, m["turn"])
 
 
@@ -3306,7 +3444,95 @@ def _mem_forget(user_id: str, session_id: str = None):
             _sessions.pop(k, None)
 
 
+# ============================================================
+# [m5] CÁ NHÂN HÓA — hồ sơ tối thiểu (Q4), có đồng ý riêng; chỉ ĐIỀN SLOT ("khóa em", "ngành em") + 1 dòng xưng hô ở đường có
+# LLM. Bật: env MEMORY_PERSONALIZATION=1 (bản thử) hoặc general_config personalization.enabled=true.
+# Người đăng nhập: hồ sơ trong users.profile, chỉ dùng khi consent.personalization.granted. Client tin cậy (NEUAI): body.profile
+# {entry_year, program_code} (client chịu trách nhiệm đồng ý của người dùng của họ).
+# ============================================================
+_pz_programs_cache: dict = {}
+
+
+def _pz_cfg() -> dict:
+    return mem_profile.cfg_of(get_config())
+
+
+def _pz_enabled() -> bool:
+    if os.getenv("MEMORY_PERSONALIZATION") in ("0", "1"):
+        return os.getenv("MEMORY_PERSONALIZATION") == "1"
+    return (get_config().get("personalization") or {}).get("enabled") is True
+
+
+def _pz_programs() -> dict:
+    """{mã ngành: tên} từ bảng ngành của registry (tên bảng: personalization.program_table, mặc định 'nganh')."""
+    t = _pz_cfg().get("program_table") or "nganh"
+    key = (t, id(matcher.registry.get(t)))
+    if key not in _pz_programs_cache:
+        out = {}
+        try:
+            cfg = matcher.registry[t]
+            df = matcher.dataframe(t)
+            pk, nc = cfg.get("primary_key"), (cfg.get("name_columns") or [None])[0]
+            for code, name in df[[pk, nc]].dropna().drop_duplicates(subset=[pk], keep="last").itertuples(index=False):
+                out[str(code)] = str(name)
+        except Exception as e:
+            print(f"⚠️  [m5] không đọc được danh sách ngành: {type(e).__name__}")
+        _pz_programs_cache.clear()
+        _pz_programs_cache[key] = out
+    return _pz_programs_cache[key]
+
+
+def _pz_profile(principal, client, body) -> tuple:
+    """(hồ sơ | None, được dùng?) — None: khách / không bật."""
+    if not _pz_enabled():
+        return None, False
+    if principal:
+        try:
+            svc, _ = auth_api.service()
+            u = svc.store.get_user(principal["user_id"]) if svc else None
+        except Exception:
+            u = None
+        if u and mem_profile.has_consent(u):
+            return dict(u.get("profile") or {}), True
+        return {}, False
+    if client and isinstance((body or {}).get("profile"), dict):
+        try:
+            p = mem_profile.validate_profile({k: body["profile"].get(k) for k in ("entry_year", "program_code")},
+                                             _pz_programs(), _pz_cfg())
+            return p, True
+        except mem_profile.ProfileError:
+            return {}, False
+    return None, False
+
+
+def _pz_with_line(messages):
+    """[m5] 1 dòng xưng hô ở CUỐI phần người dùng (không đổi tiền tố prompt → giữ KV cache)."""
+    line = getattr(_warning_ctx, "profile_line", "") or ""
+    if line and messages:
+        try:
+            messages[-1].content = (f"{messages[-1].content}\n\nNgười hỏi (chỉ dùng để xưng hô / chọn ví dụ; KHÔNG được "
+                                    f"đổi số liệu, nguồn hay phạm vi trả lời): {line}")
+        except Exception:
+            pass
+    return messages
+
+
+PROFILE_MISSING_TEMPLATE = (
+    "Mình chưa biết {what} của bạn nên chưa trả lời theo \"của em\" được. Bạn hãy nêu rõ (vd \"học phí khóa 66\", "
+    "\"điểm chuẩn ngành Marketing\"){hint}.")
+
+
+def _pz_meta() -> dict:
+    out = {}
+    if getattr(_warning_ctx, "profile_used", None):
+        out["resolved_from_profile"] = list(_warning_ctx.profile_used)
+    if getattr(_warning_ctx, "profile_suggestion", None):
+        out["profile_suggestion"] = _warning_ctx.profile_suggestion
+    return out
+
+
 auth_api.init(get_config, _mem_forget)
+auth_api.set_programs_fn(_pz_programs)
 app.register_blueprint(auth_api.bp)
 _mem_guest_cache = StateCache(ttl_s=float(_mem_cfg().get("guest_state_ttl_s") or 900))
 
@@ -3350,7 +3576,7 @@ def _answer_status() -> str:
         return "refused"
     if path == "memory:needs_login":
         return "needs_login"
-    if path == "memory:clarify_person":
+    if path in ("memory:clarify_person", "memory:clarify_entity", "memory:clarify"):
         return "clarify"
     if getattr(_warning_ctx, "answer_no_result", False) or _get_trace().get("table_ops") == "no_data_for_filter":
         return "no_result"
@@ -3438,6 +3664,7 @@ def _build_ask_response(session_id, answer_text, citations, response_time_ms,
             "reused_context_from_previous_turn": reused,
             **_mem_meta(),        # [M1] resolved_question / context_mode khi câu được giải ngữ cảnh
             **_auth_meta(),       # [M3] message_id (người đăng nhập) để gắn phản hồi vào lịch sử
+            **_pz_meta(),         # [m5] slot lấy từ hồ sơ / gợi ý lưu hồ sơ
             "answer_status": _answer_status(),   # [int1] ok | no_result | clarify | needs_login | refused
         },
     }
@@ -3527,6 +3754,7 @@ def ask():
     _warning_ctx.mem = None
     _warning_ctx.mem_focus = None
     _warning_ctx.rag_doc_strict = None    # [mem4] chỉ đặt khi câu nối tiếp kế thừa văn bản
+    _warning_ctx.profile_line, _warning_ctx.profile_used, _warning_ctx.profile_suggestion = "", None, None   # [m5]
     # [M2] Bearer tùy chọn: không có → khách như cũ; sai/hết hạn → 401 token_expired (trang refresh rồi gửi lại).
     # Auth tắt → (None, None), không đọc header.
     _warning_ctx.auth, _warning_ctx.auth_session = None, None
@@ -3558,8 +3786,8 @@ def ask():
     resp = _ask_impl()
     try:
         _st = resp[1] if isinstance(resp, tuple) else 200
-        _cites = ((resp[0] if isinstance(resp, tuple) else resp).get_json() or {}).get("citations") if _st == 200 else None
-        _mem_after_answer(_st, _cites)   # [M1] [mem4] + trích dẫn để ghi văn bản chủ đạo
+        _j = ((resp[0] if isinstance(resp, tuple) else resp).get_json() or {}) if _st == 200 else {}
+        _mem_after_answer(_st, _j.get("citations"), _j.get("content_markdown"))   # [M1][mem4] + [cq1] buffer
     except Exception as e:
         app.logger.warning(f"[M1] không cập nhật được trạng thái hội thoại: {e}")
     _m = getattr(_warning_ctx, "mem", None)
@@ -4371,7 +4599,7 @@ QUY TẮC BẮT BUỘC:
 
 def synthesize_person_answer(rag_hits: list, question: str) -> str:
     context = "\n\n".join(f"[{d.metadata.get('dieu')}]\n{_section_body(d)}" for d, _ in rag_hits)
-    msgs = PERSON_SYNTH_PROMPT.format_messages(question=question, context=context)
+    msgs = _pz_with_line(PERSON_SYNTH_PROMPT.format_messages(question=question, context=context))   # [m5]
     out = llm.invoke(msgs).content
     if _CJK_RE.search(out or ""):
         out = llm.invoke(msgs).content
@@ -4671,6 +4899,36 @@ def _ask_impl():
             return jsonify(resp)
         return None
 
+    # [m5] Cá nhân hóa: "khóa em / ngành em" → điền từ hồ sơ (0 LLM, hiện "Hiểu câu hỏi là … (theo hồ sơ)"); xưng hô; gợi ý lưu
+    _pz_filled = None
+    _pz_prof, _pz_ok = _pz_profile(_principal, _cl, body)
+    if _pz_prof is not None or _pz_enabled():
+        _pzc, _pzp = _pz_cfg(), _pz_programs()
+        if _pz_ok and _pz_prof:
+            _warning_ctx.profile_line = mem_profile.prompt_line(_pz_prof, _pzp, _pzc)
+        _fq, _used, _missing = mem_profile.fill_slots(question, _pz_prof if _pz_ok else {}, _pzp, _pzc)
+        if _missing:
+            _what = " và ".join({"entry_year": "khóa / năm nhập học", "program_code": "ngành"}[m] for m in _missing)
+            _hint = (" hoặc cập nhật ở menu tài khoản → **Hồ sơ của tôi** (cần bật đồng ý cá nhân hóa)" if _principal
+                     else (" hoặc **đăng nhập** và điền hồ sơ" if not _cl else ""))
+            _set_trace(path="profile:missing", profile_missing=_missing)
+            if getattr(_warning_ctx, "mem", None) is not None:
+                _warning_ctx.mem.update(skip_update=True)
+            return jsonify(_build_ask_response(
+                session_id, PROFILE_MISSING_TEMPLATE.format(what=_what, hint=_hint), [],
+                (time.time() - start_time) * 1000, reused=False, model_id=model_id_req))
+        if _used:
+            print(f"[m5] hồ sơ: {question!r} -> {_fq!r} ({_used})")
+            question, _pz_filled = _fq, _fq
+            _warning_ctx.profile_used = _used
+            _set_trace(profile_slots=_used, resolved_question=_fq)      # chỉ tên trường, không giá trị
+        if _principal and _pz_enabled():
+            _sg = mem_profile.extract_self_intro(question, _pz_prof or {}, _pzp, _pzc)
+            if _sg:
+                _warning_ctx.profile_suggestion = {k: v for k, v in _sg.items()}
+                if "program_code" in _sg:
+                    _warning_ctx.profile_suggestion["program_name"] = _pzp.get(_sg["program_code"])
+
     # [M1] Bộ nhớ hội thoại: trạng thái phiên + dấu hiệu nối tiếp bề mặt (không cần matcher)
     mem_on = _mem_enabled() or bool((_principal or _cl) and not getattr(_warning_ctx, "memory_off", False))   # [M2][int1]
     guest_lr = mem_on and _guest_login_required()          # [M2] khách khi auth bật (Q2/Q3)
@@ -4684,7 +4942,10 @@ def _ask_impl():
         if _cl and _mstate["turn"] == 0 and isinstance(body.get("history"), list) and body["history"]:
             _mstate = _mem_replay_history(body["history"], _mstate)    # [int1] dựng lại ngữ cảnh từ câu hỏi trước
         _warning_ctx.mem = {"key": _mkey, "state": _mstate, "turn": _mstate["turn"] + 1, "cache": _mcache,
-                            "question": question, "resolved": None, "focus": None, "kind": "standalone"}
+                            "question": question, "resolved": None, "focus": None, "kind": "standalone",
+                            "rich": bool(_principal or _cl)}       # [cq1] buffer chỉ cho người đăng nhập / client tin cậy
+        if _pz_filled:
+            _warning_ctx.mem["resolved"] = _pz_filled                     # [m5] meta.resolved_question
         _msurface = mem_resolver.surface_signal(question, _mem_cfg(), _mem_env)
         skip_k2 = _msurface
     else:
@@ -4705,12 +4966,26 @@ def _ask_impl():
             _warning_ctx.mem["kind"] = _res.kind
             _set_trace(memory_kind=_res.kind, memory_reason=_res.reason or None)
             _lr_kinds = ("dependent", "ambiguous") if _mem_cfg().get("guest_login_on_ambiguous") else ("dependent",)
-            if guest_lr and _res.kind in _lr_kinds:
+            _guest_hard = False
+            if guest_lr and _res.kind not in _lr_kinds and _res.clarify is None:
+                # [cq1-fix] khách hỏi câu nối tiếp KHÓ ("so với năm ngoái thì sao?") khi phiên đang có ngữ cảnh: khách không có
+                # lớp LLM viết lại → trước đây rơi vào agent cả bảng (trả bừa) → nay mời đăng nhập như câu nối tiếp thường
+                _guest_hard = mem_llm.hard_signal(
+                    question, n_entities=len({(h.table, h.pk) for h in hits if h.pk is not None}),
+                    has_year=bool(mem_llm.YEAR_RE.search(question)),
+                    rule_resolved=_res.mode == "slot" and _res.question != question,
+                    rule_ambiguous=_res.kind == "ambiguous",
+                    has_context=bool(_mstate.get("focus") or _mstate.get("doc") or _mstate.get("last_resolved")),
+                    cfg=mem_llm.cfg_of(_mem_cfg())).on
+            if guest_lr and (_res.kind in _lr_kinds or _guest_hard):
                 # [M2] khách + câu phụ thuộc ngữ cảnh → mời đăng nhập + gợi ý câu đầy đủ (0 LLM, không trả lời thay).
                 # "ambiguous" (không có / sai ngữ cảnh) mặc định đi tiếp như người đăng nhập: đăng nhập cũng không giải được.
                 _warning_ctx.mem.update(needs_login=True, skip_update=True,
                                         suggested=_res.question if (_res.mode == "slot"
                                                                     and _res.question != question) else None)
+                if _guest_hard and _res.kind not in _lr_kinds:
+                    _warning_ctx.mem.update(suggested=None)
+                    _set_trace(memory_kind="guest_hard")
                 if _warning_ctx.mem["suggested"] and _mem_cfg().get("guest_track_suggested", True) is not False:
                     # [q1] ngữ cảnh (slot RAM của khách, Q3) đi theo CÂU GỢI Ý: "Còn ngành NNA 2025 thì sao?" bị mời đăng
                     # nhập rồi "Còn năm 2024?" → gợi ý NNA 2024 (trước: giữ thực thể cũ → gợi ý CNTT 2024, hội thoại #38)
@@ -4737,6 +5012,45 @@ def _ask_impl():
                     (time.time() - start_time) * 1000, reused=False, model_id=model_id_req))
             if guest_lr and _res.kind == "soft":
                 _res = mem_resolver.Resolution("soft", question, reason="khách: câu mềm coi như độc lập")
+            if (_warning_ctx.mem.get("rich") and not guest_lr
+                    and _mem_flag("MEMORY_LLM_REWRITE", "enable_llm_rewrite")):
+                # [cq1] Tầng 1: cổng 0-LLM → (nếu bật) LLM viết lại câu khó; kết quả kiểm bằng code, sai → giữ như cũ
+                _hc = mem_llm.cfg_of(_mem_cfg())
+                _rule_ok = _res.mode == "slot" and _res.question != question
+                _sig = mem_llm.hard_signal(
+                    question, n_entities=len({(h.table, _mem_env.entity_name(h.table, h.pk) or str(h.pk))   # theo TÊN:
+                                              for h in hits if h.pk is not None}),            # 1 tên nhiều mã = 1
+                    has_year=bool(mem_llm.YEAR_RE.search(question)), rule_resolved=_rule_ok,
+                    rule_ambiguous=_res.kind == "ambiguous", has_context=bool(_mstate.get("recent")), cfg=_hc)
+                if _sig.on:
+                    _rw = _mem_llm_rewrite(question, _mstate, hits, _hc)
+                    _set_trace(rewrite_ms=round(_rw.ms), rewrite_kind=_rw.kind, rewrite_ok=_rw.ok,
+                               rewrite_signal=_sig.why, rewrite_reason=_rw.reason or None)
+                    print(f"[cq1] {_sig.why}: {question!r} -> {_rw.kind} {_rw.question!r} ok={_rw.ok} "
+                          f"{_rw.reason} {_rw.ms:.0f}ms")
+                    if _rw.ok and _rw.kind == "rewrite":
+                        _res = mem_resolver.Resolution(
+                            "dependent", _rw.question, "slot", _rw.entities[0] if len(_rw.entities) == 1 else None,
+                            f"llm: {_sig.why}", ["llm"], doc=_rw.doc)
+                        _warning_ctx.mem["kind"] = "llm_rewrite"
+                        _set_trace(memory_kind="llm_rewrite")
+                    elif _rw.ok and _rw.kind == "about_previous_answer":
+                        _r = _mem_about_previous(question, _rw.question, _mstate, session_id, start_time, model_id_req)
+                        if _r is not None:
+                            return _r
+                    elif _rw.ok and _rw.kind == "clarify" and not _rule_ok:
+                        _warning_ctx.mem.update(skip_update=True)
+                        _set_trace(path="memory:clarify")
+                        return jsonify(_build_ask_response(
+                            session_id, _mem_cfg().get("clarify_generic_template") or CLARIFY_GENERIC_TEMPLATE, [],
+                            (time.time() - start_time) * 1000, reused=False, model_id=model_id_req))
+            if _res.kind == "ambiguous" and _res.clarify == "entity":
+                # [cq1-fix] "ngành đó" / "hai ngành đó" mà không xác định được (không ngữ cảnh / số nhiều không giải được) → hỏi lại
+                _warning_ctx.mem.update(skip_update=True)
+                _set_trace(path="memory:clarify_entity")
+                return jsonify(_build_ask_response(
+                    session_id, _mem_cfg().get("clarify_entity_template") or CLARIFY_ENTITY_TEMPLATE, [],
+                    (time.time() - start_time) * 1000, reused=False, model_id=model_id_req))
             if _res.doc:
                 _warning_ctx.rag_doc_strict = _res.doc            # [mem4] RAG chỉ trong văn bản kế thừa
                 _set_trace(memory_doc=_res.doc)

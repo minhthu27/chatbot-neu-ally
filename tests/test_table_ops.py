@@ -148,6 +148,20 @@ class TestTableOps(unittest.TestCase):
         r2 = self.ask("Năm nào ngành Ngôn ngữ Anh có nhiều nhóm XTKH nhất?")
         self.assertNotIn("Tính theo", r2["text"])
 
+    def test_compare_years_one_entity(self):
+        # [cq1] 1 ngành × 2 năm: giá trị + chênh lệch, theo phương thức mặc định; hệ số khác nhau → không tính chênh lệch
+        r = self.ask("So sánh điểm chuẩn ngành Kiểm toán năm 2025 và năm 2024")
+        self.assertEqual(r["op"], "compare_years")
+        self.assertIn("27.79", r["text"]); self.assertIn("28.38", r["text"]); self.assertIn("0.59", r["text"])
+        r = self.ask("Điểm chuẩn ngành Kiểm toán năm 2025 tăng hay giảm so với năm 2024?")
+        self.assertIn("tăng", r["text"])
+        r = self.ask("So sánh điểm chuẩn ngành Ngôn ngữ Anh năm 2024 và năm 2025")
+        self.assertIn("không so trực tiếp", r["text"])
+        self.assertNotIn("cao hơn", r["text"])
+        r = self.ask("So sánh điểm chuẩn ngành Ngôn ngữ Anh năm 2024 và năm 2023 phương thức XTKH1")
+        self.assertIn("2.96", r["text"])
+        self.assertIsNone(self.ask("Điểm chuẩn ngành Kiểm toán năm 2025"))               # không phải so sánh
+
 
 class TestAbsentGroupValue(unittest.TestCase):
     """[q1] câu có/không về phương thức không có trong dòng của thực thể/năm (eval #21)."""

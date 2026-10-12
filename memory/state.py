@@ -48,6 +48,15 @@ class StateCache:
             self._d[key] = st
             return True
 
+    def patch(self, key, **fields) -> bool:
+        """[cq1] Gắn trường phụ (vd tóm tắt nền) vào trạng thái hiện có KHÔNG đổi lượt — không ghi đè lượt mới hơn."""
+        with self._lock:
+            cur = self._d.get(key)
+            if not cur:
+                return False
+            cur.update(copy.deepcopy(fields))
+            return True
+
     def drop(self, key):
         with self._lock:
             self._d.pop(key, None)

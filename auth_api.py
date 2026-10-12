@@ -41,13 +41,25 @@ _svc = {"service": None, "provider": None, "writer": None, "err": None, "fail_at
 STORE_RETRY_S = 30          # [M4] kho (Mongo) không kết nối được → thử lại sau chừng này giây (không chờ 5 s mỗi request)
 
 
-_hooks = {"forget": None}     # [M3] api8018 gắn: xóa trạng thái slot trong RAM khi hội thoại / tài khoản bị xóa
+_hooks = {"forget": None, "programs": None}     # [M3] api8018 gắn: xóa trạng thái slot trong RAM khi hội thoại / tài khoản bị xóa
 
 
 def init(get_config_fn, forget_fn=None):
     global _get_config
     _get_config = get_config_fn
     _hooks["forget"] = forget_fn
+
+
+def set_programs_fn(fn):
+    """[m5] api8018 gắn: {mã ngành: tên} từ registry (để kiểm program_code và đưa danh sách lên form hồ sơ)."""
+    _hooks["programs"] = fn
+
+
+def _programs() -> dict:
+    try:
+        return dict(_hooks["programs"]() or {}) if _hooks["programs"] else {}
+    except Exception:
+        return {}
 
 
 def _forget(user_id, session_id=None):
@@ -337,6 +349,80 @@ def change_password_route():
     except AuthError as e:
         return _err(e)
     return _token_response(pair, 200, {"ok": True})
+
+
+# ============================================================
+# [m5] Hồ sơ cá nhân hóa (Q4) — chỉ của user trong JWT; cần đồng ý riêng consent.personalization.
+# ============================================================
+def _pz_view(u: dict) -> dict:
+    from memory import profile as mp
+    c = mp.cfg_of(_get_config() or {})
+    prof = dict((u or {}).get("profile") or {})
+    k = mp.cohort_of(prof.get("entry_year"), c)
+    progs = _programs()
+    last_year = int(c.get("last_data_year") or time.gmtime().tm_year)
+    en = (os.getenv("MEMORY_PERSONALIZATION") == "1" if os.getenv("MEMORY_PERSONALIZATION") in ("0", "1")
+          else ((_get_config() or {}).get("personalization") or {}).get("enabled") is True)
+    return {"enabled": en, "profile": prof, "cohort": k, "program_name": progs.get(str(prof.get("program_code") or "")),
+            "consent_personalization": mp.has_consent(u),
+            "suggested_questions": mp.interest_questions(prof, progs, c, last_year) if mp.has_consent(u) else [],
+            "options": {"programs": [{"code": a, "name": b} for a, b in sorted(progs.items(), key=lambda x: x[1])],
+                        "interests": [{"key": a, "label": b} for a, b in c["interests"].items()],
+                        "cohort_base_year": c["cohort_base_year"]}}
+
+
+@bp.route("/me/profile", methods=["GET", "PUT", "DELETE"])
+def me_profile():
+    from memory import profile as mp
+    svc, _ = service()
+    try:
+        p = _require_access()
+    except AuthError as e:
+        return _err(e)
+    u = svc.store.get_user(p["user_id"])
+    if request.method == "GET":
+        return jsonify(_pz_view(u))
+    if request.method == "DELETE":
+        svc.store.update_user(p["user_id"], profile={})
+        svc.store.audit(f"user:{p['user_id']}", "profile_delete", ip_hash=svc.ip_hash(_client_ip()))
+        return jsonify(_pz_view(svc.store.get_user(p["user_id"])))
+    if not mp.has_consent(u):
+        return _err(AuthError("consent_required", "Bạn cần bật đồng ý cá nhân hóa trước khi lưu hồ sơ.", 403))
+    b = _body()
+    try:
+        prof = mp.validate_profile(dict((u.get("profile") or {}), **{k: b[k] for k in
+                                        ("preferred_name", "entry_year", "program_code", "interests") if k in b}),
+                                   _programs(), mp.cfg_of(_get_config() or {}))
+    except mp.ProfileError as e:
+        return _err(AuthError(e.code, e.message, 400))
+    svc.store.update_user(p["user_id"], profile=prof)
+    svc.store.audit(f"user:{p['user_id']}", "profile_update", reason=",".join(sorted(k for k in prof if k != "updated_at")),
+                    ip_hash=svc.ip_hash(_client_ip()))
+    return jsonify(_pz_view(svc.store.get_user(p["user_id"])))
+
+
+@bp.route("/me/consent/personalization", methods=["POST"])
+def me_consent_personalization():
+    """{granted: true|false}. Rút đồng ý → XÓA hồ sơ (Q4/Q7)."""
+    svc, _ = service()
+    try:
+        p = _require_access()
+    except AuthError as e:
+        return _err(e)
+    g = _body().get("granted")
+    if not isinstance(g, bool):
+        return _err(AuthError("bad_request", "Thiếu granted (true/false).", 400))
+    u = svc.store.get_user(p["user_id"])
+    consent = dict(u.get("consent") or {})
+    consent["personalization"] = {"granted": g, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                  "version": auth_cfg()["consent_version"]}
+    fields = {"consent": consent}
+    if not g:
+        fields["profile"] = {}
+    svc.store.update_user(p["user_id"], **fields)
+    svc.store.audit(f"user:{p['user_id']}", "consent_personalization_on" if g else "consent_personalization_off",
+                    ip_hash=svc.ip_hash(_client_ip()))
+    return jsonify(_pz_view(svc.store.get_user(p["user_id"])))
 
 
 @bp.route("/me", methods=["GET"])

@@ -35,7 +35,9 @@ REF = {(r["id"], i): bool(t.get("resolved")) for r in (json.load(open(_REF, enco
        for i, t in enumerate(r["turns"])}
 _TOK = {}
 TRACE_LOG = os.getenv("TRACE_LOG")
-DATA = json.load(open(os.path.join(os.path.dirname(__file__), "dialogues.json"), encoding="utf-8"))["dialogues"]
+# [cq1] DLG_FILE=tests/eval/dialogues_hard.json → chạy bộ khác (mặc định dialogues.json)
+DATA = json.load(open(os.getenv("DLG_FILE") or os.path.join(os.path.dirname(__file__), "dialogues.json"),
+                      encoding="utf-8"))["dialogues"]
 if "--only" in sys.argv:          # [mem4] chạy 1 phần bộ hội thoại
     _ids = {int(x) for x in sys.argv[sys.argv.index("--only") + 1].split(",")}
     DATA = [x for x in DATA if x["id"] in _ids]
@@ -133,6 +135,14 @@ def judge(exp, d, tr):
     for x in exp.get("resolved_not") or []:          # [mem4] câu hiểu lại KHÔNG được chứa (vd văn bản cũ)
         if x in (rq or ""):
             f.append(f"resolved={rq!r} không được chứa {x!r}")
+    if exp.get("resolved_any") and not any(x in (rq or "") for x in exp["resolved_any"]):      # [cq1] LLM diễn đạt khác nhau
+        f.append(f"resolved={rq!r} không chứa {exp['resolved_any']}")
+    if "llm" in exp:                                   # [cq1] có / KHÔNG được gọi LLM viết lại câu
+        used = tr.get("memory_kind") == "llm_rewrite" or bool(tr.get("rewrite_ms"))
+        if used != bool(exp["llm"]):
+            f.append(f"llm_rewrite={'có' if used else 'không'} (mong đợi {'có' if exp['llm'] else 'không'})")
+    if exp.get("path_any") and not any(str(tr.get("path") or "").startswith(x) for x in exp["path_any"]):
+        f.append(f"path={tr.get('path')}")
     if exp.get("path") and tr.get("path") != exp["path"]:
         f.append(f"path={tr.get('path')}")
     if exp.get("source") and meta.get("source") != exp["source"]:
