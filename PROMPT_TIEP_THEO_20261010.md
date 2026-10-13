@@ -3,6 +3,9 @@
 > Dán vào chat mới: "Đọc `~/chatbot_test/PROMPT_TIEP_THEO_20261010.md` rồi làm theo". Trả lời bằng **tiếng Việt**.
 > File không chứa khóa, mật khẩu, chuỗi kết nối. Demo ~12/10, **đóng băng code 11/10**.
 
+**13/10 — đã dọn hệ thống (gốc 337 → 66 mục; sao lưu / release / log cũ ở `_archive/`, prompt cũ ở `docs/lich_su/`, thử nghiệm OCR ở
+`thu_nghiem/`) — chi tiết dòng 13/10 đầu HANDOFF. Banner API Key admin đã sửa + deploy.**
+
 **12/10 chiều — đợt y2030 (năm không có dữ liệu 0-LLM, API Key admin, IP thật sau proxy chatts) xong trên dev, chờ người dùng chạy
 `scripts/deploy_y2030.sh` — xem `docs/MEM_ket_qua_y2030.md`. C3: lệnh đầu `docs/C3_don_faq.md`. S9: `docs/S9_HTTPS_PROXY_TUONG_LUA.md`.**
 

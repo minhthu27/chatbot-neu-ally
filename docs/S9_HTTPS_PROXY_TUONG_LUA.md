@@ -1,6 +1,12 @@
-# S9 — HTTPS + tường lửa cho NEU-Ally, KHÔNG ảnh hưởng hệ thống của thầy (cập nhật 13/10/2026)
+# S9 — HTTPS + tường lửa cho NEU-Ally (HOÃN — cập nhật 13/10/2026)
 
 Người đọc: người dùng (minhthu27) và quản trị máy có sudo. Claude không chạy lệnh sudo.
+
+## QUYẾT ĐỊNH 13/10: HOÃN phần tên miền / HTTPS / tường lửa
+Người dùng chốt: chưa cần tên miền ở thời điểm hiện tại → **giữ nguyên như đang chạy** (8018/8019 mở như cũ, `chatts.neu.edu.vn` không
+đổi, hệ thống của thầy không bị tác động). Bảo vệ hiện có nằm ở tầng ứng dụng (mục 2). KHÔNG đóng riêng cổng 8019/8018 khi chưa có
+site HTTPS thay thế — người dùng ngoài mạng đang vào giao diện qua `:8019` và gọi `:8018`, đóng là mất truy cập. Các bước ở mục 3 để
+dành cho khi có tên miền + người có sudo.
 
 ## 0. Nguyên tắc (người dùng chốt 13/10)
 Hệ thống của thầy gọi API 8018 phải chạy **y như cũ, không đổi gì phía thầy**. Vì vậy:

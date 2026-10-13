@@ -29,3 +29,6 @@ release_g/
 *.wip_*
 *.l0b_wip_*
 *.deploy_*
+
+# [Dọn dẹp 13/10] bản sao lưu / release / log cũ đã gom (không commit)
+_archive/
