@@ -3,6 +3,11 @@
 > Dán vào chat mới: "Đọc `~/chatbot_test/PROMPT_TIEP_THEO_20261010.md` rồi làm theo". Trả lời bằng **tiếng Việt**.
 > File không chứa khóa, mật khẩu, chuỗi kết nối. Demo ~12/10, **đóng băng code 11/10**.
 
+**13/10 (sắp xếp) — vị trí MỚI: release + mốc deploy + bản chụp quay lui ở `deploy/` (`deploy/releases/release_*`,
+`deploy/state/<đợt>_last`, `deploy/snapshots/`, `deploy/logs/`); log server `logs/api8018.log`, `logs/admin_api.log`; công cụ
+`scripts/{verify_all.sh,build_vectorstore.py,delete_file_clean.py,check_chunks_detail.py}`; bộ 101 câu `tests/eval/test_questions.csv`.
+Khởi động lại 8019 (nếu cần): `nohup .venv/bin/python admin_api.py > logs/admin_api.log 2>&1 &`.**
+
 **13/10 — đã dọn hệ thống (gốc 337 → 66 mục; sao lưu / release / log cũ ở `_archive/`, prompt cũ ở `docs/lich_su/`, thử nghiệm OCR ở
 `thu_nghiem/`) — chi tiết dòng 13/10 đầu HANDOFF. Banner API Key admin đã sửa + deploy.**
 
@@ -86,7 +91,7 @@ Phát hiện mở: cổng 8018 lộ ra Internet (IP lạ quét) → đề xuất
 quyết, đụng file khóa); #39 thứ tự bản ghi template không ổn định (vô hại).
 1. **Kiểm production sau int1** (chỉ đọc / gọi `/ask` với `eval:true`): `curl 127.0.0.1:8018/me` (401), chạy
    `NEU_ALLY_BASE_URL=http://127.0.0.1:8018 NEU_ALLY_CLIENT_KEY=<từ .env, không in> node integration/neuai/smoke_test.mjs` → ĐẠT;
-   xem `api8018.log` có request NEUAI (IP 172.30.2.3) mới không và `memory_kind` của chúng.
+   xem `logs/api8018.log` có request NEUAI (IP 172.30.2.3) mới không và `memory_kind` của chúng.
 2. **Lỗi chất lượng đã biết** (đường LLM / agent; chẩn đoán bằng trace, sửa tổng quát, đo lại ×3 vì LLM dao động):
    - agent pandas đôi khi **lộ dòng gỡ lỗi** (eval #88 "Ngôn ngữ Trung Quốc… 2024": "Số dòng chứa 'Trung': 0…") → mở rộng bộ lọc
      `_AGENT_DEBUG_RE` / `_agent_safe_observation` (`api8018.py`) theo dạng tổng quát;
@@ -129,7 +134,7 @@ MEMORY_DATA_DIR=$PWD/data/memory_test FRONTEND_DIR=frontend_dev ADMIN_API_PORT=8
 ## 5. KIỂM THỬ ĐẦY ĐỦ (mỗi đợt; so baseline mới nhất)
 - Unit: `PATH=.venv/bin:$PATH bash tests/run_all.sh` (308).
 - `TRACE_LOG=$PWD/logs/api8923_dev.<đợt>.log .venv/bin/python tests/eval/must_pass.py http://127.0.0.1:8923/ask` → 19/19.
-- 101 câu: `tests/eval/run_eval_http.py http://127.0.0.1:8923/ask tests/eval/after_<đợt>.json test_questions.csv` → so
+- 101 câu: `tests/eval/run_eval_http.py http://127.0.0.1:8923/ask tests/eval/after_<đợt>.json tests/eval/test_questions.csv` → so
   `tests/eval/after_int1on_20261009.json` (0 đổi đường, 0 câu 0-LLM đổi nội dung; câu LLM khác → đọc, nghi ngờ thì chạy lại ×3).
 - Hội thoại 45: `tests/eval/run_dialogues.py URL OUT` với `--login` (env DLG_EMAIL/DLG_PASSWORD từ creds), `--guest-lr --ref
   <kết quả --login mới nhất>` (từ q1; ref cũ `dialogues_m2off_20261008.json` lệch #38), `--neuai`; `--only <id>` để chạy một phần.
@@ -137,7 +142,7 @@ MEMORY_DATA_DIR=$PWD/data/memory_test FRONTEND_DIR=frontend_dev ADMIN_API_PORT=8
 - A/B bảng: `MEMORY_DATA_DIR=$PWD/data/memory_test AB_MODES=A REGISTRY_PATH=$PWD/data/staging/gdB/registry_gdB.json .venv/bin/python
   tests/eval/ab_table_vs_rag.py OUT --runs 2` → 84/84 (chấm lại chế độ A bằng `grade()`; `ab_regrade.py` lỗi chia 0 khi chỉ có A).
 - Readiness 2 bảng (POST `/admin/readiness-check`, cfg từ registry staging), `tests/eval/g2_e2e.py` (9/9), `tests/eval/g1_scoped.py` (7–8/8),
-  `API_BASE=http://127.0.0.1:8923 ADM_BASE=http://127.0.0.1:8924 bash verify_all.sh` (0 FAIL), `tests/eval/security_test.sh` (6/6),
+  `API_BASE=http://127.0.0.1:8923 ADM_BASE=http://127.0.0.1:8924 bash scripts/verify_all.sh` (0 FAIL), `tests/eval/security_test.sh` (6/6),
   `tests/eval/security_auth.sh` (52/52; tốn 4 lượt đăng ký/lần — > 2 lần/giờ thì restart 8923; chờ ≥ 65 s trước load_auth / m2_latency), `tests/eval/load_auth.py` (10/10),
   `tests/eval/load_test.py`, `tests/eval/m2_latency.py` (độ trễ trước/sau), `integration/neuai/smoke_test.mjs`.
 - Báo cáo mỗi đợt: `docs/MEM_ket_qua_<đợt>.md` (nguyên nhân, file đổi + sao lưu, trước/sau, số test, độ trễ, production không bị tác động);

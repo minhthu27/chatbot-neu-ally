@@ -1,11 +1,11 @@
 #!/bin/bash
 # verify_all.sh — Verify toàn bộ patch #0a → #8 trên production
-# Chạy: ./verify_all.sh   (không cần sudo, không thay đổi data)
+# Chạy: bash scripts/verify_all.sh   (không cần sudo, không thay đổi data)
 #   Bản thử:   API_BASE=http://127.0.0.1:8923 ADM_BASE=http://127.0.0.1:8924 ./verify_all.sh
 #   Thêm test ghi /feedback (ghi rồi tự xóa khỏi feedback_log.json): VERIFY_WRITE=1 ./verify_all.sh
 # [A4] Trước đây "cd ~/chatbot" (thư mục CŨ) + python3 hệ thống (không có langchain)
 #   -> kiểm tra nhầm file và FAISS count luôn rỗng. Giờ chạy tại thư mục chứa script.
-cd "$(dirname "$(readlink -f "$0")")"
+cd "$(dirname "$(readlink -f "$0")")/.."   # [13/10] script nằm trong scripts/ → chạy tại gốc dự án
 PY=.venv/bin/python
 
 TOKEN=$(grep '^API_AUTH_TOKEN=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
@@ -30,7 +30,7 @@ hdr "1. SERVERS ALIVE"
 if curl -s --max-time 5 "$API/metadata" | grep -q '"status":"active"'; then
   ok "chatbot ($API) sống"
 else
-  ko "chatbot ($API) KHÔNG phản hồi — cần: nohup python api8018.py > api8018.log 2>&1 &"
+  ko "chatbot ($API) KHÔNG phản hồi — cần: nohup .venv/bin/python api8018.py > logs/api8018.log 2>&1 &"
 fi
 
 if curl -s --max-time 5 -H "X-API-Key: $TOKEN" "$ADM/admin/files" | grep -q '"files"'; then

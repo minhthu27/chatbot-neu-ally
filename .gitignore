@@ -32,3 +32,5 @@ release_g/
 
 # [Dọn dẹp 13/10] bản sao lưu / release / log cũ đã gom (không commit)
 _archive/
+# [Sắp xếp 13/10] bản chốt release, mốc deploy, bản chụp quay lui, log deploy (không commit)
+deploy/

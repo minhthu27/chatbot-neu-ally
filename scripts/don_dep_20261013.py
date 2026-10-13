@@ -24,7 +24,7 @@ STAMP = "20261013"
 
 def _last(name):
     try:
-        return open(f".deploy_{name}_last").read().strip()
+        return open(f"deploy/state/{name}_last").read().strip()   # [13/10] mốc deploy chuyển vào deploy/state/
     except OSError:
         return ""
 
@@ -89,7 +89,7 @@ A_PYCACHE = [p for p in ("__pycache__", "scripts/__pycache__", "tests/__pycache_
 # ---------- kiểm tĩnh ----------
 ACTIVE_SRC = [p for p in glob.glob("*.py") + glob.glob("memory/*.py") + glob.glob("scripts/*.py") + glob.glob("scripts/*.sh")
               + glob.glob("tests/*.py") + glob.glob("tests/*.sh") + glob.glob("tests/eval/*.py") + glob.glob("tests/eval/*.sh")
-              + ["verify_all.sh", "frontend/chat.html", "frontend/admin.html", "frontend_dev/chat.html", "frontend_dev/admin.html",
+              + ["scripts/verify_all.sh", "frontend/chat.html", "frontend/admin.html", "frontend_dev/chat.html", "frontend_dev/admin.html",
                  "general_config.json", "registry.json", "requirements.txt", ".env.example"]
               if os.path.isfile(p)]
 MOVED_SET = set()

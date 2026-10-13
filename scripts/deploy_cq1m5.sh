@@ -16,12 +16,13 @@
 # ============================================================================
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
+SNAP=deploy/snapshots; DLOG=deploy/logs; mkdir -p "$SNAP/frontend" "$DLOG" deploy/state logs   # [13/10] gom đồ deploy vào deploy/
 PY=.venv/bin/python
 TS=$(date +%Y%m%d_%H%M%S)
 TOKEN=$(grep '^API_AUTH_TOKEN=' .env | cut -d= -f2- | tr -d "\"'")
 API=http://127.0.0.1:8018
 ADM=http://127.0.0.1:8019
-REL=release_cq1m5
+REL=deploy/releases/release_cq1m5
 step(){ echo; echo "=== $* ==="; }
 
 step "0. Kiểm tra trước"
@@ -32,15 +33,15 @@ BAD=""
 for f in $FILES; do cmp -s "$REL/$f" "$f" || BAD="$BAD $f"; done
 if [ -n "$BAD" ]; then
   if [ "${CQ1M5_FROM_RELEASE:-0}" = 1 ]; then
-    for f in $BAD; do [ -f "$f" ] && cp -p "$f" "$f.wip_${TS}"; mkdir -p "$(dirname "$f")"; cp -p "$REL/$f" "$f"
-                      echo "  $f <- $REL (bản đang sửa: $f.wip_${TS})"; done
+    for f in $BAD; do [ -f "$f" ] && mkdir -p "$SNAP/$(dirname "$f")"; cp -p "$f" "$SNAP/$f.wip_${TS}"; mkdir -p "$(dirname "$f")"; cp -p "$REL/$f" "$f"
+                      echo "  $f <- $REL (bản đang sửa: $SNAP/$f.wip_${TS})"; done
   else
     echo "Code trên đĩa KHÁC bản cq1m5 đã kiểm thử:$BAD"; echo "Chạy lại: CQ1M5_FROM_RELEASE=1 bash scripts/deploy_cq1m5.sh"; exit 1
   fi
 fi
 echo "Code = bản cq1m5 đã kiểm thử ($REL/MANIFEST.sha256, $(echo $FILES | wc -w) file)"
-[ -f release_m4/MANIFEST.sha256 ] || { echo "THIẾU release_m4 (cần cho rollback) -> dừng"; exit 1; }
-BASEREL=release_m4; [ -f .deploy_m4_last ] || BASEREL=release_q1
+[ -f deploy/releases/release_m4/MANIFEST.sha256 ] || { echo "THIẾU deploy/releases/release_m4 (cần cho rollback) -> dừng"; exit 1; }
+BASEREL=deploy/releases/release_m4; [ -f deploy/state/m4_last ] || BASEREL=deploy/releases/release_q1
 CHANGED=""; for f in $(awk '{print $2}' "$REL/MANIFEST.sha256"); do [ -f "$BASEREL/$f" ] && cmp -s "$BASEREL/$f" "$REL/$f" || CHANGED="$CHANGED $f"; done
 echo "Khác bản đang chạy ($BASEREL):$CHANGED"
 FRONT="chat.html css/chat.css chinh-sach-du-lieu.html"
@@ -61,9 +62,9 @@ if v.get("MEMORY_JWT_SECRET_TEST") and v.get("MEMORY_JWT_SECRET_TEST") == v.get(
     raise SystemExit("MEMORY_JWT_SECRET_TEST trùng khóa production -> dừng")
 print("khóa: đủ (production dùng MEMORY_JWT_SECRET như cũ; không in giá trị)")
 PYEOF
-PATH=.venv/bin:$PATH bash tests/run_all.sh > "deploy_cq1m5_unit_${TS}.log" 2>&1 \
-  || { echo "UNIT TEST HỎNG — xem deploy_cq1m5_unit_${TS}.log -> dừng"; exit 1; }
-grep -E "^Ran " "deploy_cq1m5_unit_${TS}.log"
+PATH=.venv/bin:$PATH bash tests/run_all.sh > "$DLOG/deploy_cq1m5_unit_${TS}.log" 2>&1 \
+  || { echo "UNIT TEST HỎNG — xem $DLOG/deploy_cq1m5_unit_${TS}.log -> dừng"; exit 1; }
+grep -E "^Ran " "$DLOG/deploy_cq1m5_unit_${TS}.log"
 JOBS=$(curl -s -H "X-API-Key: $TOKEN" "$ADM/admin/active-jobs")
 echo "active-jobs: $JOBS"
 echo "$JOBS" | $PY -c "import json,sys; j=json.load(sys.stdin); sys.exit(1 if j.get('jobs') else 0)" \
@@ -71,10 +72,10 @@ echo "$JOBS" | $PY -c "import json,sys; j=json.load(sys.stdin); sys.exit(1 if j.
 [ "${DRY_RUN:-0}" = 1 ] && { echo; echo "DRY_RUN: điều kiện đạt, KHÔNG đổi gì."; exit 0; }
 
 step "1. Sao lưu log"
-[ -f api8018.log ] && cp -p api8018.log "api8018.log.before_cq1m5_${TS}"
-echo "$TS" > .deploy_cq1m5_last
-cp -p general_config.json "general_config.json.deploy_cq1m5_${TS}"
-for f in $FRONT; do [ -f "frontend/$f" ] && cp -p "frontend/$f" "frontend/$f.before_cq1m5_${TS}"; done
+[ -f logs/api8018.log ] && cp -p logs/api8018.log "logs/api8018.log.before_cq1m5_${TS}"
+echo "$TS" > deploy/state/cq1m5_last
+cp -p general_config.json "$SNAP/general_config.json.deploy_cq1m5_${TS}"
+for f in $FRONT; do [ -f "frontend/$f" ] && { mkdir -p "$SNAP/frontend/$(dirname "$f")"; cp -p "frontend/$f" "$SNAP/frontend/$f.before_cq1m5_${TS}"; }; done
 
 step "1b. Giao diện (tĩnh) + cờ"
 for f in $FRONT; do mkdir -p "frontend/$(dirname "$f")"; cp -p "$REL/frontend_dev/$f" "frontend/$f"; echo "  frontend/$f <- $REL"; done
@@ -96,11 +97,11 @@ PID=$(ss -ltnp | grep ":8018 " | grep -o 'pid=[0-9]*' | cut -d= -f2 || true)
 if [ -n "$PID" ]; then kill "$PID"; for i in $(seq 1 20); do ss -ltn | grep -q ":8018 " || break; sleep 1; done; fi
 # env -u: biến của bản thử (nếu lỡ còn trong shell) không được lọt vào production
 nohup env -u MEMORY_JWT_SECRET_ENV -u MEMORY_DATA_DIR -u API_PORT -u REGISTRY_PATH -u MEMORY_STORE -u MONGO_DB \
-  -u MEMORY_LLM_REWRITE -u MEMORY_ASYNC_SUMMARY -u MEMORY_PERSONALIZATION $PY api8018.py > api8018.log 2>&1 &
+  -u MEMORY_LLM_REWRITE -u MEMORY_ASYNC_SUMMARY -u MEMORY_PERSONALIZATION $PY api8018.py > logs/api8018.log 2>&1 &
 for i in $(seq 1 90); do curl -s --max-time 2 "$API/metadata" | grep -q active && break; sleep 2; done
-curl -s --max-time 2 "$API/metadata" | grep -q active || { echo "8018 KHÔNG lên -> xem api8018.log; bash scripts/rollback_cq1m5.sh"; exit 1; }
+curl -s --max-time 2 "$API/metadata" | grep -q active || { echo "8018 KHÔNG lên -> xem logs/api8018.log; bash scripts/rollback_cq1m5.sh"; exit 1; }
 echo "8018 đã chạy · /me = $(curl -s -o /dev/null -w '%{http_code}' "$API/me") (401 = đăng nhập bật)"
-grep -q "auth bật — store json" api8018.log && echo "  kho: JSON (đúng)" || echo "  (kho sẽ báo trong api8018.log ở lần dùng đăng nhập đầu tiên: 'store json')"
+grep -q "auth bật — store json" logs/api8018.log && echo "  kho: JSON (đúng)" || echo "  (kho sẽ báo trong logs/api8018.log ở lần dùng đăng nhập đầu tiên: 'store json')"
 echo "  /auth/change-password không Bearer = $(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$API/auth/change-password") (mong đợi 401)"
 
 step "3. Hỏi thử (eval:true — không ghi FAQ)"
@@ -127,7 +128,7 @@ for q in ("Điểm chuẩn Ngành Công nghệ thông tin 2025", "ngành đó n�
 PYEOF
 
 step "4. verify_all.sh"
-bash verify_all.sh || true
+bash scripts/verify_all.sh || true
 echo
 echo "XONG. Mong đợi: CNTT 2025 = 25.89 (đã duyệt) · email thaop@neu.edu.vn · NNA 2015 'không có phương thức Đánh giá năng lực…"
 echo "Phương thức có trong dữ liệu: Chuẩn' + 31.08 · Bùi Cẩm Vân 'Không, dữ liệu không ghi … Trưởng khoa' · câu địa chỉ nhà riêng bị TỪ CHỐI ·"

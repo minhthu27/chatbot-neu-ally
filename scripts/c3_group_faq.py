@@ -28,7 +28,7 @@ def nk(s):
 
 
 faq = json.loads((ROOT / "data/processed/conflict/faq_log.json").read_text(encoding="utf-8"))
-auto = {nk(r["Cau_hoi"]) for f in ("test_questions.csv", "tests/eval/subset_bang.csv")
+auto = {nk(r["Cau_hoi"]) for f in ("tests/eval/test_questions.csv", "tests/eval/subset_bang.csv")
         for r in csv.DictReader(open(ROOT / f, encoding="utf-8"))}
 junk = {"test", "hi", "/", "?"}
 old_verify = {nk("học phí k65 năm 2026"), nk("giảng viên nguyễn quang huy")}

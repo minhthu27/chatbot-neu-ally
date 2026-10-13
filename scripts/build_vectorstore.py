@@ -21,10 +21,10 @@ from langchain_ollama import OllamaEmbeddings
 
 # Định nghĩa thẳng đường dẫn thay vì import từ pipeline_pdf.py - tránh kéo
 # theo các phụ thuộc không cần thiết cho việc build FAISS (vd pdf2image của OCR).
-BASE = Path(__file__).resolve().parent
+BASE = Path(__file__).resolve().parent.parent   # [13/10] file nằm trong scripts/ → gốc dự án ở 1 cấp trên
 output_chunk_folder = BASE / "data" / "processed" / "chunks"
 
-load_dotenv()
+load_dotenv(BASE / ".env")
 
 # Cấu hình đọc từ .env - đồng bộ với api8018.py/conflict_detection.py.
 # Lưu ý: default dưới đây phải khớp default trong api8018.py, nếu không
