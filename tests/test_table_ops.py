@@ -197,5 +197,34 @@ class TestAbsentGroupValue(unittest.TestCase):
             self.assertIsNone(self.f(q, d), q)
 
 
+class TestMissingYears(unittest.TestCase):
+    """[y2030] năm được hỏi không có trong dòng của thực thể → 0-LLM, nêu các năm hiện có (trước: agent cả bảng)."""
+    @classmethod
+    def setUpClass(cls):
+        m = MultiEntityMatcher(_registry_path(), base_dir=str(BASE))
+        cls.cfg = dict(m.registry["nganh"])
+        cls.cfg.setdefault("entity_nouns", ["ngành"])
+        df = m.dataframe_safe("nganh")
+        cls.cntt = df[df.Manganh.astype(str) == "7480201"]
+        cls.years = sorted({int(y) for y in cls.cntt.Nam.dropna()})
+
+    def f(self, q, years, d=None):
+        return table_ops.missing_years_answer(q, self.cntt if d is None else d, self.cfg, years, "Nam")
+
+    def test_future_year(self):
+        out = self.f("Điểm chuẩn Công nghệ thông tin 2030", ["2030"])
+        self.assertIn("**2030**", out)
+        self.assertIn("Công nghệ thông tin", out)
+        self.assertIn(f"{self.years[0]}–{self.years[-1]}", out)
+        self.assertIn("điểm chuẩn", out)                      # nhãn cột được hỏi, chữ thường giữa câu
+        self.assertNotRegex(out, r"\d+\.\d+")                # không bịa / không in số liệu
+
+    def test_present_year_left_to_normal_path(self):
+        self.assertIsNone(self.f("Điểm chuẩn CNTT 2025", ["2025"]))
+        self.assertIsNone(self.f("Điểm chuẩn CNTT 2025 và 2030", ["2025", "2030"]))   # còn 1 năm có dữ liệu
+        self.assertIsNone(self.f("Điểm chuẩn CNTT", []))
+        self.assertIsNone(self.f("Điểm chuẩn CNTT 2030", ["2030"], self.cntt.iloc[0:0]))
+
+
 if __name__ == "__main__":
     unittest.main()

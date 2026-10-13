@@ -56,6 +56,7 @@ import source_checksum   # [GĐ2-B2/K1] checksum + che PII dùng chung với adm
 import direct_answer     # [N1.5] trả lời trực tiếp từ bảng, không qua LLM
 import approved_answers as k2   # [K2] câu trả lời đã duyệt
 import table_ops               # [GĐ-B5] đếm/so sánh/cao nhất bằng code trước agent
+import client_ip as client_ip_mod   # [y2030] IP thật sau proxy cục bộ
 import stdout_capture           # [GĐ-B3] bắt stdout theo luồng (thay redirect_stdout)
 import llm_factory              # [L0-MODEL-SWITCH 07/10] chọn backend LLM chat (vllm|ollama)
 stdout_capture.install()
@@ -376,7 +377,7 @@ def _sanitize_table_citation(c: dict):
 @app.route("/feedback", methods=["POST"])
 @require_auth
 def submit_feedback():
-    allowed, retry_after = check_rate_limit(request.remote_addr, "feedback",
+    allowed, retry_after = check_rate_limit(client_ip_mod.from_request(request), "feedback",
                                             FEEDBACK_RATE_LIMIT_MAX)
     if not allowed:
         resp = jsonify({"error": "Quá nhiều phản hồi, vui lòng thử lại sau.",
@@ -1477,7 +1478,8 @@ def _pair_derived(unknown: set, src_nums: set) -> set:
 # [G2b] Dấu hiệu bản in gỡ lỗi của agent (print(df), kiểu dữ liệu, mảng numpy…) — không bao giờ hiện cho người dùng.
 _AGENT_DEBUG_RE = re.compile(
     r"(?i)(?:\|\s*nan\s*\||\bnan\s*$|\bdtype\b|Empty DataFrame|^\s*Columns:"
-    r"|Kiểu dữ liệu cột|Các giá trị (?:duy nhất|năm duy nhất)|Tất cả các tên|^\s*-{3}\s*\S.*\s-{3}\s*$)", re.M)
+    r"|Kiểu dữ liệu cột|Các giá trị (?:duy nhất|năm duy nhất)|Tất cả các tên|^\s*-{3}\s*\S.*\s-{3}\s*$"
+    r"|^\s*Kết quả lọc\b|[:?]\s*(?:True|False)\s*$)", re.M)   # [y2030] bản in "Kết quả lọc năm 2030:", "…? False"
 _AGENT_YEAR_ARRAY_RE = re.compile(r"\[(?:19|20)\d\d(?:\s+(?:19|20)\d\d){2,}")   # mảng năm in thô: lặp ≥ 2 lần mới tính
 # [q1] Dòng siêu dữ liệu do agent tự print() khi lọc bảng (eval #88 "Số dòng chứa 'Trung': 0 … trong dataframe",
 # #19 "Số dòng sau khi lọc: 5"): đếm dòng/bản ghi, shape/len, nhắc tới dataframe/df → bỏ CẢ DÒNG; chỉ nhắm từ chỉ
@@ -1496,6 +1498,9 @@ _AGENT_META_OBS_RE = re.compile(
 
 def _agent_strip_meta(text: str, observation: bool = True) -> str:
     return (_AGENT_META_OBS_RE if observation else _AGENT_META_LINE_RE).sub("", text or "").strip()
+# [y2030] năm tương lai 2030–2099 (patterns.YEAR chỉ tới 2029); không tính số đứng sau từ so sánh / số lượng
+_FUTURE_YEAR_RE = re.compile(r"(?<![\d.,])(?<!trên )(?<!dưới )(?<!hơn )(?<!khoảng )(?<![<>] )(?<![<>])\b(20[3-9]\d)\b(?![.,]\d)",
+                             re.IGNORECASE)
 AGENT_UNSURE_TEMPLATE = (
     "Mình chưa xác định chắc chắn được dữ liệu cho câu hỏi này nên chưa đưa ra con số, để tránh trả lời sai. "
     "Bạn có thể ghi rõ tên hoặc mã {noun}và năm cần tra cứu{suggest}.")
@@ -3739,7 +3744,7 @@ def ask():
 
     # [GĐ0-4] Cờ eval: chỉ nhận từ IP nội bộ. IP ngoài gửi eval=true → bỏ qua.
     eval_requested = (body.get("eval") is True)
-    client_ip = request.remote_addr or ""
+    client_ip = client_ip_mod.from_request(request)      # [y2030] IP thật sau proxy cục bộ (chatts → 127.0.0.1)
     eval_effective = eval_requested and _is_internal_ip(client_ip)
     if eval_requested and not eval_effective:
         app.logger.warning(
@@ -4789,7 +4794,7 @@ def _ask_impl():
             allowed, retry_after = check_rate_limit(_cl["name"], "client_total",
                                                     int(_cl.get("rate_total_per_min") or 300))
     else:
-        allowed, retry_after = check_rate_limit(request.remote_addr)
+        allowed, retry_after = check_rate_limit(client_ip_mod.from_request(request))
     _reset_warnings()   
     _set_trace(path="unknown")            
     if not allowed:
@@ -5314,7 +5319,12 @@ def _ask_impl():
                     years = patterns.extract_years(question)
                     years_missing = False
                     _yc = _year_col(table, cfg, agent_df)        # [G2] cột năm từ registry/dữ liệu (trước: "Nam")
-                    if years and _yc in agent_df.columns:
+                    # [y2030] patterns.YEAR chỉ bắt 2010–2029 → năm tương lai ("CNTT 2030") trước đây không lọc gì, cả bảng
+                    # của thực thể vào agent. Chỉ dùng cho kiểm "năm không có dữ liệu"; bỏ số đứng sau so sánh ("trên 2050").
+                    _future = [] if years else _FUTURE_YEAR_RE.findall(question)
+                    if _future and _yc in agent_df.columns:
+                        years, years_missing = list(dict.fromkeys(_future)), True
+                    elif years and _yc in agent_df.columns:
                         filtered = agent_df[agent_df[_yc].astype(str).isin(years)]
                         if not filtered.empty:
                             agent_df = filtered
@@ -5341,6 +5351,15 @@ def _ask_impl():
                         except Exception as e:
                             print(f"⚠️  [N1.5] render_direct lỗi, dùng agent như cũ: {e}")
                             direct = None
+                    # [y2030] năm được hỏi không có trong dòng của (các) thực thể → 0-LLM "chưa có dữ liệu năm X, hiện có
+                    # A–B" (trước: bỏ lọc năm → agent cả bảng của thực thể, mỗi lần một kiểu, có lần lộ bản in gỡ lỗi)
+                    missing_years = None
+                    if ops_text is None and years_missing and _cfg_flag("enable_missing_year_answer", True):
+                        try:
+                            missing_years = table_ops.missing_years_answer(question, agent_df, cfg, years, _yc)
+                        except Exception as e:
+                            print(f"⚠️  [y2030] missing_years_answer lỗi, dùng agent như cũ: {e}")
+                            missing_years = None
                     # [q1] câu có/không về giá trị nhóm (phương thức) KHÔNG có trong dòng của thực thể/năm → 0-LLM
                     absent = None
                     if (ops_text is None and not direct and not years_missing and len(matches) == 1
@@ -5357,6 +5376,10 @@ def _ask_impl():
                             absent = None
                     if ops_text:
                         structured_parts.append(f"[{table}]\n{ops_text}")
+                    elif missing_years:
+                        _set_trace(direct_answer=True, missing_years=years)
+                        _mem_mark_no_result()      # meta.answer_status = no_result; thực thể vẫn được ghi vào ngữ cảnh
+                        structured_parts.append(TABLE_OPS_MARKER + f"[{table}]\n{missing_years}")
                     elif absent:
                         _set_trace(direct_answer=True, absent_group=True)
                         structured_parts.append(TABLE_OPS_MARKER + f"[{table}]\n{absent}")

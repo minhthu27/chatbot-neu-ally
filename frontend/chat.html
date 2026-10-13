@@ -397,7 +397,9 @@ function saveSettings(){
   }
   localStorage.setItem('chatUrl', document.getElementById('set-chat-url').value.trim());
   localStorage.setItem('adminUrl', document.getElementById('set-admin-url').value.trim());
-  localStorage.setItem('apiKey', document.getElementById('set-api-key').value);
+  // [y2030] bỏ khoảng trắng / dấu nháy / tiền tố "API_AUTH_TOKEN=" khi dán key (cùng localStorage với trang admin)
+  localStorage.setItem('apiKey', String(document.getElementById('set-api-key').value || '').trim()
+    .replace(/^(?:export\s+)?(?:API_AUTH_TOKEN|X-API-Key)\s*[=:]\s*/i, '').trim().replace(/^(['"])(.*)\1$/, '$2').trim());
   refreshUserBadge();
   closeSettings();
 }

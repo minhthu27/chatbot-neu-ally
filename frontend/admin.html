@@ -544,11 +544,17 @@ function defaultUrl(port){
   if(!h) return 'http://127.0.0.1:' + port;
   return (location.protocol === 'https:' ? 'https:' : 'http:') + '//' + h + ':' + port;
 }
+// [y2030] API Key dán vào hay kèm khoảng trắng / xuống dòng / dấu nháy / cả "API_AUTH_TOKEN=" → máy chủ trả 401 dù key đúng
+function cleanApiKey(v){
+  let k = String(v || '').trim().replace(/^(?:export\s+)?(?:API_AUTH_TOKEN|X-API-Key)\s*[=:]\s*/i, '').trim();
+  if(/^(['"]).*\1$/.test(k)) k = k.slice(1, -1).trim();
+  return k;
+}
 function getCfg(){
   return {
     chatUrl:  (localStorage.getItem('chatUrl')  || defaultUrl(8018)).replace(/\/$/,''),
     adminUrl: (localStorage.getItem('adminUrl') || defaultUrl(8019)).replace(/\/$/,''),
-    apiKey:   localStorage.getItem('apiKey') || '',
+    apiKey:   cleanApiKey(localStorage.getItem('apiKey')),
     approver: (localStorage.getItem('approverName') || '').trim() || 'admin'   // [GĐ2-B2/K1]
   };
 }
@@ -562,11 +568,26 @@ function closeConfigModal(){
 function saveConfig(){
   localStorage.setItem('chatUrl',  document.getElementById('cfg-chat-url').value.trim());
   localStorage.setItem('adminUrl', document.getElementById('cfg-admin-url').value.trim());
-  localStorage.setItem('apiKey',   document.getElementById('cfg-api-key').value);
+  const key = cleanApiKey(document.getElementById('cfg-api-key').value);
+  localStorage.setItem('apiKey', key);
+  document.getElementById('cfg-api-key').value = key;
   localStorage.setItem('approverName', document.getElementById('cfg-approver').value.trim());
   const st = document.getElementById('conn-status');
-  st.textContent = 'Đã lưu cấu hình.';
+  st.textContent = 'Đã lưu cấu hình — đang kiểm tra API Key…';
   st.style.color = 'var(--adm-ok)';
+  // [y2030] kiểm key ngay khi Lưu (trước: chỉ báo "Đã lưu", sai key chỉ lộ ra sau F5)
+  const c = getCfg();
+  fetch(c.adminUrl + '/admin/files', {headers:{'X-API-Key': c.apiKey}}).then(r => {
+    if(r.ok){
+      st.textContent = 'Đã lưu — API Key đúng. Tải lại trang (F5) để nạp dữ liệu.';
+      st.style.color = 'var(--adm-ok)';
+      const bar = document.getElementById('auth-warning-bar'); if(bar) bar.remove();
+      _authWarningShown = false;
+    } else {
+      st.textContent = 'Đã lưu, nhưng máy chủ từ chối API Key (HTTP ' + r.status + ') — kiểm tra lại key (khớp API_AUTH_TOKEN trên server).';
+      st.style.color = 'var(--adm-warn)';
+    }
+  }).catch(e => { st.textContent = 'Đã lưu, nhưng không kết nối được Admin API: ' + e.message; st.style.color = 'var(--adm-warn)'; });
 }
 function loadCfgToUI(){
   const c = getCfg();

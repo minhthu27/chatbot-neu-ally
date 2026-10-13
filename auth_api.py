@@ -145,7 +145,8 @@ def writer():
 
 
 def _client_ip() -> str:
-    return request.remote_addr or ""
+    import client_ip                     # [y2030] IP thật sau proxy cục bộ (rate limit đăng nhập, audit)
+    return client_ip.from_request(request)
 
 
 def _err(e: AuthError):

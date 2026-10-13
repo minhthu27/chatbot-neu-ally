@@ -808,3 +808,35 @@ def absent_group_value_answer(question: str, df: pd.DataFrame, cfg: dict,
     yr = f" năm {', '.join(years)}" if years else ""
     return (f"Dữ liệu của {where}{yr} không có {gnoun} **{_orig_span(question, phrase)}**. "
             f"{gnoun[:1].upper() + gnoun[1:]} có trong dữ liệu: {_fmt_list(vals)}.")
+
+
+def _year_span_text(years: list) -> str:
+    """[y2030] '2018–2026' khi liên tục, ngược lại liệt kê."""
+    ys = sorted({int(y) for y in years})
+    if len(ys) >= 3 and ys[-1] - ys[0] + 1 == len(ys):
+        return f"{ys[0]}–{ys[-1]}"
+    return _fmt_list([str(y) for y in ys])
+
+
+def missing_years_answer(question: str, df: pd.DataFrame, cfg: dict, asked_years: list,
+                         year_col: str = YEAR_COL_DEFAULT) -> Optional[str]:
+    """[y2030] Câu hỏi nêu năm mà các dòng của (các) thực thể đã khớp KHÔNG có năm nào trong số đó → trả lời bằng
+    code (0 LLM): chưa có dữ liệu năm đó + các năm hiện có. Trước: bỏ lọc năm, đưa cả bảng của thực thể cho agent →
+    mỗi lần một kiểu, 5–15 s, có lần lộ bản in gỡ lỗi ("Kết quả lọc năm 2030 … False")."""
+    if df is None or df.empty or not asked_years or year_col not in df.columns:
+        return None
+    have = sorted({_fmt(v) for v in df[year_col].dropna()})
+    if not have or set(map(str, asked_years)) & set(have):
+        return None
+    name_cols = [c for c in (cfg.get("name_columns") or []) if c in df.columns]
+    names = list(dict.fromkeys(df[name_cols[0]].dropna().astype(str))) if name_cols else []
+    noun = (cfg.get("entity_nouns") or [""])[0]
+    who = (f"{noun} " if noun else "") + _fmt_list([f"**{n}**" for n in names]) if names else "đối tượng này"
+    labels = cfg.get("column_labels") or {}
+    cols = requested_columns(question, [c for c in labels if c in df.columns and c != year_col], labels)
+    what = labels.get(cols[0], "") if len(cols) == 1 else ""
+    what = what[:1].lower() + what[1:]
+    asked = _fmt_list([f"**{y}**" for y in sorted(set(map(str, asked_years)))])
+    head = f"Hiện chưa có dữ liệu {what + ' ' if what else ''}của {who} năm {asked}."
+    return (f"{head} Dữ liệu hiện có các năm {_year_span_text(have)} (gần nhất: **{have[-1]}**) — "
+            f"bạn có thể hỏi một trong các năm này.")

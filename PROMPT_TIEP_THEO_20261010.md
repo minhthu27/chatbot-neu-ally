@@ -3,6 +3,9 @@
 > Dán vào chat mới: "Đọc `~/chatbot_test/PROMPT_TIEP_THEO_20261010.md` rồi làm theo". Trả lời bằng **tiếng Việt**.
 > File không chứa khóa, mật khẩu, chuỗi kết nối. Demo ~12/10, **đóng băng code 11/10**.
 
+**12/10 chiều — đợt y2030 (năm không có dữ liệu 0-LLM, API Key admin, IP thật sau proxy chatts) xong trên dev, chờ người dùng chạy
+`scripts/deploy_y2030.sh` — xem `docs/MEM_ket_qua_y2030.md`. C3: lệnh đầu `docs/C3_don_faq.md`. S9: `docs/S9_HTTPS_PROXY_TUONG_LUA.md`.**
+
 **12/10 — TRẠNG THÁI THẬT (đã kiểm chứng; các dòng 10/10 bên dưới đã cũ):** production 8018 = **cq1m5 bản cuối** (deploy lại 10/10
 11:31, gồm q1 + M4 kho JSON + câu khó + cá nhân hóa + 4 lỗi sửa), cờ auth / memory / `enable_llm_rewrite` / `personalization.enabled`
 đều BẬT (cá nhân hóa bật CÓ CHỦ Ý cho thầy xem). Sửa gì: làm ở 8923/8924, test đủ (mục 5) rồi mới làm release + deploy. Giữ nguyên

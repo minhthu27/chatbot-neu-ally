@@ -107,5 +107,21 @@ class TestAgentAnswer(unittest.TestCase):
         self.assertEqual(self._run("ollama", "Năm 2020 (35.60) cao hơn năm 2019 (33.65)."), OBS)
 
 
+class TestDebugObservationY2030(unittest.TestCase):
+    """[y2030] bản in gỡ lỗi "Kết quả lọc năm 2030: … ? False" (production 12/10) không được hiện cho người dùng."""
+    def test_filter_debug_print_blocked(self):
+        obs = ("Kết quả lọc năm 2030:\nKhông tìm thấy dữ liệu.\n"
+               "Có năm 2030 trong bất kỳ ngành nào không? False")
+        self.assertRegex(obs, A._AGENT_DEBUG_RE)
+        out = A._agent_safe_observation(obs, "Điểm chuẩn Công nghệ thông tin 2030")
+        self.assertNotIn("False", out)
+        self.assertNotIn("Kết quả lọc", out)
+
+    def test_normal_text_not_flagged(self):
+        for t in ("Điểm chuẩn ngành Công nghệ thông tin năm 2025 là 25.89.",
+                  "Câu trả lời: Đúng/Sai tùy phương thức", "Có 16 giảng viên tên Huy."):
+            self.assertIsNone(A._AGENT_DEBUG_RE.search(t), t)
+
+
 if __name__ == "__main__":
     unittest.main()

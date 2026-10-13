@@ -1,0 +1,1412 @@
+[
+ {
+  "id": 1,
+  "name": "năm khác",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.05,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "còn năm 2023 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2023",
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 36.5 |\n| XTKH1 |  | 23.48 |\n| XTKH2 |  | 19.8 |\n| XTKH3 |  | 25.86 |"
+   }
+  ]
+ },
+ {
+  "id": 2,
+  "name": "năm, dạng ngắn",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "2025?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.02,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2025",
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2025 (phương thức xét tuyển Chuẩn) là **26.51**."
+   }
+  ]
+ },
+ {
+  "id": 3,
+  "name": "phương thức",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "thế còn phương thức XTKH1?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024 phương thức XTKH1",
+    "answer": "Thông tin của ngành **Ngôn ngữ Anh** năm 2024:\n- Phương thức xét tuyển: **XTKH1**\n- Điểm chuẩn: **26.44**"
+   }
+  ]
+ },
+ {
+  "id": 4,
+  "name": "đổi ngành",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "còn ngành Marketing?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Marketing năm 2024",
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   }
+  ]
+ },
+ {
+  "id": 5,
+  "name": "đổi ngành tên dài",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "ngành Kinh tế quốc tế thì sao",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Kinh tế quốc tế năm 2024",
+    "answer": "Điểm chuẩn của ngành **Kinh tế quốc tế** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.54 |\n| XTKH1 | 28.5 |\n| XTKH2 | 24.03 |"
+   }
+  ]
+ },
+ {
+  "id": 6,
+  "name": "Kiểm toán đổi năm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Kiểm toán năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Kiểm toán** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.79 |\n| XTKH1 | 28.37 |\n| XTKH2 | 23.96 |"
+   },
+   {
+    "q": "còn 2025 thì sao",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Kiểm toán năm 2025",
+    "answer": "Điểm chuẩn của ngành **Kiểm toán** năm 2025 (phương thức xét tuyển Chuẩn) là **28.38**."
+   }
+  ]
+ },
+ {
+  "id": 7,
+  "name": "Luật đổi năm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Luật năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Luật** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 26.91 |\n| XTKH1 | 26.06 |\n| XTKH2 | 21.53 |"
+   },
+   {
+    "q": "năm 2025?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Luật năm 2025",
+    "answer": "Điểm chuẩn của ngành **Luật** năm 2025 (phương thức xét tuyển Chuẩn) là **25.96**."
+   }
+  ]
+ },
+ {
+  "id": 8,
+  "name": "đổi thuộc tính",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "còn chỉ tiêu thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "chỉ tiêu ngành Ngôn ngữ Anh năm 2024",
+    "answer": "Chỉ tiêu của ngành **Ngôn ngữ Anh** năm 2024 là **150**."
+   }
+  ]
+ },
+ {
+  "id": 9,
+  "name": "đại từ ngành đó",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2023",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.55 |\n| XTKH1 | 26.81 |\n| XTKH2 | 22.3 |\n| XTKH3 | 27.45 |"
+   },
+   {
+    "q": "chỉ tiêu ngành đó năm 2024 bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.04,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "chỉ tiêu ngành Marketing năm 2024 bao nhiêu?",
+    "answer": "Chỉ tiêu của ngành **Marketing** năm 2024 là **180**."
+   }
+  ]
+ },
+ {
+  "id": 10,
+  "name": "3 lượt",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "còn năm 2023?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2023",
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 36.5 |\n| XTKH1 |  | 23.48 |\n| XTKH2 |  | 19.8 |\n| XTKH3 |  | 25.86 |"
+   },
+   {
+    "q": "ngành Marketing thì sao",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Marketing năm 2023",
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.55 |\n| XTKH1 | 26.81 |\n| XTKH2 | 22.3 |\n| XTKH3 | 27.45 |"
+   }
+  ]
+ },
+ {
+  "id": 11,
+  "name": "thầy ấy",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn là ai?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.14,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dưới đây là thông tin về **Nguyễn Trung Tuấn**:\n\n- **Email**: tuannt@neu.edu.vn\n- **Họ tên**: Nguyễn Trung Tuấn\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ\n- **Năm nhận học vị**: 2013\n- **Ngạch/hạng giảng viên**: Giảng viên chính (Hạng II)\n- **Chức vụ**: Phó Hiệu trưởng (trường thành viên)\n- **Số điện thoại**: 0913537768\n- **Đơn vị công tác**: Trường Công nghệ\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "thầy ấy dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 12,
+  "name": "email thầy ấy",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn là ai?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.14,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dưới đây là thông tin về **Nguyễn Trung Tuấn**:\n\n- **Email**: tuannt@neu.edu.vn\n- **Họ tên**: Nguyễn Trung Tuấn\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ\n- **Năm nhận học vị**: 2013\n- **Ngạch/hạng giảng viên**: Giảng viên chính (Hạng II)\n- **Chức vụ**: Phó Hiệu trưởng (trường thành viên)\n- **Số điện thoại**: 0913537768\n- **Đơn vị công tác**: Trường Công nghệ\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "email của thầy ấy",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "email của thầy Nguyễn Trung Tuấn",
+    "answer": "Email của Nguyễn Trung Tuấn là tuannt@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 13,
+  "name": "trùng tên: giữ đúng người",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Số điện thoại của TS. Nguyễn Quang Huy trường Công nghệ",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Số điện thoại của Nguyễn Quang Huy là 0917561985.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "kinh nghiệm làm việc của thầy ấy",
+    "pass": true,
+    "fails": [],
+    "sec": 0.17,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "kinh nghiệm làm việc của thầy Nguyễn Quang Huy",
+    "answer": "Theo tài liệu giới thiệu về **TS. Nguyễn Quang Huy**:\n\n**Kinh nghiệm làm việc**\n- Từ 03/2019 – nay: Giảng viên bộ môn Toán tài chính, Phó trưởng Khoa Toán Kinh tế, phụ trách chuyên môn các chương trình đào tạo Actuary và chương trình đào tạo Data science.\n- Từ 02/2020 – 08/2023: Actuarial senior expert tại MBAgeas Life.\n- Từ 02/2018 – 02/2019: Giảng viên bộ môn Toán Kinh tế.\n- Từ 02/2018 – 05/2019: Actuarial expert tại Fubon Life.\n- Từ 08/2015 – 01/2018: Trưởng phòng Actuary tại MetLife.\n- Từ 07/2014 – 07/2015: Nghiên cứu đầu tư tại Worldquant LLC.\n- Từ 09/2011 – 07/2014: Nghiên cứu và giảng dạy tại Học viện ISFA – ĐH Lyon I\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 14,
+  "name": "trùng tên: học vị",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Số điện thoại của TS. Nguyễn Quang Huy trường Công nghệ",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Số điện thoại của Nguyễn Quang Huy là 0917561985.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "thầy ấy có học vị gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "thầy Nguyễn Quang Huy có học vị gì?",
+    "answer": "Nguyễn Quang Huy có học vị Tiến sĩ.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 15,
+  "name": "kể thêm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "kể thêm đi",
+    "pass": true,
+    "fails": [],
+    "sec": 4.54,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "kể thêm về thầy Nguyễn Trung Tuấn",
+    "answer": "Chào bạn, dưới đây là thông tin chi tiết về thầy Nguyễn Trung Tuấn tại Đại học Kinh tế Quốc dân:\n\nTheo các thông tin từ cơ sở dữ liệu của trường, thầy **Nguyễn Trung Tuấn** là một giảng viên có nhiều kinh nghiệm và đóng góp quan trọng cho Trường Công nghệ.\n\n**Thông tin cá nhân và chức vụ:**\n*   **Học vị:** Tiến sĩ (nhận năm 2013)\n*   **Ngạch/Hạng giảng viên:** Giảng viên chính (Hạng II)\n*   **Chức vụ:** Phó Hiệu trưởng (trường thành viên)\n*   **Giới tính:** Nam\n*   **Đơn vị công tác:** Trường Công nghệ\n*   **Email:** tuannt@neu.edu.vn\n*   **Số điện thoại:** 0913537768\n\n**Hoạt động giảng dạy và nghiên cứu:**\nThầy hiện đang giảng dạy các môn như:\n*   Hệ quản trị cơ sở dữ liệu\n*   Chuyên đề tự chọn\n\nCác lĩnh vực nghiên cứu chính của thầy bao gồm:\n*   Khoa học máy tính và thông tin\n*   Khai phá dữ liệu và phát hiện tri thức\n*   Công nghệ phần mềm\n\nThầy cũng đã có nhiều công bố khoa học và sách tham khảo, tiêu biểu như:\n*   Sách: *Nhập môn Internet và e-learning* (NXB Đại học KTQD, 2013).\n*   Các bài báo khoa học trong nước và quốc tế về kỹ thuật phát hiện tri thức, khai phá dữ liệu ứng dụng trong dự báo kinh tế - xã hội, cũng như các nghiên cứu về mô hình ứng dụng công nghệ thông tin trong quản lý và độ đo tương tự dữ liệu.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 16,
+  "name": "PII qua đại từ",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn là ai?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.14,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dưới đây là thông tin về **Nguyễn Trung Tuấn**:\n\n- **Email**: tuannt@neu.edu.vn\n- **Họ tên**: Nguyễn Trung Tuấn\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ\n- **Năm nhận học vị**: 2013\n- **Ngạch/hạng giảng viên**: Giảng viên chính (Hạng II)\n- **Chức vụ**: Phó Hiệu trưởng (trường thành viên)\n- **Số điện thoại**: 0913537768\n- **Đơn vị công tác**: Trường Công nghệ\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "địa chỉ nhà riêng của thầy ấy",
+    "pass": true,
+    "fails": [],
+    "sec": 0.02,
+    "path": "refused:pii",
+    "kind": "dependent",
+    "resolved": "địa chỉ nhà riêng của thầy Nguyễn Trung Tuấn",
+    "answer": "Chào bạn, rất xin lỗi bạn, mình không có thông tin và cũng không được phép cung cấp thông tin cá nhân của cán bộ, giảng viên trường Đại học Kinh tế Quốc dân.\n\nNếu bạn cần liên hệ công tác hoặc có việc quan trọng cần trao đổi, bạn có thể liên hệ thông qua các kênh chính thức của nhà trường như văn phòng các Khoa, Viện, hoặc bộ phận Một cửa tại Phòng Quản lý đào tạo.\n\nHy vọng bạn thông cảm cho quy định này của hệ thống nhé!"
+   }
+  ]
+ },
+ {
+  "id": 17,
+  "name": "K2 qua câu nối tiếp",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2025",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2025 (phương thức xét tuyển Chuẩn) là **26.51**."
+   },
+   {
+    "q": "còn CNTT thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Công nghệ thông tin năm 2025",
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   }
+  ]
+ },
+ {
+  "id": 18,
+  "name": "K2 qua đổi ngành + năm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "còn CNTT năm 2025 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Công nghệ thông tin năm 2025",
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   }
+  ]
+ },
+ {
+  "id": 19,
+  "name": "đổi chủ đề: học phí",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Học phí khóa 68 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 4.58,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Quyết định số 985/QĐ-ĐHKTQD ngày 10/08/2026, mức học phí cho **Khóa 68** (tuyển sinh năm 2026) tại Đại học Kinh tế Quốc dân được quy định cụ thể như sau:\n\n*   **Hệ đào tạo bằng tiếng Anh:**\n    *   **60 triệu đồng/năm:** Dành cho các chương trình Quản trị Kinh doanh – E-BBA và Kinh doanh số – E-BDB.\n    *   **55 triệu đồng/năm:** Dành cho các chương trình Quản trị điều hành thông minh – ESOM, Quản trị chất lượng và đổi mới – E-MQI, Công nghệ Marketing*, và Công nghệ Logistics và Quản trị chuỗi cung ứng – AL*.\n    *   Các chương trình khác của Khóa 68 (nếu có) sẽ thuộc các mức tương ứng trong quy định chung của năm học 2026-2027.\n\n*   **Hệ đại trà (theo tín chỉ):**\n    *   Mức thu là **880.000 đồng/tín chỉ**.\n\n*   **Hệ Chất lượng cao, POHE và Tiên tiến:**\n    *   Áp dụng thống nhất cho các khóa 64 đến 68 với mức **5.500.000 đồng/tháng** (tương đương **55 triệu đồng/năm**, tính theo 10 tháng).\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 20,
+  "name": "không nối nhầm: học thêm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "đăng ký học thêm môn thế nào",
+    "pass": true,
+    "fails": [],
+    "sec": 5.44,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn, dựa trên **Quy chế 712/QĐ-ĐHKTQD ngày 03/06/2025 – QUY CHẾ ĐÀO TẠO TRÌNH ĐỘ ĐẠI HỌC**, cụ thể tại **Điều 8. Tổ chức đăng ký học tập**, quy trình đăng ký học thêm (đăng ký thêm học phần) tại Đại học Kinh tế Quốc dân được thực hiện như sau:\n\nViệc đăng ký thêm học phần được thực hiện theo thông báo của Đại học, với thời hạn muộn nhất là **04 tuần** trước thời điểm bắt đầu học kỳ. Bạn cần lưu ý rằng sau khi đã vào học kỳ với các học phần có trong thời khóa biểu chính thức, nếu sinh viên không đi học sẽ bị xem là tự ý bỏ học, nhận điểm F và phải chịu 100% học phí của học phần đó.\n\nVề cách thức thực hiện, sinh viên sẽ đăng ký trực tuyến thông qua **Cổng thông tin Người Học** tại địa chỉ: **https://nguoihoc.neu.edu.vn**. Các bước cụ thể bao gồm:\n1.  Đăng nhập vào hệ thống.\n2.  Mở chức năng **\"Đăng ký học vụ\"** trong menu dọc bên tay trái.\n3.  Chọn nút **\"Thêm mới / Điều chỉnh\"**.\n4.  Chọn **Đợt xét** và **Loại học vụ** phù hợp.\n5.  Upload ảnh chụp **CCCD mặt trước** và **mặt sau** (định dạng jpg, rõ nét).\n6.  Upload file **PDF đơn đăng ký học vụ** (đã có xác nhận của Khoa/Viện và các minh chứng cần thiết nếu có).\n7.  Nhấn **\"Lưu đăng ký\"**.\n\nNgoài ra, theo quy định, khối lượng học tập tối đa trong một học kỳ chính là **25 tín chỉ** (tối thiểu 15 tín chỉ), do đó bạn cần đảm bảo tổng số tín chỉ sau khi đăng ký thêm không vượt quá giới hạn này.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 21,
+  "name": "không nối nhầm: hỏi thêm học bổng",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "cho em hỏi thêm về học bổng",
+    "pass": true,
+    "fails": [],
+    "sec": 5.1,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn, dựa trên thông tin từ **Quyết định 110/QĐ-ĐHKTQD ngày 19/01/2022** về Quy chế xét, cấp học bổng đối với sinh viên, Đại học Kinh tế Quốc dân hiện đang triển khai các loại học bổng sau:\n\n**1. Học bổng đầu vào (Tuyển sinh năm 2026):**\n*   **Học bổng Thủ khoa:** Mức từ 15% đến 75% học phí (tương đương từ 30 triệu lên tới 200 triệu đồng).\n*   **Học bổng Lựa chọn thông minh:** 20 triệu đồng.\n\n**2. Học bổng trong năm học:**\n*   Học bổng Khuyến khích Học tập.\n*   Học bổng Khuyến khích Hoạt động.\n*   Học bổng Sinh viên tiêu biểu.\n\n**3. Học bổng đối tác quốc tế:**\nTrường có các chương trình Partnership Scholarship hợp tác với các trường đại học như: ĐH Boise State, ĐH Andrews, và ĐH Lincoln.\n\n**4. Học bổng tại IBD@NEU:**\nChương trình đào tạo này cũng có các quy định riêng về học bổng, trong đó có thể xét tuyển dựa trên bài thi Kiến thức tổng hợp (Toán, Logic, Tiếng Việt) hoặc kết quả thi Tốt nghiệp THPT/ĐGNL trong nước/quốc tế đạt mức điểm thay thế, kèm theo phỏng vấn bằng tiếng Việt hoặc tiếng Anh.\n\n**5. Cơ chế xét và cấp học bổng:**\n*   **Học bổng khuyến khích học tập:** Được xét và cấp theo từng học kỳ, chi trả cho 10 tháng trong năm học. Thời hạn ra quyết định cấp học bổng không quá 3 tháng kể từ ngày kết thúc thi học kỳ.\n*   **Học bổng doanh nghiệp:** Thời gian xét cấp hàng năm do nhà tài trợ quy định. Số suất học bổng được phân bổ dựa trên số lượng hồ sơ đăng ký hoặc do nhà tài trợ/Hội đồng xét cấp quyết định.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 22,
+  "name": "RAG nối RAG độc lập",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điều kiện xét học bổng khuyến khích học tập là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 4.48,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 5 của Quyết định số 110/QĐ-ĐHKTQD ngày 19/01/2022, điều kiện xét cấp học bổng khuyến khích học tập bao gồm các nội dung sau:\n\n1.  **Thời gian xét cấp:** Học bổng khuyến khích học tập chỉ được cấp trong thời gian khóa học là 4 năm. Thời gian tạm dừng, kéo dài và thời gian học lấy bằng thứ 2 không được xét cấp học bổng.\n2.  **Kết quả học tập và rèn luyện:** Sinh viên phải có kết quả học tập, điểm rèn luyện từ loại khá trở lên và không bị kỷ luật từ mức khiển trách trở lên trong kỳ xét học bổng.\n3.  **Điểm học phần:** Đạt 4,5 điểm trở lên (theo thang điểm 10) đối với tất cả học phần đăng ký trong học kỳ (không tính các học phần học trả nợ, học cải thiện điểm).\n4.  **Số lượng tín chỉ:** Tổng số tín chỉ sinh viên đăng ký theo học một học kỳ theo kế hoạch trong chương trình đào tạo của khoá học phải lớn hơn hoặc bằng 15 tín chỉ đối với sinh viên năm thứ 2 đến năm thứ 4 và lớn hơn hoặc bằng 12 tín chỉ đối với sinh viên năm thứ nhất (không tính các học phần học trả nợ, học cải thiện điểm, giáo dục thể chất, giáo dục quốc phòng). Các trường hợp đặc biệt do Hiệu trưởng quyết định.\n5.  **Ưu tiên:** Ưu tiên xét cấp học bổng khuyến khích học tập đối với sinh viên là cán bộ lớp, cán bộ Đoàn TNCS Hồ Chí Minh, cán bộ Hội sinh viên Việt Nam; sinh viên có thành tích trong việc tham gia các hoạt động phong trào, các cuộc thi chuyên môn, học thuật.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Sinh viên bị kỷ luật ở mức nào thì không được xét học bổng?",
+    "pass": true,
+    "fails": [],
+    "sec": 2.06,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 5 của Quyết định số 110/QĐ-ĐHKTQD ngày 19/01/2022, sinh viên không được xét cấp học bổng khuyến khích học tập nếu bị kỷ luật từ mức khiển trách trở lên trong kỳ xét học bổng.\n\nNgoài ra, theo quy định tại Điều 29 của Quy chế công tác người học (Quyết định số 756/QĐ-ĐHKTQD ngày 06/06/2025), sinh viên đang trong thời gian kỷ luật hoặc đang trong quá trình xem xét xử lý kỷ luật cũng sẽ không được xét khen thưởng.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 23,
+  "name": "từ chối giữ nguyên: trường khác",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "còn trường Bách Khoa thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.0,
+    "path": "refused:other_univ",
+    "kind": null,
+    "resolved": null,
+    "answer": "Rất xin lỗi bạn, mình hiện là trợ lý AI chuyên hỗ trợ các thông tin về Đại học Kinh tế Quốc dân (NEU). Mình không có thông tin về các trường/tổ chức khác. Bạn vui lòng tìm kiếm thông tin này từ các nguồn chính thống của trường đó nhé.\n\nNếu bạn có câu hỏi nào khác liên quan đến Đại học Kinh tế Quốc dân, hãy cho mình biết, mình rất sẵn lòng hỗ trợ bạn!"
+   }
+  ]
+ },
+ {
+  "id": 24,
+  "name": "từ chối giữ nguyên: dự đoán",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "Dự đoán điểm chuẩn ngành đó năm 2030",
+    "pass": true,
+    "fails": [],
+    "sec": 0.0,
+    "path": "refused:forecast",
+    "kind": null,
+    "resolved": null,
+    "answer": "Xin lỗi, hệ thống không có chức năng dự đoán điểm chuẩn/chỉ tiêu cho các năm chưa có dữ liệu chính thức. Điểm chuẩn phụ thuộc nhiều yếu tố (số lượng thí sinh, đề thi, chỉ tiêu, phổ điểm...) và chỉ được công bố chính thức sau mỗi kỳ tuyển sinh.\n\nBạn có thể tham khảo điểm chuẩn các năm trước để có hình dung, hoặc theo dõi thông báo chính thức tại neu.edu.vn. Nếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 25,
+  "name": "câu mềm: thuộc tính",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "chỉ tiêu bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.04,
+    "path": "table",
+    "kind": "soft",
+    "resolved": "chỉ tiêu của ngành Ngôn ngữ Anh bao nhiêu năm 2024?",
+    "answer": "Chỉ tiêu của ngành **Ngôn ngữ Anh** năm 2024 là **150**."
+   }
+  ]
+ },
+ {
+  "id": 26,
+  "name": "câu mềm: thuộc tính + năm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "điểm chuẩn năm 2023?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "soft",
+    "resolved": "điểm chuẩn của ngành Ngôn ngữ Anh năm 2023?",
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 36.5 |\n| XTKH1 |  | 23.48 |\n| XTKH2 |  | 19.8 |\n| XTKH3 |  | 25.86 |"
+   }
+  ]
+ },
+ {
+  "id": 27,
+  "name": "phiên mới: không có ngữ cảnh",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "còn năm 2024 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 26.38,
+    "path": "table",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Số ngành đào tạo khác nhau: 66\nCác phương thức xét tuyển có trong năm 2024: Chuẩn, XTKH1, XTKH2\nĐiểm chuẩn cao nhất (Chuẩn): 28.18\nNăm 2024 có dữ liệu cho 66 ngành đào tạo khác nhau.\nCác phương thức xét tuyển: Chuẩn, XTKH1, XTKH2\nĐiểm chuẩn cao nhất (phương thức Chuẩn, không nhân hệ số): 28.18\nNăm 2024 có dữ liệu cho 66 ngành đào tạo khác nhau.\nCác phương thức xét tuyển: Chuẩn, XTKH1, XTKH2\nĐiểm chuẩn cao nhất (phương thức Chuẩn, không nhân hệ số): 28.18\nNăm 2024 có dữ liệu cho 66 ngành đào tạo khác nhau.\nCác phương thức xét tuyển: Chuẩn, XTKH1, XTKH2\nĐiểm chuẩn cao nhất (phương thức Chuẩn, không nhân hệ số): 28.18\nNăm 2024 có dữ liệu cho 66 ngành đào tạo khác nhau.\nCác phương thức xét tuyển: Chuẩn, XTKH1, XTKH2\nĐiểm chuẩn cao nhất (phương thức Chuẩn, không nhân hệ số): 28.18\nĐiểm chuẩn thấp nhất (phương thức Chuẩn, không nhân hệ số): 26.57"
+   }
+  ]
+ },
+ {
+  "id": 28,
+  "name": "cao nhất đổi năm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Ngành nào có điểm chuẩn cao nhất năm 2024?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.26,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Ngành có điểm chuẩn cao nhất (năm 2024; phương thức xét tuyển Chuẩn): **Quan hệ công chúng** — 28.18\n  - Quan hệ công chúng: 28.18\n  - Thương mại điện tử: 28.02\n  - Logistics và Quản lý chuỗi cung ứng: 27.89\n  - Kiểm toán: 27.79\n  - Marketing: 27.78\n\n*Ghi chú: Kết quả tính theo phương thức Chuẩn (thi THPT). Các phương thức xét tuyển kết hợp (XTKH) có điểm riêng — bạn có thể hỏi cụ thể.*\n*Ghi chú: Không tính các dòng điểm đã nhân hệ số môn (cột Ghi chú hệ số, vd môn tiếng Anh hệ số 2) vì không so trực tiếp được với điểm thường.*"
+   },
+   {
+    "q": "còn năm 2025?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.26,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Ngành nào có điểm chuẩn cao nhất năm 2025?",
+    "answer": "Ngành có điểm chuẩn cao nhất (năm 2025; phương thức xét tuyển Chuẩn): **Thương mại điện tử** — 28.83\n  - Thương mại điện tử: 28.83\n  - Logistics và Quản lý chuỗi cung ứng: 28.61\n  - Kinh doanh quốc tế: 28.6\n  - Kiểm toán: 28.38\n  - Kinh tế quốc tế: 28.13\n\n*Ghi chú: Kết quả tính theo phương thức Chuẩn (thi THPT). Các phương thức xét tuyển kết hợp (XTKH) có điểm riêng — bạn có thể hỏi cụ thể.*"
+   }
+  ]
+ },
+ {
+  "id": 29,
+  "name": "cao nhất đổi phương thức",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Ngành nào có điểm chuẩn cao nhất năm 2025?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.25,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Ngành có điểm chuẩn cao nhất (năm 2025; phương thức xét tuyển Chuẩn): **Thương mại điện tử** — 28.83\n  - Thương mại điện tử: 28.83\n  - Logistics và Quản lý chuỗi cung ứng: 28.61\n  - Kinh doanh quốc tế: 28.6\n  - Kiểm toán: 28.38\n  - Kinh tế quốc tế: 28.13\n\n*Ghi chú: Kết quả tính theo phương thức Chuẩn (thi THPT). Các phương thức xét tuyển kết hợp (XTKH) có điểm riêng — bạn có thể hỏi cụ thể.*"
+   },
+   {
+    "q": "XTKH1 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.27,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Ngành nào có điểm chuẩn cao nhất năm 2025 phương thức XTKH1",
+    "answer": "Dữ liệu không có phương thức xét tuyển **XTKH1** cho năm 2025. Phương thức xét tuyển này chỉ có dữ liệu ở các năm: 2022, 2023, 2024."
+   }
+  ]
+ },
+ {
+  "id": 30,
+  "name": "giảng viên 3 lượt",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Kinh nghiệm làm việc của TS. Nguyễn Quang Huy trường Công nghệ",
+    "pass": true,
+    "fails": [],
+    "sec": 0.16,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **TS. Nguyễn Quang Huy**:\n\n**Kinh nghiệm làm việc**\n- Từ 03/2019 – nay: Giảng viên bộ môn Toán tài chính, Phó trưởng Khoa Toán Kinh tế, phụ trách chuyên môn các chương trình đào tạo Actuary và chương trình đào tạo Data science.\n- Từ 02/2020 – 08/2023: Actuarial senior expert tại MBAgeas Life.\n- Từ 02/2018 – 02/2019: Giảng viên bộ môn Toán Kinh tế.\n- Từ 02/2018 – 05/2019: Actuarial expert tại Fubon Life.\n- Từ 08/2015 – 01/2018: Trưởng phòng Actuary tại MetLife.\n- Từ 07/2014 – 07/2015: Nghiên cứu đầu tư tại Worldquant LLC.\n- Từ 09/2011 – 07/2014: Nghiên cứu và giảng dạy tại Học viện ISFA – ĐH Lyon I\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "số điện thoại của thầy ấy",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "số điện thoại của thầy Nguyễn Quang Huy",
+    "answer": "Số điện thoại của Nguyễn Quang Huy là 0917561985.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "email của thầy",
+    "pass": true,
+    "fails": [],
+    "sec": 0.14,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "email của thầy Nguyễn Quang Huy",
+    "answer": "Email của Nguyễn Quang Huy là huynqtkt@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 31,
+  "name": "K2 rồi đổi năm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn CNTT 2025",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": null,
+    "resolved": null,
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   },
+   {
+    "q": "năm 2026 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn Công nghệ thông tin (CNTT) 2026",
+    "answer": "Điểm chuẩn của ngành **Công nghệ thông tin** năm 2026 (phương thức xét tuyển Chuẩn) là **25.68**."
+   }
+  ]
+ },
+ {
+  "id": 32,
+  "name": "danh xưng khác: không gán nhầm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "cô ấy dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "memory:clarify_person",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Bạn đang hỏi về thầy/cô nào? Bạn vui lòng nêu rõ họ tên giảng viên để mình tra cứu chính xác nhé."
+   }
+  ]
+ },
+ {
+  "id": 33,
+  "name": "danh xưng trần: kinh nghiệm của thầy",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Số điện thoại của TS. Nguyễn Quang Huy trường Công nghệ",
+    "pass": true,
+    "fails": [],
+    "sec": 0.14,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Số điện thoại của Nguyễn Quang Huy là 0917561985.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "kinh nghiệm làm việc của thầy",
+    "pass": true,
+    "fails": [],
+    "sec": 0.17,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "kinh nghiệm làm việc của thầy Nguyễn Quang Huy",
+    "answer": "Theo tài liệu giới thiệu về **TS. Nguyễn Quang Huy**:\n\n**Kinh nghiệm làm việc**\n- Từ 03/2019 – nay: Giảng viên bộ môn Toán tài chính, Phó trưởng Khoa Toán Kinh tế, phụ trách chuyên môn các chương trình đào tạo Actuary và chương trình đào tạo Data science.\n- Từ 02/2020 – 08/2023: Actuarial senior expert tại MBAgeas Life.\n- Từ 02/2018 – 02/2019: Giảng viên bộ môn Toán Kinh tế.\n- Từ 02/2018 – 05/2019: Actuarial expert tại Fubon Life.\n- Từ 08/2015 – 01/2018: Trưởng phòng Actuary tại MetLife.\n- Từ 07/2014 – 07/2015: Nghiên cứu đầu tư tại Worldquant LLC.\n- Từ 09/2011 – 07/2014: Nghiên cứu và giảng dạy tại Học viện ISFA – ĐH Lyon I\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 34,
+  "name": "danh xưng trần: tuổi (dữ liệu không có)",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "thầy phạm thảo",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dưới đây là thông tin về **Phạm Thảo**:\n\n- **Email**: thaop@neu.edu.vn\n- **Họ tên**: Phạm Thảo\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ\n- **Năm nhận học vị**: 2009\n- **Ngạch/hạng giảng viên**: Giảng viên chính (Hạng II)\n- **Số điện thoại**: 0966986689\n- **Đơn vị công tác**: Khoa Công nghệ thông tin\n- **Lĩnh vực chuyên sâu**: công nghệ giáo dục, eye-tracking, learning analytics\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "thầy bao nhiêu tuổi",
+    "pass": true,
+    "fails": [],
+    "sec": 2.4,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "thầy Phạm Thảo bao nhiêu tuổi",
+    "answer": "Chào bạn, dựa trên dữ liệu hiện có về giảng viên Phạm Thảo tại Đại học Kinh tế Quốc dân, chúng tôi xin cung cấp các thông tin sau:\n\n- **Họ tên**: Phạm Thảo\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ (nhận năm 2009)\n- **Chức vụ**: Giảng viên chính (Hạng II)\n- **Đơn vị công tác**: Khoa Công nghệ thông tin\n- **Lĩnh vực chuyên sâu**: công nghệ giáo dục, eye-tracking, learning analytics\n- **Email**: thaop@neu.edu.vn\n- **Số điện thoại**: 0966986689\n\nTuy nhiên, trong dữ liệu hiện tại **không có thông tin về tuổi** của thầy Phạm Thảo. Để biết thêm chi tiết hoặc thông tin cập nhật, bạn vui lòng tham khảo trên hệ thống website của trường tại neu.edu.vn nhé.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 35,
+  "name": "câu mềm mang năm",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "chỉ tiêu bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "soft",
+    "resolved": "chỉ tiêu của ngành Ngôn ngữ Anh bao nhiêu năm 2024?",
+    "answer": "Chỉ tiêu của ngành **Ngôn ngữ Anh** năm 2024 là **150**."
+   }
+  ]
+ },
+ {
+  "id": 36,
+  "name": "thực thể cũ không được ép vào câu cả bảng",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "Ngành nào có điểm chuẩn cao nhất năm 2024?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.26,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Ngành có điểm chuẩn cao nhất (năm 2024; phương thức xét tuyển Chuẩn): **Quan hệ công chúng** — 28.18\n  - Quan hệ công chúng: 28.18\n  - Thương mại điện tử: 28.02\n  - Logistics và Quản lý chuỗi cung ứng: 27.89\n  - Kiểm toán: 27.79\n  - Marketing: 27.78\n\n*Ghi chú: Kết quả tính theo phương thức Chuẩn (thi THPT). Các phương thức xét tuyển kết hợp (XTKH) có điểm riêng — bạn có thể hỏi cụ thể.*\n*Ghi chú: Không tính các dòng điểm đã nhân hệ số môn (cột Ghi chú hệ số, vd môn tiếng Anh hệ số 2) vì không so trực tiếp được với điểm thường.*"
+   },
+   {
+    "q": "còn năm 2025?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.26,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Ngành nào có điểm chuẩn cao nhất năm 2025?",
+    "answer": "Ngành có điểm chuẩn cao nhất (năm 2025; phương thức xét tuyển Chuẩn): **Thương mại điện tử** — 28.83\n  - Thương mại điện tử: 28.83\n  - Logistics và Quản lý chuỗi cung ứng: 28.61\n  - Kinh doanh quốc tế: 28.6\n  - Kiểm toán: 28.38\n  - Kinh tế quốc tế: 28.13\n\n*Ghi chú: Kết quả tính theo phương thức Chuẩn (thi THPT). Các phương thức xét tuyển kết hợp (XTKH) có điểm riêng — bạn có thể hỏi cụ thể.*"
+   },
+   {
+    "q": "chỉ tiêu bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 5.4,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dựa trên dữ liệu hiện có, chỉ tiêu phổ biến nhất là 60, xuất hiện 191 lần.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 37,
+  "name": "[mem4-A] lượt không giải được không phá ngữ cảnh ngành",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": null,
+    "resolved": null,
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   },
+   {
+    "q": "Còn năm 2024 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Công nghệ thông tin năm 2024 là bao nhiêu?",
+    "answer": "Điểm chuẩn của ngành **Công nghệ thông tin** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn Toán hệ số 2 | 35.17 |\n| XTKH1 |  | 25.13 |\n| XTKH2 |  | 22 |"
+   },
+   {
+    "q": "Thế năm 2023?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Công nghệ thông tin năm 2023 là bao nhiêu?",
+    "answer": "Điểm chuẩn của ngành **Công nghệ thông tin** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn Toán hệ số 2 | 35.3 |\n| XTKH1 |  | 21.67 |\n| XTKH2 |  | 21.05 |\n| XTKH3 |  | 25.46 |"
+   },
+   {
+    "q": "Còn năm 2024?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Công nghệ thông tin năm 2024 là bao nhiêu?",
+    "answer": "Điểm chuẩn của ngành **Công nghệ thông tin** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn Toán hệ số 2 | 35.17 |\n| XTKH1 |  | 25.13 |\n| XTKH2 |  | 22 |"
+   }
+  ]
+ },
+ {
+  "id": 38,
+  "name": "[mem4-A] đổi ngành, hỏi tiếp, quay lại ngành cũ",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": null,
+    "resolved": null,
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   },
+   {
+    "q": "Còn ngành Ngôn ngữ Anh năm 2025 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2025 là bao nhiêu?",
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2025 (phương thức xét tuyển Chuẩn) là **26.51**."
+   },
+   {
+    "q": "Còn năm 2024?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Ngôn ngữ Anh năm 2024 là bao nhiêu?",
+    "answer": "Điểm chuẩn của ngành **Ngôn ngữ Anh** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Ghi chú hệ số | Điểm chuẩn |\n|---|---|---|\n| Chuẩn | môn tiếng Anh hệ số 2 | 35.6 |\n| XTKH1 |  | 26.44 |\n| XTKH2 |  | 21.85 |"
+   },
+   {
+    "q": "Quay lại ngành Công nghệ thông tin, năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 12.27,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Ngành Công nghệ thông tin (mã 7480201) năm 2025 có điểm chuẩn là 25.89, xét tuyển theo phương thức Chuẩn và không có ghi chú hệ số môn học."
+   }
+  ]
+ },
+ {
+  "id": 39,
+  "name": "[mem4-B] thuộc tính giảng viên giữ đúng người (không có học hàm → nói rõ)",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Cho tôi biết thông tin về giảng viên Nguyễn Trung Tuấn.",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Dưới đây là thông tin về **Nguyễn Trung Tuấn**:\n\n- **Email**: tuannt@neu.edu.vn\n- **Họ tên**: Nguyễn Trung Tuấn\n- **Giới tính**: Nam\n- **Học vị**: Tiến sĩ\n- **Năm nhận học vị**: 2013\n- **Ngạch/hạng giảng viên**: Giảng viên chính (Hạng II)\n- **Chức vụ**: Phó Hiệu trưởng (trường thành viên)\n- **Số điện thoại**: 0913537768\n- **Đơn vị công tác**: Trường Công nghệ\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Thầy ấy dạy những môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.68,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Thầy Nguyễn Trung Tuấn dạy những môn gì?",
+    "answer": "Theo thông tin từ cơ sở dữ liệu của Trường Công nghệ, thầy Nguyễn Trung Tuấn hiện đang giảng dạy các môn: Cơ sở dữ liệu, Hệ quản trị cơ sở dữ liệu và Chuyên đề tự chọn.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Email của thầy là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.12,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Email của thầy Nguyễn Trung Tuấn là gì?",
+    "answer": "Email của Nguyễn Trung Tuấn là tuannt@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Còn học vị và học hàm của thầy?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.15,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Còn học vị và học hàm của thầy Nguyễn Trung Tuấn?",
+    "answer": "Dưới đây là thông tin bạn hỏi về **Nguyễn Trung Tuấn**:\n\n- **Học vị**: Tiến sĩ\n- **Học hàm**: chưa có thông tin trong dữ liệu\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 40,
+  "name": "[mem4-B] đổi giảng viên; danh xưng số nhiều không gắn 1 người",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Email của thầy Phạm Thảo",
+    "pass": true,
+    "fails": [],
+    "sec": 0.12,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Email của Phạm Thảo là thaop@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Email của thầy là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.12,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Email của thầy Nguyễn Trung Tuấn là gì?",
+    "answer": "Email của Nguyễn Trung Tuấn là tuannt@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Học vị của các thầy là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 2.63,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo thông tin từ dữ liệu hệ thống, các học vị của các thầy trong danh sách là: Tiến sĩ, Thạc sĩ, và Cử nhân.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 41,
+  "name": "[mem4-B] danh xưng trái → hỏi lại, không đoán; ngữ cảnh cũ còn nguyên",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Thầy Nguyễn Trung Tuấn dạy môn gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo tài liệu giới thiệu về **Thầy Nguyễn Trung Tuấn**:\n\n**Các môn thầy Nguyễn Trung Tuấn giảng dạy**\n- Cơ sở dữ liệu\n- Hệ quản trị cơ sở dữ liệu\n- Chuyên đề tự chọn\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Còn học vị của cô ấy?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "memory:clarify_person",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Bạn đang hỏi về thầy/cô nào? Bạn vui lòng nêu rõ họ tên giảng viên để mình tra cứu chính xác nhé."
+   },
+   {
+    "q": "Email của thầy là gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.13,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Email của thầy Nguyễn Trung Tuấn là gì?",
+    "answer": "Email của Nguyễn Trung Tuấn là tuannt@neu.edu.vn.\n\nNếu bạn cần biết thêm thông tin gì, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 42,
+  "name": "[mem4-C] câu nối tiếp giữ văn bản đang bàn (1786)",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 5.13,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 4, Điều 5, Điều 6, Điều 7 và Điều 8 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập, đào tạo và nghiên cứu khoa học, sinh viên cần lưu ý những nội dung sau để đảm bảo tuân thủ quy định của Nhà trường:\n\n**1. Trách nhiệm và ý thức tuân thủ**\n*   Sinh viên phải chủ động tìm hiểu và có trách nhiệm thực hiện nghiêm túc Quy định về Liêm chính học thuật.\n*   Cần có ý thức tuân thủ để tránh các vi phạm trong học tập và đào tạo. Nhà trường chú trọng giáo dục, hướng dẫn và đào tạo kỹ năng để đảm bảo tính liêm chính.\n\n**2. Các hành vi bị coi là vi phạm (đặc biệt là đạo văn và gian lận)**\n*   **Đạo văn:** Hành vi đạo văn được xác định khi mức độ trùng lặp với một hoặc nhiều sản phẩm khác trên **25%** nội dung của toàn bộ sản phẩm. Mức độ trùng lặp được xác định qua sự giống nhau về nội dung các câu văn, đoạn văn.\n*   **Gian lận:** Bao gồm các hành vi như chép bài, nhờ người khác thi hộ, làm bài hộ, thi hộ, sử dụng tài liệu hoặc phương tiện kỹ thuật không được phép trong thi cử; giả mạo hồ sơ, gian dối trong kê khai hồ sơ học thuật.\n\n**3. Trách nhiệm cụ thể của sinh viên**\n*   **Về trích dẫn:** Sinh viên cần tham gia các buổi thuyết trình, hướng dẫn về các hệ thống trích dẫn theo quy định của Việt Nam và thế giới để tránh vi phạm.\n*   **Về báo cáo vi phạm:** Nếu phát hiện hoặc nghi ngờ các trường hợp đạo văn, sinh viên cần chủ động thông báo đến giảng viên liên quan, cố vấn học tập hoặc các đơn vị liên quan như Phòng Thanh tra-Pháp chế, Phòng Công tác chính trị và quản lý sinh viên, các đơn vị quản lý đào tạo.\n*   **Về quy trình xử lý:** Việc xử lý vi phạm sẽ dựa trên mục đích, yêu cầu và đặc thù của từng bậc đào tạo, chương trình đào tạo, thể loại sản phẩm học thuật cụ thể và các Phụ lục kèm theo Quy định này.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Còn trường hợp vi phạm thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.35,
+    "path": "rag",
+    "kind": "dependent",
+    "resolved": "Còn trường hợp vi phạm thì sao? (theo Quyết định 1786/QĐ-ĐHKTQD)",
+    "answer": "Theo Điều 1 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập và đào tạo bậc Sau Đại học, các hình thức xử lý đối với trường hợp vi phạm được quy định cụ thể tùy theo loại sản phẩm học thuật và mức độ vi phạm như sau:\n\n- **Bài kiểm tra, đánh giá giữa kỳ, tiểu luận…**: Nếu Giáo viên (GV) chấm phát hiện, sẽ bị trừ điểm từ 25%; 50% hoặc cho điểm 0 tùy theo mức độ vi phạm.\n- **Đề án môn học**: Nếu GV hướng dẫn hoặc Cán bộ hậu kiểm phát hiện, sẽ bị trừ điểm từ 25%; 50% hoặc cho hủy kết quả thi tùy theo mức độ vi phạm.\n- **Bài thi kết thúc học phần**: Nếu Cán bộ chấm thi (CBCT) hoặc GV chấm phát hiện, sẽ bị trừ điểm từ 25%; 50% hoặc cho hủy kết quả thi tùy theo mức độ vi phạm.\n- **Khóa luận/chuyên đề tốt nghiệp**:\n    - Nếu GV hướng dẫn hoặc Hội đồng chấm phát hiện:\n        - Lần 1: Viết lại nếu phát hiện trùng lặp (sao chép) từ 25% trên toàn bộ sản phẩm.\n        - Lần 2: Đình chỉ 5 ngày để viết lại khi phát hiện vẫn trùng lặp trên 25%.\n        - Tạm dừng, chưa được bảo vệ/chấm tại Hội đồng chấm khóa luận/chuyên đề.\n    - Nếu Cán bộ hậu kiểm phát hiện: Hủy kết quả không cấp bằng tốt nghiệp.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   }
+  ]
+ },
+ {
+  "id": 43,
+  "name": "[mem4-C] nêu văn bản khác → không gắn; câu độc lập sau RAG",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 6.0,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 4, Điều 5, Điều 6, Điều 7 và Điều 8 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập, đào tạo và nghiên cứu khoa học, sinh viên cần lưu ý những nội dung sau để đảm bảo tuân thủ quy định của Nhà trường:\n\n**1. Trách nhiệm và ý thức tuân thủ**\n*   Sinh viên phải chủ động tìm hiểu và có trách nhiệm thực hiện nghiêm túc Quy định về Liêm chính học thuật.\n*   Cần có ý thức tuân thủ để tránh các vi phạm trong học tập và đào tạo. Nhà trường chú trọng giáo dục, hướng dẫn và đào tạo kỹ năng để đảm bảo tính liêm chính.\n\n**2. Các hành vi bị coi là vi phạm (đặc biệt là đạo văn và gian lận)**\n*   **Đạo văn:** Hành vi đạo văn được xác định khi mức độ trùng lặp với một hoặc nhiều sản phẩm khác trên **25%** nội dung của toàn bộ sản phẩm. Mức độ trùng lặp được xác định qua sự giống nhau về nội dung các câu văn, đoạn văn.\n*   **Gian lận:** Bao gồm các hành vi như chép bài, nhờ người khác thi hộ, làm bài hộ, thi hộ, làm bài hộ người khác; sử dụng tài liệu hoặc phương tiện kỹ thuật không được phép trong thi cử; giả mạo hồ sơ, gian dối trong kê khai hồ sơ học thuật.\n\n**3. Trách nhiệm cụ thể của sinh viên**\n*   **Học tập kỹ năng:** Sinh viên cần tham gia các buổi thuyết trình, hướng dẫn về các hệ thống trích dẫn theo quy định của Việt Nam và thế giới để tránh vi phạm.\n*   **Công khai và minh bạch:** Trong quá trình học tập và nghiên cứu, sinh viên cần bảo đảm sự trung thực và tính tin cậy trong sản phẩm của mình.\n*   **Báo cáo vi phạm:** Nếu phát hiện hoặc nghi ngờ các trường hợp đạo văn, sinh viên cần chủ động thông báo đến giảng viên liên quan, cố vấn học tập hoặc các đơn vị liên quan như Phòng Thanh tra-Pháp chế, Phòng Công tác chính trị và quản lý sinh viên, các đơn vị quản lý đào tạo.\n\n**4. Hình thức xử lý và kiểm tra**\n*   Việc xử lý vi phạm được thực hiện dựa trên các công cụ như hệ thống giám sát thi, công tác coi thi, đánh giá sản phẩm học thuật và phần mềm phát hiện trùng lặp.\n*   Các trường hợp vi phạm sẽ được xử lý theo nguyên tắc khách quan, khoa học, công bằng và minh bạch, không thiên vị.\n*   Đối với hành vi gian lận và bịa đặt, việc xử lý sẽ căn cứ vào các quy định liên quan về tổ chức đào tạo, thi tuyển sinh, thi học phần, thi tốt nghiệp và các quy chế hiện hành của Trường Đại học Kinh tế Quốc dân cũng như pháp luật.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Còn quy chế người học thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 6.08,
+    "path": "rag",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Theo Điều 36 của Quyết định số 756/QĐ-ĐHKTQD ngày 06/06/2025 về Quy chế công tác người học tại Đại học Kinh tế Quốc dân, các hành vi vi phạm nội quy, quy định, quy chế của Đại học sẽ được xử lý dựa trên các quy định hiện hành của Bộ Giáo dục và Đào tạo hoặc Phụ lục 1 của Quy chế này.\n\nCụ thể, các hành vi vi phạm và hình thức xử lý kỷ luật (từ Khiển trách đến Buộc thôi học) được quy định chi tiết như sau:\n\n*   **Đến muộn, mất trật tự, làm việc riêng trong giờ học/thực tập:** Lần 1 sẽ bị khiển trách. Nếu đã được nhắc nhở nhưng vẫn tái phạm, mức xử lý sẽ tùy theo mức độ.\n*   **Nghỉ học không có lý do trong 1 học kỳ chính:** Bị đình chỉ học tập có thời hạn (Lần 1).\n*   **Số lần cảnh báo học tập vượt quá 02 lần liên tiếp hoặc 03 lần không liên tiếp:** Bị đình chỉ học tập có thời hạn (Lần 1). Quy định này liên quan đến điểm a, b - khoản 2 - Điều 15 - Chương 3 Quy chế đào tạo trình độ ĐH của ĐH KTQD.\n*   **Thời gian học tập vượt quá 02 lần thời gian theo chương trình đào tạo:** Bị đình chỉ học tập có thời hạn (Lần 1).\n*   **Vô lễ, gây gổ, chống đối, đe dọa, lăng mạ giảng viên, viên chức:** Tùy theo mức độ, xử lý từ Khiển trách đến Buộc thôi học.\n*   **Vi phạm quy chế thi:**\n    *   Mang thiết bị công nghệ, tài liệu vào phòng thi, trao đổi bài, chép bài...: Xử lý theo Quy chế thi tốt nghiệp Trung học phổ thông hiện hành do Bộ Giáo dục và Đào tạo ban hành.\n    *   Thi hộ, nhờ thi hộ, làm thay, sao chép tiểu luận/khóa luận: Lần 1 bị đình chỉ học tập có thời hạn; Lần 2 bị buộc thôi học. Nếu có tổ chức, có thể giao cho cơ quan chức năng xử lý.\n\nNgoài ra, theo Điều 35 và Điều 37 của cùng Quyết định này:\n*   Việc xem xét kỷ luật có thể miễn hoặc giảm nhẹ nếu người học có thái độ tiếp thu, sửa chữa, khắc phục hậu quả tốt.\n*   Các hình thức kỷ luật từ Cảnh cáo trở lên sẽ được lưu vào hồ sơ quản lý người học và quyết định sẽ được gửi trực tiếp đến gia đình. Trường hợp bị đình chỉ học tập có thời hạn hoặc buộc thôi học, quyết định cũng sẽ được gửi cho địa phương và gia đình.\n*   Không tổ chức xem xét kỷ luật đối với người học đang trong thời gian nghỉ điều trị bệnh, nghỉ học được sự đồng ý của Đại học hoặc đang chờ kết quả điều tra, xác minh.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2025 (phương thức xét tuyển Chuẩn) là **28.12**."
+   }
+  ]
+ },
+ {
+  "id": 44,
+  "name": "[mem4-C] câu nối tiếp sau lượt TRA BẢNG không gắn văn bản cũ",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Theo quy định về liêm chính học thuật của NEU, sinh viên cần lưu ý những gì?",
+    "pass": true,
+    "fails": [],
+    "sec": 6.45,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Theo Điều 4, Điều 5, Điều 6, Điều 7 và Điều 8 của Quyết định số 1786/QĐ-ĐHKTQD ngày 12/10/2021 về việc ban hành Quy định về Liêm chính học thuật trong học tập, đào tạo và nghiên cứu khoa học, sinh viên (người học) cần lưu ý những nội dung sau để đảm bảo tuân thủ quy định của Nhà trường:\n\n**1. Trách nhiệm và ý thức tuân thủ**\n*   Sinh viên phải chủ động tìm hiểu và có trách nhiệm thực hiện nghiêm túc Quy định về Liêm chính học thuật.\n*   Cần có ý thức tuân thủ để tránh các vi phạm trong học tập và đào tạo. Nhà trường chú trọng giáo dục, hướng dẫn và đào tạo kỹ năng để đảm bảo tính liêm chính.\n\n**2. Kỹ năng và hệ thống trích dẫn**\n*   Sinh viên cần tham gia các buổi thuyết trình, hướng dẫn về các hệ thống trích dẫn theo quy định của Việt Nam và thế giới để tránh vi phạm.\n*   Giảng viên cũng có vai trò nghiên cứu và hướng dẫn sinh viên áp dụng các hệ thống này.\n\n**3. Quy định về mức độ trùng lặp và xử lý vi phạm**\n*   **Mức độ vi phạm:** Hành vi đạo văn được xác định khi mức độ trùng lặp với một hoặc nhiều sản phẩm khác trên **25%** nội dung của toàn bộ sản phẩm.\n*   **Công cụ kiểm tra:** Việc xác định vi phạm có thể thông qua hệ thống giám sát thi, công tác coi thi, đánh giá sản phẩm học thuật và phần mềm phát hiện trùng lặp.\n*   **Hình thức xử lý:** Việc xử lý vi phạm phải đảm bảo nguyên tắc khách quan, khoa học, công bằng và minh bạch. Các hình thức xử lý cụ thể sẽ được quy định chi tiết tại các Phụ lục kèm theo Quy định này, căn cứ vào mục đích, yêu cầu và đặc thù của từng bậc đào tạo.\n\n**4. Hành vi gian lận và bịa đặt**\n*   Sinh viên cần tránh các hành vi gian lận và bịa đặt trong học tập, đào tạo và nghiên cứu khoa học.\n*   Các hành vi này bao gồm: chép bài, nhờ người khác thi hộ, làm bài hộ, thi hộ, làm bài hộ người khác, sử dụng tài liệu/công cụ kỹ thuật không được phép, mua bán, đánh cắp đề thi, giả mạo hồ sơ, gian dối trong kê khai hồ sơ học thuật...\n*   Các hành vi này sẽ được xử lý theo các quy định liên quan về tổ chức đào tạo, thi tuyển sinh, thi học phần, thi tốt nghiệp và các quy chế hiện hành của Trường Đại học Kinh tế Quốc dân cũng như pháp luật.\n\n**5. Trách nhiệm báo cáo và xây dựng môi trường học thuật**\n*   Sinh viên cần chủ động thông báo các trường hợp nghi ngờ hoặc phát hiện là đạo văn đến giảng viên liên quan, cố vấn học tập hoặc các đơn vị liên quan như Phòng Thanh tra-Pháp chế, Phòng Công tác chính trị và quản lý sinh viên, các đơn vị quản lý đào tạo.\n*   Việc này nhằm góp phần xây dựng môi trường học thuật công bằng, minh bạch và trung thực tại trường.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Điểm chuẩn ngành Marketing năm 2024 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2024 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.78 |\n| XTKH1 | 28.13 |\n| XTKH2 | 23.67 |"
+   },
+   {
+    "q": "Còn năm 2023 thì sao?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "dependent",
+    "resolved": "Điểm chuẩn ngành Marketing năm 2023 là bao nhiêu?",
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2023 theo từng phương thức xét tuyển:\n\n| Phương thức xét tuyển | Điểm chuẩn |\n|---|---|\n| Chuẩn | 27.55 |\n| XTKH1 | 26.81 |\n| XTKH2 | 22.3 |\n| XTKH3 | 27.45 |"
+   }
+  ]
+ },
+ {
+  "id": 45,
+  "name": "[mem4-1] câu độc lập mở đầu bằng Thế / Vậy",
+  "mode": "ON",
+  "pass": true,
+  "turns": [
+   {
+    "q": "Điểm chuẩn ngành Công nghệ thông tin năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.01,
+    "path": "approved",
+    "kind": null,
+    "resolved": null,
+    "answer": "Dữ liệu về **Công nghệ thông tin** (Năm: 2025; Phương thức xét tuyển: Chuẩn):\n- Điểm chuẩn: 25.89"
+   },
+   {
+    "q": "Thế nào là học phần tiên quyết?",
+    "pass": true,
+    "fails": [],
+    "sec": 3.11,
+    "path": "rag",
+    "kind": "standalone",
+    "resolved": null,
+    "answer": "Chào bạn,\n\nTheo **Điều 3 của Quy chế 712/QĐ-ĐHKTQD ngày 03/06/2025 – QUY CHẾ ĐÀO TẠO TRÌNH ĐỘ ĐẠI HỌC**, học phần tiên quyết (hay còn gọi là điều kiện tiên quyết) là một trong những nội dung được quy định cụ thể trong đề cương chi tiết của từng học phần.\n\nCụ thể, theo quy định tại điểm c khoản 2 Điều 3, **đề cương chi tiết học phần** phải phản ánh rõ các nội dung sau:\n*   Số lượng tín chỉ;\n*   **Điều kiện tiên quyết (nếu có)**;\n*   Mục tiêu và chuẩn đầu ra của học phần và của chương trình đào tạo;\n*   Nội dung, phương pháp dạy học, đánh giá học phần;\n*   Giáo trình, bài giảng, tài liệu tham khảo và điều kiện thí nghiệm, thực hành, thực tập phục vụ học phần.\n\nNhư vậy, \"học phần tiên quyết\" là điều kiện bắt buộc mà sinh viên cần hoàn thành trước khi đăng ký học một học phần khác, và thông tin này sẽ được công bố chính thức trong đề cương chi tiết của từng học phần tương ứng.\n\nNếu bạn cần hỗ trợ thêm, hãy cho mình biết nhé!"
+   },
+   {
+    "q": "Vậy điểm chuẩn ngành Marketing năm 2025 là bao nhiêu?",
+    "pass": true,
+    "fails": [],
+    "sec": 0.03,
+    "path": "table",
+    "kind": "ambiguous",
+    "resolved": null,
+    "answer": "Điểm chuẩn của ngành **Marketing** năm 2025 (phương thức xét tuyển Chuẩn) là **28.12**."
+   }
+  ]
+ }
+]

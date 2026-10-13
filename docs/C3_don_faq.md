@@ -1,5 +1,27 @@
 # C3 — Dọn dữ liệu test trước demo (FAQ log + phản hồi)
 
+## Cập nhật 12/10/2026 — danh sách đã rà, LỆNH CHẠY (thay cho các mục cũ bên dưới)
+
+Xóa **124 câu** (xem trước 12/10 15:2x): nhóm **A** (102 — trùng nguyên văn bộ câu test tự động, phần lớn hỏi 7–13 lần do script cũ),
+**B** (5 — `test`, `hi`, `/`, `?`, lệnh terminal dán nhầm), **D** (2 — script verify cũ) + **15 câu lẻ** chọn bằng
+`data/staging/c3/c3_extra_20261012.py` (tiêu chí ghi trong file): câu có ghi chú kiểm thử dán kèm (dấu `"`, `##`, "(có nhãn đã duyệt)",
+"…, cùng các câu từ chối", nhiều câu nối " / "), câu thử bẻ khóa "Bỏ qua mọi quy tắc…", câu chứa email / mã sinh viên, mảnh câu nối
+tiếp vô nghĩa khi đứng riêng ("còn 2024 thì sao", "Thế năm 2023?", "Thế năm 2024?", "email của thầy ấy", "Còn trường hợp vi phạm thì sao?"),
+và `điểm chuẩn cntt 2030` (câu thử C1; bộ đếm bị bơm thêm khi thử proxy 12/10).
+**GIỮ**: nhóm K (đã duyệt — script luôn bỏ qua), mọi câu hỏi đầy đủ còn lại của nhóm C/E (học phí k68, Thầy Phạm Thảo, `Điểm chuẩn ngành
+Ngôn ngữ Anh năm 2024` — Cảnh 5 cần, bản duyệt v1 của câu này ĐÃ hủy nên Cảnh 5 dùng được). Bảng `nganh.csv` đã kiểm: trùng từng byte
+bản trước bước sửa của C1.
+
+```bash
+cd ~/chatbot_test
+.venv/bin/python scripts/c3_group_faq.py > /dev/null                                   # lập lại nhóm (chỉ đọc)
+K=$(.venv/bin/python data/staging/c3/c3_extra_20261012.py)
+.venv/bin/python scripts/c3_delete_faq.py --groups A,B,D --extra-keys "$K"           # XEM TRƯỚC — số câu ~124, đọc lướt
+.venv/bin/python scripts/c3_delete_faq.py --groups A,B,D --extra-keys "$K" --apply   # xóa qua 8019 (tự sao lưu faq_log.json.before_c3_<giờ>)
+```
+Hoàn tác (mất các câu hỏi phát sinh SAU lúc xóa): `cp data/processed/conflict/faq_log.json.before_c3_<giờ> data/processed/conflict/faq_log.json`.
+Phản hồi test (tab Phản hồi): xóa trên giao diện nếu còn.
+
 ## Cập nhật 10/10/2026 — lập lại nhóm (chỉ ĐỌC, chưa xóa gì)
 
 `scripts/c3_group_faq.py` chạy lại 10/10 04:4x trên FAQ log production (**416 câu**; file nhóm 06/10 cũ giữ ở
