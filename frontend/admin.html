@@ -486,9 +486,22 @@
 // ============ CẢNH BÁO SAI/THIẾU API KEY (401) - toàn cục ============
 (function installAuthWarning(){
   const origFetch = window.fetch;
+  // [banner] CHỈ báo "sai API Key" khi request 401 có gửi X-API-Key và KHÔNG gửi Bearer. Trước: mọi 401 đều báo — F5 trang gọi
+  // /me của chatbot khi token đăng nhập (chỉ trong bộ nhớ trang) đã mất → 401 bình thường rồi tự làm mới phiên → banner báo nhầm.
+  function _hdr(args, name){
+    try{
+      const h = (args[1] && args[1].headers) || (args[0] instanceof Request ? args[0].headers : null);
+      if(!h) return '';
+      if(h instanceof Headers) return h.get(name) || '';
+      const k = Object.keys(h).find(x => x.toLowerCase() === name.toLowerCase());
+      return k ? String(h[k] || '') : '';
+    }catch(e){ return ''; }
+  }
   window.fetch = function(...args){
+    const keySent = _hdr(args, 'X-API-Key') !== '' || Object.keys((args[1] && args[1].headers) || {}).some(k => k.toLowerCase() === 'x-api-key');
+    const bearer = /^Bearer\s/i.test(_hdr(args, 'Authorization'));
     return origFetch.apply(this, args).then(res => {
-      if(res.status === 401) showAuthWarning();
+      if(res.status === 401 && keySent && !bearer) showAuthWarning();
       return res;
     });
   };
