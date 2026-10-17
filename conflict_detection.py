@@ -1927,7 +1927,11 @@ def doc_pending_cross_conflicts_web(base_name: Optional[str] = None) -> dict:
             data = json.loads(f.read_text(encoding="utf-8"))
         except Exception:
             continue
-        if data.get("items"):
+        # Cảnh báo lưu từ trước khi so không phân biệt hoa/thường: lọc lúc đọc (không sửa file đã lưu).
+        from structured_conflict_detection import _gia_tri_khac_nhau_cheo as _gia_tri_khac_nhau
+        data["items"] = [it for it in data.get("items", [])
+                         if _gia_tri_khac_nhau(it.get("gia_tri_van_ban"), it.get("gia_tri_bang"))]
+        if data["items"]:
             groups.append(data)
     return {"ok": True, "groups": groups,
             "tong_so": sum(len(g["items"]) for g in groups)}

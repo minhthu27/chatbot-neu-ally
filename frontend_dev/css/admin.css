@@ -517,7 +517,6 @@ body.admin-shell {
 }
 .decision-row .old-val {
   color: var(--danger);
-  text-decoration: line-through;
 }
 .decision-row .new-val {
   color: var(--success);

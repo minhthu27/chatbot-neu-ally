@@ -33,6 +33,8 @@ RAW_FOLDERS = {
     "txt":  BASE / "data" / "raw" / "txt",
     "md":   BASE / "data" / "raw" / "md",
 }
+# Thư mục Word cũ "data/raw/doc" (thiếu chữ x) vẫn chứa 17 file đã xử lý; quét thêm để hiện/xóa được như file khác.
+RAW_DOC_ALIAS     = BASE / "data" / "raw" / "doc"
 PROCESSED         = BASE / "data" / "processed"
 TXT_FOLDER        = PROCESSED / "txt"
 MD_FOLDER         = PROCESSED / "markdown"
@@ -185,9 +187,10 @@ def _find_raw_file(base_name, file_type):
     if file_type == "pdf":
         c = RAW_FOLDERS["pdf"] / f"{base_name}.pdf"; return c if c.exists() else None
     if file_type in ("docx", "doc"):
-        for ext in (".docx", ".doc"):
-            c = RAW_FOLDERS["docx"] / f"{base_name}{ext}"
-            if c.exists(): return c
+        for folder in (RAW_FOLDERS["docx"], RAW_DOC_ALIAS):
+            for ext in (".docx", ".doc"):
+                c = folder / f"{base_name}{ext}"
+                if c.exists(): return c
         return None
     if file_type == "txt":
         c = RAW_FOLDERS["txt"] / f"{base_name}.txt"; return c if c.exists() else None
@@ -816,7 +819,8 @@ def list_files():
     err = _check_auth()
     if err: return err
     files, seen = [], set()
-    for ftype, folder in RAW_FOLDERS.items():
+    scan = list(RAW_FOLDERS.items()) + [("docx", RAW_DOC_ALIAS)]
+    for ftype, folder in scan:
         if not folder.exists(): continue
         for f in folder.iterdir():
             if not f.is_file(): continue

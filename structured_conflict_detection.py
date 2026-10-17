@@ -352,6 +352,21 @@ def _gia_tri_khac_nhau(a, b) -> bool:
         return str(a).strip() != str(b).strip()
 
 
+def _gia_tri_khac_nhau_cheo(a, b) -> bool:
+    """Như _gia_tri_khac_nhau nhưng cho đối chiếu chéo văn bản <-> bảng: không phân biệt
+    hoa/thường, gộp khoảng trắng ("Bí Thư Đảng Ủy" = "Bí thư Đảng ủy"). Không dùng cho phân
+    nhóm dòng bảng khi upload (ở đó sửa hoa/thường là thay đổi thật)."""
+    if not _gia_tri_khac_nhau(a, b):
+        return False
+    if pd.isna(a) or pd.isna(b):
+        return True
+    try:
+        float(a); float(b)
+        return True
+    except (TypeError, ValueError):
+        return " ".join(str(a).split()).casefold() != " ".join(str(b).split()).casefold()
+
+
 def phan_nhom_theo_khoa(new_df: pd.DataFrame, prod_df: pd.DataFrame, primary_key,
                          so_sanh_cols: Optional[list] = None) -> dict:
     """3 nhóm phân loại THEO LOGIC HỆ THỐNG (không cần LLM - so khớp CHÍNH
@@ -648,7 +663,7 @@ def doi_chieu_chunks_voi_bang(chunks: list, entity_index: Optional[StructuredEnt
                 gia_tri_bang = row.get(col)
                 if pd.isna(gia_tri_bang):
                     continue
-                if not _gia_tri_khac_nhau(item.get("gia_tri"), gia_tri_bang):
+                if not _gia_tri_khac_nhau_cheo(item.get("gia_tri"), gia_tri_bang):
                     continue  # khớp nhau -> không phải xung đột
                 ket_qua.append({
                     "chunk_id": chunk_id, "table": uv["table"], "pk_value": uv["pk_value"],
@@ -717,7 +732,7 @@ def doi_chieu_dong_bang_voi_rag(rows_can_kiem_tra: list, table_name: str, regist
                 gia_tri_bang_moi = row.get(col)
                 if gia_tri_bang_moi is None or pd.isna(gia_tri_bang_moi):
                     continue
-                if not _gia_tri_khac_nhau(item.get("gia_tri"), gia_tri_bang_moi):
+                if not _gia_tri_khac_nhau_cheo(item.get("gia_tri"), gia_tri_bang_moi):
                     continue
                 canh_bao.append({
                     "table": table_name, "ten_thuc_the": ten_thuc_the, "cot": col, "khoa_dong": khoa_dong,
