@@ -168,6 +168,7 @@ import llm_factory  # [L0-MODEL-SWITCH 07/10]
 
 from chunk_status import (TRANG_THAI_ACTIVE, TRANG_THAI_CHO_DUYET, stable_chunk_id,
                           update_chunk_file, count_status)
+from json_store import update_json, read_json_safe
 
 load_dotenv()
 
@@ -924,6 +925,13 @@ def handle_absolute_duplicate(base_name: str, old_base_names: list, manifest: di
             ket_qua[old_base_name] = "giu_cu"
             continue
 
+        # [xdcheo] Không còn rơi mặc định vào "độc lập" khi 2 câu trên đều 'n'/EOF: chỉ lưu
+        # độc lập khi admin xác nhận TƯỜNG MINH, ngược lại bản mới giữ nguyên chờ quyết định.
+        if not _ask_yes_no(f"Lưu '{base_name}' như văn bản ĐỘC LẬP song song với '{old_base_name}'?"):
+            log_decision({"su_kien": "trung_lap_tuyet_doi_chua_quyet_dinh", "moi": base_name, "cu": old_base_name})
+            print(f"⏸️  Chưa có quyết định cho '{old_base_name}' - '{base_name}' giữ trạng thái chờ duyệt.")
+            ket_qua[old_base_name] = "chua_quyet_dinh"
+            continue
         print(f"Xác nhận: lưu '{base_name}' như văn bản ĐỘC LẬP song song với '{old_base_name}'.")
         if not new_da_nap:
             ensure_chunk_ids_and_status(base_name)
@@ -1348,6 +1356,13 @@ def review_chunk_level_conflict(base_name: str, source_file: str, new_chunk: dic
         chunks_admin_da_loai.add(new_id)
         log_decision({"su_kien": "bo_qua_doan_moi", "moi": new_id, "cu": old_id})
         print("   ✅ Đã bỏ qua đoạn mới, giữ nguyên đoạn cũ.")
+        return
+
+    # [xdcheo] "Giữ cả hai" phải là lựa chọn TƯỜNG MINH: trước đây trả 'n' (hoặc EOF, không
+    # có stdin) cho 2 câu trên là rơi thẳng vào đây và tự kích hoạt cả hai đoạn.
+    if not _ask_yes_no("   Giữ cả hai đoạn (gắn nhãn phân biệt)?"):
+        log_decision({"su_kien": "doan_chua_quyet_dinh", "moi": new_id, "cu": old_id, "base_name": base_name})
+        print("   ⏸️  Chưa có quyết định - đoạn mới giữ trạng thái chờ duyệt.")
         return
 
     # Giữ cả 2, gắn nhãn phân biệt - nếu quan hệ là khac_thoi_diem_pham_vi,
@@ -1869,14 +1884,14 @@ def _maybe_rebuild_now(reason: str = "thay_the"):
 def _phat_hien_xung_dot_cheo_cau_truc(base_name: str) -> list:
     """Chỉ PHÁT HIỆN (không hỏi, không quyết định gì) - đối chiếu các đoạn
     ĐANG HIỆU LỰC (active) của base_name với bảng cấu trúc production, trả
-    về list[dict] xung đột khả nghi. Tách riêng khỏi phần hỏi/quyết định
+    về list[dict] xung đột khả nghi; trả None nếu bước đối chiếu bị LỖI (khác với [] = không có xung đột). Tách riêng khỏi phần hỏi/quyết định
     để dùng lại được cho cả luồng CLI tương tác VÀ luồng web (ghi nhận rồi
     cho Admin duyệt sau, xem _doi_chieu_du_lieu_co_cau_truc/pending-cross)."""
     try:
         import structured_conflict_detection as scd
     except Exception as e:
         print(f"   (Bỏ qua đối chiếu dữ liệu có cấu trúc - không tải được module: {e})")
-        return []
+        return None
 
     active_chunks = [c for c in load_chunk_file(base_name) if c.get("metadata", {}).get("trang_thai") == "active"]
     if not active_chunks:
@@ -1887,29 +1902,55 @@ def _phat_hien_xung_dot_cheo_cau_truc(base_name: str) -> list:
         xung_dot_list = scd.doi_chieu_chunks_voi_bang(active_chunks)
     except Exception as e:
         print(f"   (Lỗi khi đối chiếu dữ liệu có cấu trúc, bỏ qua bước này: {e})")
-        return []
+        return None
     return xung_dot_list
 
 
 _PENDING_CROSS_FOLDER = conflict_folder / "pending_cross"
+_CROSS_REMINDER_PATH = conflict_folder / "cross_reminders.json"
+_LOI_NHAC_DANG_MO = ("cho_xu_ly", "mo_lai")
+
+
+def _cross_warning_id(base_name: str, xd: dict) -> str:
+    """Mã định danh ỔN ĐỊNH của 1 cảnh báo chéo: băm (văn bản, đoạn, bảng, khóa dòng, cột).
+    Không dùng chỉ số thứ tự và không gắn chỉ bằng tên file: 1 tài liệu có nhiều xung đột thì
+    mỗi xung đột 1 mã riêng; phát hiện lại cùng xung đột -> cùng mã (mở lại đúng lời nhắc)."""
+    raw = "|".join(str(x) for x in (base_name, xd.get("chunk_id"), xd.get("table"),
+                                    xd.get("pk_value"), xd.get("cot")))
+    return "cw_" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
 def _luu_pending_cross_conflicts(base_name: str, xung_dot_list: list):
     """Ghi các xung đột chéo PHÁT HIỆN được (chưa quyết định gì) ra file
     riêng cho từng base_name - để màn hình web (/admin/pending-cross-
     conflicts) đọc lại và cho Admin duyệt SAU, không phải quyết định ngay
-    lúc chạy 'check' (đúng pattern canh_bao_cheo bên bảng cấu trúc)."""
+    lúc chạy 'check' (đúng pattern canh_bao_cheo bên bảng cấu trúc).
+
+    [xdcheo] warning_id là mã băm ổn định (không phải chỉ số); cảnh báo đã chuyển thành
+    LỜI NHẮC sang tab Bảng thì không lặp lại ở danh sách này (lời nhắc là nơi theo dõi)."""
     _PENDING_CROSS_FOLDER.mkdir(parents=True, exist_ok=True)
     active_chunks = {c["metadata"]["chunk_id"]: c for c in load_chunk_file(base_name)
                      if c.get("metadata", {}).get("trang_thai") == "active"}
+    loi_nhac = _doc_kho_loi_nhac()
     items = []
-    for i, xd in enumerate(xung_dot_list):
+    for xd in xung_dot_list:
+        wid = _cross_warning_id(base_name, xd)
+        if wid in loi_nhac:
+            # đã có lời nhắc: phát hiện lại sau khi admin 'đã sửa'/'đã giải quyết' -> mở lại
+            if loi_nhac[wid].get("trang_thai") in ("da_sua", "da_giai_quyet"):
+                _cap_nhat_loi_nhac(wid, trang_thai="mo_lai", gia_tri_bang=xd.get("gia_tri_bang"),
+                                   gia_tri_van_ban=xd.get("gia_tri_van_ban"))
+            continue
         chunk = active_chunks.get(xd.get("chunk_id"), {})
-        items.append({**xd, "warning_id": i, "base_name": base_name,
+        items.append({**xd, "warning_id": wid, "base_name": base_name,
                       "noi_dung_day_du": chunk.get("content", "")})
     path = _PENDING_CROSS_FOLDER / f"{base_name}.json"
-    path.write_text(json.dumps({"base_name": base_name, "luc_phat_hien": datetime.now(timezone.utc).isoformat(),
-                                 "items": items}, ensure_ascii=False, indent=2), encoding="utf-8")
+    if not items:
+        path.unlink(missing_ok=True)
+        print("   → Không còn cảnh báo chéo mới nào cần duyệt ở RAG (đã có lời nhắc bên tab Bảng).")
+        return
+    update_json(path, dict, lambda _old: {"base_name": base_name,
+                "luc_phat_hien": datetime.now(timezone.utc).isoformat(), "items": items})
     print(f"   → Đã ghi {len(items)} cảnh báo chéo chờ duyệt vào {path.name} (xem trên web UI, "
           f"mục 'Xung đột chéo với dữ liệu có cấu trúc').")
 
@@ -1946,39 +1987,32 @@ def ap_dung_quyet_dinh_cheo_cau_truc_web(base_name: str, decisions: list) -> dic
                   "giu_doan|loai_doan|sua_doan|sua_bang", "noi_dung_moi": "..."}]"""
     import structured_conflict_detection as scd
     so_ap_dung = 0
+    so_loi_nhac = 0
+    can_rebuild = False
     for xd in decisions:
         action = xd.get("action", "giu_doan")
         if action == "loai_doan":
             set_chunk_status(base_name, {xd["chunk_id"]}, "bi_bo_qua")
+            can_rebuild = True
             log_decision({"su_kien": "xung_dot_cheo_loai_doan_web", "base_name": base_name,
                           **{k: v for k, v in xd.items() if k != "noi_dung_day_du"}})
         elif action == "sua_doan":
             noi_dung_moi = (xd.get("noi_dung_moi") or "").strip()
             if noi_dung_moi:
                 set_chunk_content(base_name, xd["chunk_id"], noi_dung_moi)
+                can_rebuild = True
                 log_decision({"su_kien": "xung_dot_cheo_sua_noi_dung_web", "base_name": base_name,
                               "noi_dung_moi": noi_dung_moi,
                               **{k: v for k, v in xd.items() if k != "noi_dung_day_du"}})
             else:
                 action = "giu_doan"
-        elif action == "sua_bang":
-            registry = scd.load_registry()
-            table = xd.get("table")
-            cfg = registry.get(table)
-            if cfg:
-                df = scd.load_table_df(table, registry)
-                pk_col = cfg["primary_key"]
-                mask = df[pk_col].astype(str) == str(xd.get("pk_value"))
-                if mask.any():
-                    df.loc[mask, xd["cot"]] = xd.get("gia_tri_van_ban")
-                    scd.save_table_df(table, df, registry)
-                    print(f"   ✅ Đã sửa '{xd['cot']}' của khóa {xd.get('pk_value')} trong bảng "
-                          f"'{table}' theo văn bản.")
-                else:
-                    print(f"   ⚠️  Không tìm thấy khóa {xd.get('pk_value')} trong bảng '{table}' "
-                          f"(có thể đã đổi) - bỏ qua sửa bảng cho mục này.")
-            log_decision({"su_kien": "xung_dot_cheo_sua_bang_web", "base_name": base_name,
+        elif action in ("sang_tab_bang", "sua_bang"):
+            # [xdcheo] Tab RAG KHÔNG sửa bảng: tạo lời nhắc để admin sửa & duyệt ở tab Bảng.
+            # ('sua_bang' cũ được chuyển nghĩa thành lời nhắc, không ghi vào bảng từ đây.)
+            _tao_loi_nhac(base_name, xd)
+            log_decision({"su_kien": "xung_dot_cheo_sang_tab_bang_web", "base_name": base_name,
                           **{k: v for k, v in xd.items() if k != "noi_dung_day_du"}})
+            so_loi_nhac += 1
         else:
             log_decision({"su_kien": "xung_dot_cheo_giu_doan_web", "base_name": base_name,
                           **{k: v for k, v in xd.items() if k != "noi_dung_day_du"}})
@@ -1999,8 +2033,175 @@ def ap_dung_quyet_dinh_cheo_cau_truc_web(base_name: str, decisions: list) -> dic
                 path.unlink()
         except Exception:
             pass
-    _notify_api8018_reload()
-    return {"ok": True, "base_name": base_name, "so_ap_dung": so_ap_dung}
+    # [xdcheo] loại/sửa đoạn đổi tập chunk active -> PHẢI dựng lại FAISS (trước đây chỉ báo
+    # reload nên index vẫn chứa đoạn đã loại / nội dung cũ). rebuild tự báo api8018 reload.
+    rebuild_error = None
+    if can_rebuild:
+        try:
+            rebuild_production_vectorstore()
+        except Exception as e:
+            rebuild_error = str(e)
+            print(f"⚠️  Rebuild FAISS lỗi: {e}")
+    else:
+        _notify_api8018_reload()
+    return {"ok": rebuild_error is None, "base_name": base_name, "so_ap_dung": so_ap_dung,
+            "so_loi_nhac": so_loi_nhac, "rebuild": can_rebuild, "rebuild_error": rebuild_error}
+
+
+# ============================================================
+# [xdcheo] LỜI NHẮC XUNG ĐỘT CHÉO: thông báo ở RAG, sửa ở tab Bảng
+# ============================================================
+# Lưu bền vững (file JSON, ghi nguyên tử + flock) - tải lại trang / restart admin API vẫn đúng.
+# Khóa = mã cảnh báo ổn định (_cross_warning_id), không phải tên file. trang_thai:
+#   cho_xu_ly -> da_sua (admin bấm "đã sửa") -> da_giai_quyet (đối chiếu lại hết xung đột)
+#                                          \-> mo_lai (đối chiếu lại vẫn còn xung đột)
+
+def _json_safe(v):
+    try:
+        import numpy as _np
+        if isinstance(v, _np.generic):
+            return v.item()
+    except Exception:
+        pass
+    if v is None or isinstance(v, (str, int, float, bool)):
+        return v
+    return str(v)
+
+
+def _doc_kho_loi_nhac() -> dict:
+    return read_json_safe(_CROSS_REMINDER_PATH, dict).get("items", {})
+
+
+def _cap_nhat_loi_nhac(reminder_id: str, su_kien: Optional[str] = None, **fields) -> Optional[dict]:
+    """Cập nhật 1 lời nhắc (đọc-sửa-ghi nguyên tử). Trả bản mới, hoặc None nếu không có."""
+    out = {"v": None}
+
+    def _upd(data):
+        data.setdefault("items", {})
+        it = data["items"].get(reminder_id)
+        if it is None:
+            return data
+        it.update({k: _json_safe(v) for k, v in fields.items()})
+        it["cap_nhat_luc"] = _now()
+        if su_kien:
+            it.setdefault("lich_su", []).append({"luc": _now(), "su_kien": su_kien})
+        out["v"] = dict(it)
+        return data
+    update_json(_CROSS_REMINDER_PATH, dict, _upd)
+    return out["v"]
+
+
+def _tao_loi_nhac(base_name: str, xd: dict) -> dict:
+    """Tạo (hoặc mở lại/làm mới) lời nhắc cho 1 cảnh báo chéo. Thiếu khóa dòng/cột -> mức tài
+    liệu (muc='tai_lieu'): tab Bảng chỉ liệt kê, KHÔNG điều hướng tới bản ghi suy đoán."""
+    rid = _cross_warning_id(base_name, xd)
+    table, pk, cot = xd.get("table"), xd.get("pk_value"), xd.get("cot")
+    muc = "ban_ghi" if (table and pk not in (None, "") and cot) else "tai_lieu"
+    out = {}
+
+    def _upd(data):
+        data.setdefault("items", {})
+        it = data["items"].get(rid)
+        if it is None:
+            it = {"reminder_id": rid, "base_name": base_name, "tao_luc": _now(), "lich_su": []}
+            data["items"][rid] = it
+            it["lich_su"].append({"luc": _now(), "su_kien": "tao"})
+        elif it.get("trang_thai") in ("da_sua", "da_giai_quyet"):
+            it["lich_su"].append({"luc": _now(), "su_kien": "mo_lai_do_chuyen_sang_tab_bang"})
+        it.update({
+            "chunk_id": _json_safe(xd.get("chunk_id")), "table": _json_safe(table),
+            "pk_value": _json_safe(pk), "ten_thuc_the": _json_safe(xd.get("ten_thuc_the")),
+            "cot": _json_safe(cot), "gia_tri_bang": _json_safe(xd.get("gia_tri_bang")),
+            "gia_tri_van_ban": _json_safe(xd.get("gia_tri_van_ban")),
+            "trich_dan": _json_safe(xd.get("trich_dan")), "muc": muc, "cap_nhat_luc": _now(),
+        })
+        if it.get("trang_thai") not in ("cho_xu_ly", "mo_lai"):
+            it["trang_thai"] = "cho_xu_ly"
+        out["v"] = dict(it)
+        return data
+    update_json(_CROSS_REMINDER_PATH, dict, _upd)
+    return out["v"]
+
+
+def liet_ke_loi_nhac_cheo_web(table: Optional[str] = None, base_name: Optional[str] = None,
+                              tat_ca: bool = False) -> dict:
+    """Danh sách lời nhắc cho tab Bảng. Mặc định chỉ lời nhắc còn mở (cho_xu_ly, mo_lai).
+    table: lọc theo bảng; lời nhắc chưa biết bảng (mức tài liệu) luôn được liệt kê."""
+    items = []
+    for it in _doc_kho_loi_nhac().values():
+        if not tat_ca and it.get("trang_thai") not in _LOI_NHAC_DANG_MO:
+            continue
+        if base_name and it.get("base_name") != base_name:
+            continue
+        if table and it.get("table") not in (table, None, ""):
+            continue
+        items.append(it)
+    items.sort(key=lambda x: (x.get("tao_luc") or "", x.get("reminder_id")))
+    theo = {}
+    for it in items:
+        theo[it.get("trang_thai")] = theo.get(it.get("trang_thai"), 0) + 1
+    return {"ok": True, "items": items, "tong_so": len(items), "theo_trang_thai": theo}
+
+
+def xac_nhan_da_sua_loi_nhac_web(reminder_ids: list) -> dict:
+    """Admin bấm 'Admin đã sửa' -> ẩn lời nhắc, ghi nhận xác nhận. KHÔNG tự coi là đã hết xung đột:
+    phải đối chiếu lại (doi_chieu_lai_loi_nhac_web) mới kết luận."""
+    da, khong_thay = [], []
+    for rid in reminder_ids or []:
+        cur = _doc_kho_loi_nhac().get(rid)
+        if not cur:
+            khong_thay.append(rid)
+            continue
+        _cap_nhat_loi_nhac(rid, "admin_da_sua", trang_thai="da_sua", da_sua_luc=_now())
+        log_decision({"su_kien": "loi_nhac_cheo_admin_da_sua", "reminder_id": rid,
+                      "base_name": cur.get("base_name"), "table": cur.get("table"),
+                      "pk_value": cur.get("pk_value"), "cot": cur.get("cot")})
+        da.append(rid)
+    return {"ok": True, "da_xac_nhan": da, "khong_tim_thay": khong_thay}
+
+
+def doi_chieu_lai_loi_nhac_web(reminder_ids: list) -> dict:
+    """Đối chiếu lại đúng đoạn của từng lời nhắc với bảng hiện tại:
+    còn xung đột -> 'mo_lai' (cảnh báo mở lại ở tab Bảng); hết -> 'da_giai_quyet'.
+    Đoạn không còn hiệu lực (đã loại/sửa/không tồn tại) -> 'da_giai_quyet'. Lỗi đối chiếu -> giữ nguyên."""
+    import structured_conflict_detection as scd
+    ket_qua = []
+    for rid in reminder_ids or []:
+        cur = _doc_kho_loi_nhac().get(rid)
+        if not cur:
+            ket_qua.append({"reminder_id": rid, "ket_qua": "khong_tim_thay"})
+            continue
+        try:
+            chunk = next((c for c in load_chunk_file(cur["base_name"])
+                          if c.get("metadata", {}).get("chunk_id") == cur.get("chunk_id")), None)
+        except FileNotFoundError:
+            chunk = None
+        if chunk is None or chunk.get("metadata", {}).get("trang_thai") != TRANG_THAI_ACTIVE:
+            _cap_nhat_loi_nhac(rid, "doi_chieu_lai_doan_khong_con_hieu_luc",
+                               trang_thai="da_giai_quyet", da_giai_quyet_luc=_now(),
+                               ghi_chu="đoạn không còn hiệu lực")
+            ket_qua.append({"reminder_id": rid, "ket_qua": "da_giai_quyet", "ly_do": "doan_khong_con_hieu_luc"})
+            continue
+        try:
+            moi = scd.doi_chieu_chunks_voi_bang([chunk])
+        except Exception as e:
+            ket_qua.append({"reminder_id": rid, "ket_qua": "loi", "loi": str(e)})
+            continue
+        khop = [x for x in moi if _cross_warning_id(cur["base_name"], x) == rid] if cur.get("muc") == "ban_ghi" \
+            else [x for x in moi if (not cur.get("table")) or x.get("table") == cur.get("table")]
+        if khop:
+            x = khop[0]
+            _cap_nhat_loi_nhac(rid, "doi_chieu_lai_van_con_xung_dot", trang_thai="mo_lai",
+                               gia_tri_bang=x.get("gia_tri_bang"), gia_tri_van_ban=x.get("gia_tri_van_ban"))
+            ket_qua.append({"reminder_id": rid, "ket_qua": "mo_lai"})
+        else:
+            _cap_nhat_loi_nhac(rid, "doi_chieu_lai_het_xung_dot", trang_thai="da_giai_quyet",
+                               da_giai_quyet_luc=_now())
+            ket_qua.append({"reminder_id": rid, "ket_qua": "da_giai_quyet"})
+        log_decision({"su_kien": "loi_nhac_cheo_doi_chieu_lai", "reminder_id": rid,
+                      "ket_qua": ket_qua[-1]["ket_qua"]})
+    return {"ok": True, "ket_qua": ket_qua}
+
 
 
 def _doi_chieu_du_lieu_co_cau_truc(base_name: str, auto: Optional[str] = None):
@@ -2016,8 +2217,12 @@ def _doi_chieu_du_lieu_co_cau_truc(base_name: str, auto: Optional[str] = None):
     canh_bao_cheo bên bảng cấu trúc, thay vì tự mặc định 'giữ nguyên' âm
     thầm như bản trước (Admin không biết gì để mà duyệt lại)."""
     xung_dot_list = _phat_hien_xung_dot_cheo_cau_truc(base_name)
+    if xung_dot_list is None:      # bước đối chiếu lỗi: KHÔNG đụng tới cảnh báo đã lưu
+        return
     if not xung_dot_list:
         print("   Không có xung đột chéo với dữ liệu có cấu trúc.")
+        if auto:                    # kết quả mới nhất thay thế cảnh báo chờ duyệt cũ (đã hết xung đột)
+            (_PENDING_CROSS_FOLDER / f"{base_name}.json").unlink(missing_ok=True)
         return
 
     if auto:
@@ -2702,6 +2907,25 @@ def analyze_pair_subset(base_name: str, source_files: list) -> dict:
     return {"candidates": result_candidates, "n_pairs_analyzed": pair_idx}
     
 def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
+    """[xdcheo] Áp dụng quyết định + TẦNG 4 (đối chiếu chéo văn bản <-> bảng) trên các đoạn
+    vừa active. Đối chiếu KHÔNG đổi trạng thái đoạn, chỉ ghi cảnh báo chờ duyệt; lỗi ở tầng 4
+    không làm hỏng việc áp dụng. decisions['khong_doi_chieu_cheo']=True để bỏ qua."""
+    ket_qua = _apply_conflict_decisions_core(base_name, decisions)
+    if isinstance(ket_qua, dict) and ket_qua.get("ok") and not decisions.get("khong_doi_chieu_cheo"):
+        ket_qua["cross_count"] = 0
+        try:
+            _doi_chieu_du_lieu_co_cau_truc(base_name, auto="safe")
+            pend = _PENDING_CROSS_FOLDER / f"{base_name}.json"
+            if pend.exists():
+                ket_qua["cross_count"] = len(json.loads(pend.read_text(encoding="utf-8")).get("items", []))
+            ket_qua["cross_reminder_count"] = len(liet_ke_loi_nhac_cheo_web(base_name=base_name)["items"])
+        except Exception as e:
+            ket_qua["cross_error"] = str(e)
+            print(f"⚠️  Tầng 4 (đối chiếu chéo) lỗi, bỏ qua: {e}")
+    return ket_qua
+
+
+def _apply_conflict_decisions_core(base_name: str, decisions: dict) -> dict:
     """Áp dụng quyết định của Admin từ web UI.
 
     decisions = {
@@ -2829,6 +3053,10 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
     # ---------- Chunk-level decisions ----------
     chunk_decs = decisions.get("chunk_decisions", [])
     decided_new_ids = set()
+    # [xdcheo] 1 đoạn mới có thể ghép với NHIỀU đoạn cũ (mỗi cặp 1 quyết định). Nếu có cặp nào giữ đoạn mới
+    # (thay_the / giu_ca_2) thì 'giu_cu' ở cặp khác chỉ có nghĩa "không đụng đoạn cũ đó", KHÔNG được loại đoạn mới
+    # (nếu không, đoạn cũ bị vô hiệu hóa mà đoạn mới cũng bị bỏ -> mất cả hai).
+    giu_doan_moi = {d["new_chunk_id"] for d in chunk_decs if d.get("action") in ("thay_the", "giu_ca_2")}
     for d in chunk_decs:
         source_file = d["source_file"]
         new_id, old_id, action = d["new_chunk_id"], d["old_chunk_id"], d["action"]
@@ -2840,7 +3068,8 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
             set_chunk_status(base_name, {new_id}, "active")
             changed = True
         elif action == "giu_cu":
-            set_chunk_status(base_name, {new_id}, "bi_bo_qua")
+            if new_id not in giu_doan_moi:
+                set_chunk_status(base_name, {new_id}, "bi_bo_qua")
         elif action == "giu_ca_2":
             extra_cu = {"nhan_phan_biet": "ban_cu"}
             extra_moi = {"nhan_phan_biet": "ban_moi"}
@@ -3148,6 +3377,30 @@ def main():
         text = json.dumps(result, ensure_ascii=False, indent=2)
         if out_path:
             Path(out_path).write_text(text, encoding="utf-8")
+        else:
+            print(text)
+    elif command in ("list-cross-reminders-web", "confirm-cross-reminders-web", "recheck-cross-reminders-web"):
+        opts = {"table": None, "base": None, "ids": None, "out": None, "all": False}
+        i = 2
+        while i < len(sys.argv):
+            a = sys.argv[i]
+            if a == "--all":
+                opts["all"] = True; i += 1
+            elif a in ("--table", "--base-name", "--ids", "--out") and i + 1 < len(sys.argv):
+                opts[{"--table": "table", "--base-name": "base", "--ids": "ids", "--out": "out"}[a]] = sys.argv[i + 1]
+                i += 2
+            else:
+                i += 1
+        ids = json.loads(opts["ids"]) if opts["ids"] else []
+        if command == "list-cross-reminders-web":
+            result = liet_ke_loi_nhac_cheo_web(opts["table"], opts["base"], opts["all"])
+        elif command == "confirm-cross-reminders-web":
+            result = xac_nhan_da_sua_loi_nhac_web(ids)
+        else:
+            result = doi_chieu_lai_loi_nhac_web(ids)
+        text = json.dumps(result, ensure_ascii=False, indent=2, default=str)
+        if opts["out"]:
+            Path(opts["out"]).write_text(text, encoding="utf-8")
         else:
             print(text)
     elif command == "apply-pending-cross-web":

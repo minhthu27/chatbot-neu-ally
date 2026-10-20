@@ -2879,7 +2879,7 @@ def apply_cross_conflict_decisions():
                                 bufsize=1, env=env)
         for line in iter(proc.stdout.readline, ""):
             with _jobs_lock: _jobs[job_id]["log"].append(line.rstrip("\n"))
-        proc.wait(timeout=120)
+        proc.wait(timeout=3600)
         if out_file.exists():
             try:
                 _jobs[job_id]["result"] = json.loads(out_file.read_text(encoding="utf-8"))
@@ -2892,6 +2892,66 @@ def apply_cross_conflict_decisions():
 
     threading.Thread(target=worker, daemon=True).start()
     return jsonify({"ok": True, "job_id": job_id})
+
+
+# ============================================================
+# [xdcheo] LỜI NHẮC XUNG ĐỘT CHÉO: thông báo ở tab RAG, sửa ở tab Bảng
+# ============================================================
+def _chay_loi_nhac(lenh, extra, timeout=120):
+    """Chạy conflict_detection.py <lenh> ... --out <file> rồi đọc JSON kết quả."""
+    out_file = PROCESSED / "conflict" / f"reminder_{uuid.uuid4().hex[:8]}.json"
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    r = run_cmd([sys.executable, "conflict_detection.py", lenh, *extra, "--out", str(out_file)], timeout=timeout)
+    if out_file.exists():
+        try:
+            return json.loads(out_file.read_text(encoding="utf-8")), 200
+        except Exception as e:
+            return {"error": str(e)}, 500
+        finally:
+            out_file.unlink(missing_ok=True)
+    return {"error": r.get("stderr") or r.get("stdout") or "Không đọc được kết quả"}, 500
+
+
+@app.route("/admin/cross-reminders", methods=["GET"])
+def cross_reminders_list():
+    err = _check_auth()
+    if err: return err
+    extra = []
+    if request.args.get("table"): extra += ["--table", request.args["table"]]
+    if request.args.get("base_name"): extra += ["--base-name", request.args["base_name"]]
+    if request.args.get("all") in ("1", "true"): extra += ["--all"]
+    data, code = _chay_loi_nhac("list-cross-reminders-web", extra, timeout=60)
+    return jsonify(data), code
+
+
+def _ids_tu_body():
+    body = request.get_json(silent=True) or {}
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+        return None
+    return ids
+
+
+@app.route("/admin/cross-reminders/confirm", methods=["POST"])
+def cross_reminders_confirm():
+    """Admin bấm 'Admin đã sửa' -> ẩn lời nhắc (chưa kết luận hết xung đột: phải gọi recheck)."""
+    err = _check_auth()
+    if err: return err
+    ids = _ids_tu_body()
+    if not ids: return jsonify({"error": "Thiếu ids"}), 400
+    data, code = _chay_loi_nhac("confirm-cross-reminders-web", ["--ids", json.dumps(ids)], timeout=60)
+    return jsonify(data), code
+
+
+@app.route("/admin/cross-reminders/recheck", methods=["POST"])
+def cross_reminders_recheck():
+    """Đối chiếu lại các lời nhắc: hết xung đột -> da_giai_quyet, còn -> mo_lai."""
+    err = _check_auth()
+    if err: return err
+    ids = _ids_tu_body()
+    if not ids: return jsonify({"error": "Thiếu ids"}), 400
+    data, code = _chay_loi_nhac("recheck-cross-reminders-web", ["--ids", json.dumps(ids)], timeout=900)
+    return jsonify(data), code
 
 
 @app.route("/admin/table-backups", methods=["GET"])

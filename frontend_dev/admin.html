@@ -139,8 +139,9 @@
     <pre id="process-output" class="output-block">(chưa có output)</pre>
   </div>
   <div class="card">
-    <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>Xung đột chéo với dữ liệu bảng <span class="hint" style="font-weight:400">(phát hiện lúc kiểm tra xung đột văn bản)</span></h2>
-    <div class="banner banner-info">Khi văn bản mới nói khác với bảng cấu trúc production, hệ thống ghi lại đây để bạn duyệt — KHÔNG tự sửa gì cả cho tới khi bạn xác nhận.</div>
+    <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>Tầng 4 – Xung đột chéo với dữ liệu bảng <span class="hint" style="font-weight:400">(tự đối chiếu sau khi bấm "Xác nhận &amp; áp dụng")</span></h2>
+    <div class="banner banner-info">Khi đoạn văn bản vừa được đưa vào production nói khác với bảng cấu trúc, hệ thống ghi lại đây để bạn duyệt — KHÔNG tự sửa gì cả. Tab này chỉ <b>giữ / loại / sửa đoạn văn bản</b>; muốn sửa giá trị trong bảng, chọn <b>"Sang tab Bảng để xử lý"</b> để tạo lời nhắc — việc sửa và duyệt dữ liệu bảng làm ở tab "Dữ liệu bảng".</div>
+    <div id="cross-reminder-chip" class="banner banner-warn" style="display:none"></div>
     <div class="toolbar">
       <button onclick="loadPendingCrossConflicts()">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
@@ -153,6 +154,11 @@
 </div>
 
 <div id="tab-tables" class="adm-subpane">
+  <div class="card" id="cross-reminder-card" style="display:none">
+    <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Lời nhắc từ tab Tài liệu (RAG) <span class="hint" id="cross-reminder-count"></span></h2>
+    <div class="banner banner-warn">Có đoạn văn bản đang nói khác với dữ liệu bảng. Kiểm tra giá trị đúng, <b>sửa bảng bên dưới</b> (nếu bảng sai), rồi bấm <b>"Admin đã sửa"</b> — hệ thống sẽ đối chiếu lại. Sửa bảng mà chưa bấm xác nhận thì lời nhắc vẫn còn.</div>
+    <div id="cross-reminder-list"></div>
+  </div>
   <div class="card">
     <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3z"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>Bảng dữ liệu production</h2>
     <div class="banner banner-info">Click bảng để xem/sửa. Upload CSV/XLSX mới → so khớp theo khóa, phát hiện xung đột, admin xử lý từng dòng rồi mới ghi vào production.</div>
@@ -735,7 +741,7 @@ document.querySelectorAll('.adm-subnav button').forEach(btn => {
     document.getElementById('tab-' + btn.dataset.subtab).classList.add('active');
     if(btn.dataset.subtab === 'upload') loadFiles();
     if(btn.dataset.subtab === 'test')   { loadTestCases(); loadPending(); }
-    if(btn.dataset.subtab === 'tables') { loadTables(); if(typeof refreshTblJobs === 'function') refreshTblJobs(); }
+    if(btn.dataset.subtab === 'tables') { loadTables(); loadCrossReminders(); if(typeof refreshTblJobs === 'function') refreshTblJobs(); }
   };
 });
 
@@ -1109,7 +1115,8 @@ function showConflictModal(baseName, fileType, analysis){
         </div>`;
       cand.cap_doan.forEach(pair => {
         const gi = decisions.chunk_decisions.findIndex(
-          d => d.source_file === cand.source_file && d.new_chunk_id === pair.new_chunk_id);
+          d => d.source_file === cand.source_file && d.new_chunk_id === pair.new_chunk_id
+             && d.old_chunk_id === pair.old_chunk_id);   // [xdcheo] 1 đoạn mới ghép nhiều đoạn cũ: mỗi cặp 1 quyết định riêng
         const a = pair.analysis || {};
         const om = pair.old_metadata || {}, nm = pair.new_metadata || {};
         html += `
@@ -1265,6 +1272,18 @@ async function applyDecisions(baseName, fileType, decisions, modal){
         if(data.ok){
           showToast(`"${baseName}": đã áp dụng thành công. ${data.result?.message || ''}`, {kind: 'ok'});
           reloadCurrentModal(baseName, fileType);
+          // Tầng 4: tự đối chiếu chéo văn bản ↔ bảng đã chạy trong lúc áp dụng -> tải danh sách ngay
+          const nCheo = (data.result && data.result.cross_count) || 0;
+          loadPendingCrossConflicts();
+          loadCrossReminders();
+          if(nCheo > 0){
+            showToast(`Tầng 4: phát hiện ${nCheo} khả năng xung đột chéo với bảng — xem mục "Xung đột chéo" ở dưới.`,
+                      {kind: 'error', timeout: 0});
+            const cc = document.getElementById('pending-cross-list');
+            if(cc) cc.scrollIntoView({behavior: 'smooth', block: 'center'});
+          }else if(data.result && data.result.cross_error){
+            showToast('Tầng 4 (đối chiếu chéo) gặp lỗi, chưa kiểm tra được: ' + data.result.cross_error, {kind: 'error', timeout: 0});
+          }
         } else {
           showToast(`"${baseName}": có lỗi khi áp dụng — xem log của file.`, {kind: 'error', timeout: 0});
           loadFiles();
@@ -1429,7 +1448,7 @@ function showQuickScanModal(baseName, fileType, quick){
   }
 
   const modal = openModal({
-    title: `Quyết định cấp file — ${baseName}`,
+    title: `Tầng 1–2: quyết định cấp văn bản — ${baseName}`,
     meta: `${exactDups.length} trùng tuyệt đối · ${candidateFiles.length} file liên quan · ${totalPairs} cặp nếu phân tích`,
     bodyHtml: html,
     footerHtml: `
@@ -1553,7 +1572,8 @@ function showChunkLevelModal(baseName, fileType, state, candidates){
       </div>`;
     cand.cap_doan.forEach(pair => {
       const gi = state.decisions.chunk_decisions.findIndex(
-        d => d.source_file === cand.source_file && d.new_chunk_id === pair.new_chunk_id);
+        d => d.source_file === cand.source_file && d.new_chunk_id === pair.new_chunk_id
+             && d.old_chunk_id === pair.old_chunk_id);   // [xdcheo] 1 đoạn mới ghép nhiều đoạn cũ: mỗi cặp 1 quyết định riêng
       const a = pair.analysis || {};
       const om = pair.old_metadata || {}, nm = pair.new_metadata || {};
       html += `
@@ -1565,6 +1585,12 @@ function showChunkLevelModal(baseName, fileType, state, candidates){
           </div>
           ${a.tom_tat ? `<div class="conflict-tomtat"><b>Tóm tắt:</b> ${escHtml(a.tom_tat)}</div>` : ''}
           ${a.ly_do   ? `<div class="conflict-lydo"><b>Lý do:</b> ${escHtml(a.ly_do)}</div>` : ''}
+          ${a.quan_he === 'khac_thoi_diem_pham_vi' ? `<div class="conflict-hieuluc" style="margin:6px 0">
+            <b>Hiệu lực</b> <span class="hint">(áp dụng khi chọn "Giữ cả hai"; LLM tự điền theo văn bản, sửa nếu ghi sai)</span><br>
+            Bản cũ từ <input type="text" size="11" placeholder="ngày/tháng/năm" data-k="valid_from_doan_cu" data-idx="${gi}" value="${escHtml(a.valid_from_doan_cu||'')}">
+            đến <input type="text" size="11" placeholder="ngày/tháng/năm" data-k="valid_to_doan_cu" data-idx="${gi}" value="${escHtml(a.valid_to_doan_cu||'')}">
+            · Bản mới từ <input type="text" size="11" placeholder="ngày/tháng/năm" data-k="valid_from_doan_moi" data-idx="${gi}" value="${escHtml(a.valid_from_doan_moi||'')}">
+          </div>` : ''}
           <div class="conflict-cols">
             <div class="conflict-col">
               <div class="conflict-col-head">Nội dung hiện có</div>
@@ -1596,7 +1622,7 @@ function showChunkLevelModal(baseName, fileType, state, candidates){
   });
 
   const modal = openModal({
-    title: `Xung đột cấp đoạn — ${baseName}`,
+    title: `Tầng 3: xung đột cấp đoạn — ${baseName}`,
     meta: `${total} cặp đoạn cần chọn`,
     bodyHtml: html,
     footerHtml: `
@@ -1620,6 +1646,14 @@ function showChunkLevelModal(baseName, fileType, state, candidates){
       btn.classList.add('selected');
       state.decisions.chunk_decisions[parseInt(idx)].action = action;
       updateApply();
+    };
+  });
+
+  modal.querySelectorAll('.conflict-hieuluc input').forEach(inp => {
+    inp.oninput = () => {
+      const d = state.decisions.chunk_decisions[parseInt(inp.dataset.idx)];
+      d.analysis = d.analysis || {};
+      d.analysis[inp.dataset.k] = inp.value.trim() || null;
     };
   });
 
@@ -2983,6 +3017,7 @@ function renderPendingCrossItems(gi){
   list.innerHTML = g.items.map(it => `
     <div class="decision-row" data-warning-id="${it.warning_id}">
       <div class="drow-title">Đối tượng: "${escHtml(it.ten_thuc_the)}" (bảng "${escHtml(it.table)}", khóa=${escHtml(it.pk_value)}) — thuộc tính: ${escHtml(it.cot)}</div>
+      <div class="hint">Nguồn đối chiếu: văn bản <b>${escHtml(it.base_name || '')}</b> ↔ bảng <b>${escHtml(it.table)}</b></div>
       <div class="drow-diff">Giá trị hiện tại trong bảng: <span class="old-val">${escHtml(it.gia_tri_bang)}</span></div>
       <div class="drow-diff">Văn bản mới đang nói: <span class="new-val">${escHtml(it.gia_tri_van_ban)}</span></div>
       <div class="hint" style="margin-top:4px">Trích dẫn: "${escHtml(it.trich_dan||'')}"</div>
@@ -2992,12 +3027,12 @@ function renderPendingCrossItems(gi){
         <button data-action="giu_doan" class="active">Giữ đoạn nguyên trạng</button>
         <button data-action="loai_doan">Loại đoạn</button>
         <button data-action="sua_doan">Sửa đoạn</button>
-        <button data-action="sua_bang">Sửa giá trị bảng theo văn bản</button>
+        <button data-action="sang_tab_bang" title="Tạo lời nhắc ở tab Dữ liệu bảng; không sửa bảng và không đổi đoạn ở đây">Sang tab Bảng để xử lý</button>
       </div>
       <textarea placeholder="Nội dung đoạn đã sửa..." style="display:none"></textarea>
     </div>`).join('');
   list.querySelectorAll('.decision-row').forEach(row => {
-    const wid = parseInt(row.dataset.warningId);
+    const wid = row.dataset.warningId;      // mã băm ổn định (chuỗi), không phải số thứ tự
     const key = `${gi}|${wid}`;
     const ta = row.querySelector('textarea');
     row.querySelectorAll('.decision-btns button').forEach(btn => {
@@ -3032,9 +3067,101 @@ async function applyPendingCrossGroup(gi){
   }catch(e){ status.textContent = 'Lỗi: ' + e.message; return; }
   pollJobRaw(jobId, (jobData) => {
     if(jobData.status !== 'done'){ status.innerHTML = '<span class="spinner"></span>Đang chạy...'; return; }
-    status.textContent = jobData.ok ? 'Đã áp dụng.' : 'Lỗi, xem log.';
-    if(jobData.ok) loadPendingCrossConflicts();
+    const rs = jobData.result || {};
+    status.textContent = jobData.ok
+      ? ('Đã áp dụng.' + (rs.so_loi_nhac ? ` Đã tạo ${rs.so_loi_nhac} lời nhắc sang tab "Dữ liệu bảng".` : '')
+         + (rs.rebuild ? ' Đã dựng lại chỉ mục tìm kiếm.' : '')
+         + (rs.rebuild_error ? ' ⚠ Dựng lại chỉ mục lỗi: ' + rs.rebuild_error : ''))
+      : 'Lỗi, xem log.';
+    if(jobData.ok){
+      // danh sách tải lại sẽ làm mất dòng trạng thái -> báo bằng toast để admin biết kết quả
+      showToast(`"${group.base_name}": ${status.textContent}`, {kind: rs.rebuild_error ? 'error' : 'ok', timeout: rs.so_loi_nhac ? 0 : 8000,
+                action: rs.so_loi_nhac ? {label: 'Mở tab Bảng', fn: moTabBang} : null});
+      loadPendingCrossConflicts(); loadCrossReminders();
+    }
   });
+}
+
+
+// ============ LỜI NHẮC XUNG ĐỘT CHÉO (RAG -> tab Bảng) ============
+let crossReminders = [];
+
+async function loadCrossReminders(){
+  const card = document.getElementById('cross-reminder-card');
+  const chip = document.getElementById('cross-reminder-chip');
+  const c = getCfg();
+  try{
+    const r = await fetch(c.adminUrl + '/admin/cross-reminders', {headers:{'X-API-Key': c.apiKey}});
+    if(!r.ok) return;
+    const data = await r.json();
+    crossReminders = data.items || [];
+  }catch(e){ return; }
+  const n = crossReminders.length;
+  if(chip){
+    chip.style.display = n ? 'block' : 'none';
+    chip.innerHTML = n ? `${n} lời nhắc đang chờ sửa/xác nhận ở tab <b>Dữ liệu bảng</b>. `
+      + `<button onclick="moTabBang()">Mở tab Dữ liệu bảng</button>` : '';
+  }
+  if(card){
+    card.style.display = n ? 'block' : 'none';
+    document.getElementById('cross-reminder-count').textContent = n ? `(${n} lời nhắc)` : '';
+    renderCrossReminders();
+  }
+}
+
+function moTabBang(){
+  const b = document.querySelector('.adm-subnav button[data-subtab="tables"]');
+  if(b) b.click();
+}
+
+function renderCrossReminders(){
+  const box = document.getElementById('cross-reminder-list');
+  if(!box) return;
+  box.innerHTML = crossReminders.map(it => {
+    const docLevel = it.muc === 'tai_lieu';
+    const reopened = it.trang_thai === 'mo_lai';
+    return `<div class="decision-row" data-rid="${escHtml(it.reminder_id)}">
+      <div class="drow-title">Tài liệu: <b>${escHtml(it.base_name)}</b>
+        ${reopened ? '<span class="badge" style="background:#fee2e2;color:#991b1b">đối chiếu lại: vẫn còn xung đột</span>' : ''}
+        ${docLevel ? '<span class="badge">mức tài liệu</span>' : ''}</div>
+      ${docLevel
+        ? `<div class="hint">Chưa xác định chính xác bản ghi/cột trong bảng${it.table ? ' "' + escHtml(it.table) + '"' : ''}. Hãy tự kiểm tra bảng với nội dung đoạn văn bản dưới đây.</div>`
+        : `<div class="drow-diff">Bảng "${escHtml(it.table)}", khóa=${escHtml(it.pk_value)}, cột "${escHtml(it.cot)}"
+             (${escHtml(it.ten_thuc_the||'')})</div>
+           <div class="drow-diff">Giá trị trong bảng: <span class="old-val">${escHtml(it.gia_tri_bang)}</span></div>
+           <div class="drow-diff">Văn bản đang nói: <span class="new-val">${escHtml(it.gia_tri_van_ban)}</span></div>`}
+      <div class="hint" style="margin-top:4px">Trích dẫn: "${escHtml(it.trich_dan||'')}"</div>
+      <div class="decision-btns" style="margin-top:6px">
+        ${(!docLevel && it.table) ? `<button onclick="moBanGhiLoiNhac('${escHtml(it.reminder_id)}')">Mở bảng tại bản ghi này</button>` : ''}
+        <button class="btn-primary" onclick="adminDaSuaLoiNhac('${escHtml(it.reminder_id)}')">${ICON.check} Admin đã sửa</button>
+      </div>
+      <div class="hint" id="rem-status-${escHtml(it.reminder_id)}"></div>
+    </div>`;
+  }).join('');
+}
+
+function moBanGhiLoiNhac(rid){
+  const it = crossReminders.find(x => x.reminder_id === rid);
+  if(!it || it.muc === 'tai_lieu') return;     // không điều hướng tới bản ghi suy đoán
+  openTableEditor(it.table, false, String(it.pk_value));
+}
+
+async function adminDaSuaLoiNhac(rid){
+  const st = document.getElementById('rem-status-' + rid);
+  const c = getCfg();
+  const h = {'Content-Type':'application/json', 'X-API-Key': c.apiKey};
+  st.innerHTML = '<span class="spinner"></span>Đang ghi nhận và đối chiếu lại...';
+  try{
+    let r = await fetch(c.adminUrl + '/admin/cross-reminders/confirm', {method:'POST', headers:h, body: JSON.stringify({ids:[rid]})});
+    if(!r.ok){ st.textContent = 'Lỗi xác nhận: HTTP ' + r.status; return; }
+    r = await fetch(c.adminUrl + '/admin/cross-reminders/recheck', {method:'POST', headers:h, body: JSON.stringify({ids:[rid]})});
+    const data = await r.json();
+    const kq = ((data.ket_qua || [])[0] || {}).ket_qua;
+    if(kq === 'da_giai_quyet') showToast('Đã đối chiếu lại: xung đột đã được giải quyết.', {kind:'ok'});
+    else if(kq === 'mo_lai') showToast('Đối chiếu lại: VẪN CÒN xung đột — lời nhắc được mở lại.', {kind:'error', timeout:0});
+    else showToast('Đã ghi nhận "Admin đã sửa" nhưng chưa đối chiếu lại được (' + (kq || 'lỗi') + ') — lời nhắc đã ẩn, thử đối chiếu lại sau.', {kind:'error', timeout:0});
+  }catch(e){ st.textContent = 'Lỗi: ' + e.message; return; }
+  loadCrossReminders();
 }
 
 // ============ UPLOAD BẢNG ============
@@ -5164,6 +5291,7 @@ applyThemeIcon();
 loadCfgToUI();
 loadFiles();
 loadPendingCrossConflicts();
+loadCrossReminders();
 (function initAdmUser(){
   const name = localStorage.getItem('userName') || 'Admin';
   document.getElementById('adm-user-name').textContent = name;
