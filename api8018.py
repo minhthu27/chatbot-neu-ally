@@ -3321,37 +3321,27 @@ def _table_attempt_failed(structured_answer: str):
 def route_with_agent(question: str) -> dict:
     """Router nhỏ chỉ được gọi khi tầng 0 không khớp gì. Bắt buộc trả JSON có
     cấu trúc để tránh lỗi parse như ReAct. Prompt đưa thẳng description của
-    từng bảng từ registry.json để router không phải đoán mù ý nghĩa tên bảng."""
+    từng bảng từ registry.json để router không phải đoán mù ý nghĩa tên bảng.
+    [meta2] Cờ meta bật → CÙNG lời gọi này gắn thêm nhãn catalog/capability/overview (+ "tables", "why"); tắt → prompt cũ."""
     table_names = list(matcher.registry.keys())
     table_descriptions = "\n".join(
         f'  - "{name}": {matcher.registry[name].get("description") or "(không có mô tả)"}'
         for name in table_names
     )
-    prompt = f"""Câu hỏi: "{question}"
-
-Các bảng dữ liệu có sẵn (CHỈ dùng khi câu hỏi cần tra cứu số liệu/danh sách cụ thể từ bảng):
-{table_descriptions}
-
-QUY TẮC: Nếu câu hỏi hỏi về NỘI DUNG VĂN BẢN (quy chế, quyết định, quy định, điều khoản,
-thủ tục, quy trình...), PHẢI chọn "rag" - dù câu hỏi có chứa số (số hiệu văn bản, số điều,
-số khoản...) thì đó KHÔNG đồng nghĩa với việc cần tra bảng dữ liệu.
-
-Trả lời DUY NHẤT 1 dòng JSON, không thêm chữ nào khác, đúng định dạng:
-{{"tool": "table" hoặc "rag", "table": "<tên bảng nếu tool=table, hoặc null>"}}"""
+    meta_on = _meta_enabled()
+    prompt = meta_route.build_router_prompt(question, table_descriptions, meta=meta_on)
     try:
         raw = router_llm.invoke(prompt).content.strip()
         print(f"[route_with_agent] câu hỏi: {question!r}\n  raw router output: {raw!r}")  
-        match_json = re.search(r"\{.*\}", raw, re.S)
-        data = json.loads(match_json.group(0)) if match_json else {}
+        data = meta_route.parse_router_output(raw, table_names, meta=meta_on)
         print(f"  -> quyết định: {data}")  
-        if data.get("tool") == "table" and data.get("table") in table_names:
-            return {"tool": "table", "table": data["table"]}
-        if data.get("tool") == "rag":
-            return {"tool": "rag", "table": None}
+        if meta_on:
+            _set_trace(router_tool=data["tool"], router_why=data["why"] or None)
+        return data
     except Exception as e:
         print(f"[route_with_agent] LỖI khi router quyết định: {e}")  
     # Không chắc chắn -> đi RAG (an toàn hơn là đoán bừa 1 bảng để chạy pandas agent)
-    return {"tool": "rag", "table": None}
+    return {"tool": "rag", "table": None, "tables": [], "why": ""}
 
 
 # ============================================================
@@ -3738,7 +3728,7 @@ def _mem_after_answer(status_code: int, citations=None, answer: str = None):
     if f and f[1] is not None:
         st["last_kind"] = "entity"
     else:
-        d = _mem_doc_of(citations) if (_get_trace().get("path") or "").startswith(("rag", "router:", "table+rag")) else None
+        d = _mem_doc_of(citations) if (_get_trace().get("path") or "").startswith(("rag", "router:", "table+rag", "meta:doc")) else None
         if d:
             st["doc"], st["last_kind"] = d, "doc"
         else:
@@ -3912,6 +3902,192 @@ def _doc_not_found_text(so_hieu: str) -> str:
         "Nếu bạn muốn tra cứu trong các văn bản khác của trường, hãy hỏi lại câu hỏi đầy đủ (nêu rõ chủ đề), "
         "mình sẽ tìm trong toàn bộ tài liệu.")
     return t.replace("{doc}", so_hieu)
+
+
+# ============================================================
+# [meta1 16/10 → meta2 17/10] CÂU HỎI VỀ CHÍNH TRỢ LÝ / KHO DỮ LIỆU. Top-k RAG không trả lời được câu hỏi toàn cục.
+# meta2 (phương án Lai, người dùng chọn sau V1 dev):
+#   - ROUTER SẴN CÓ (route_with_agent, cùng 1 lời gọi LLM) gắn thêm catalog | capability → danh mục kho (bảng + văn bản), 0 LLM;
+#   - tổng quan MỘT văn bản do CODE quyết định (meta_route.doc_decision: cụm "tổng quan cả văn bản" cố định + định danh văn bản
+#     từ catalog + kiểm PHẦN theo cấu trúc thật) → tổng quan có căn cứ (1 LLM thay bước tổng hợp RAG) / hỏi lại / RAG trong văn bản;
+#   - nhãn overview của router KHÔNG dùng; tổng quan theo CHỦ ĐỀ đi RAG như cũ.
+# Cờ general_config meta.enable (mặc định TẮT trong code — tắt thì router dùng ĐÚNG prompt cũ); A/B: "ab_off": ["meta"].
+# ============================================================
+import corpus_catalog
+import meta_route
+
+_meta_catalog_cache: dict = {}
+
+META_DOC_PROMPT = """Bạn là trợ lý của Đại học Kinh tế Quốc dân. Người dùng muốn nắm TỔNG QUAN một văn bản.
+Dưới đây là thông tin văn bản và các ĐOẠN TRÍCH từ chính văn bản (đánh số [n]). Đây là TOÀN BỘ thông tin bạn được dùng.
+
+Văn bản: {facts}
+{outline}
+Đoạn trích:
+{chunks}
+
+Câu hỏi: {q}
+
+Yêu cầu:
+1. Trả lời bằng tiếng Việt. Câu đầu: văn bản quy định / trình bày về việc gì, áp dụng cho ai (nếu đoạn trích có).
+2. Sau đó 4–8 gạch đầu dòng các nội dung chính; cuối mỗi ý ghi số đoạn trích làm căn cứ, ví dụ [2].
+3. CHỈ dùng thông tin trong đoạn trích và mục lục. KHÔNG thêm con số, điều kiện, mức tiền, thời hạn không có ở trên.
+4. Nếu đoạn trích chưa đủ để nói về một phần của văn bản, nói rõ phần đó chưa được trích thay vì đoán.
+5. Không viết phần "Nguồn" (hệ thống tự thêm)."""
+
+def _meta_cfg() -> dict:
+    c = get_config().get("meta")
+    return c if isinstance(c, dict) else {}
+
+
+def _meta_enabled() -> bool:
+    if "meta" in (getattr(_warning_ctx, "ab_off", None) or ()):
+        return False
+    v = _meta_cfg().get("enable", False)
+    return v if isinstance(v, bool) else False
+
+
+def _meta_catalog():
+    """Danh mục kho — cache theo chỉ mục đang nạp (reload-index → dựng lại) + mtime lớp phủ."""
+    ov_path = Path(_meta_cfg().get("overlay_path") or (BASE / "data" / "catalog" / "catalog_overlay.json"))
+    if not ov_path.is_absolute():
+        ov_path = BASE / ov_path
+    try:
+        mt = ov_path.stat().st_mtime
+    except OSError:
+        mt = None
+    key = (id(vector_store), id(matcher), mt)   # [meta2] reload-index đổi cả FAISS lẫn matcher
+    if key in _meta_catalog_cache:
+        return _meta_catalog_cache[key]
+
+    def _tbl(name):
+        try:
+            return matcher.dataframe(name)
+        except Exception:
+            return None
+    cat = corpus_catalog.build(vector_store.docstore._dict.values(), getattr(matcher, "registry", {}) or {},
+                               corpus_catalog.load_overlay(str(ov_path)), str(BASE / "data" / "processed" / "markdown"), _tbl)
+    _meta_catalog_cache.clear()
+    _meta_catalog_cache[key] = cat
+    try:                                   # [meta2-S0] khóa lớp phủ lệch source_file → cảnh báo (không sửa dữ liệu)
+        _rep = corpus_catalog.overlay_key_report(corpus_catalog.load_overlay(str(ov_path)), list(cat.docs))
+        for _k in _rep["khoa_khong_khop"]:
+            print(f"⚠️  [meta2] lớp phủ: khóa {_k!r} KHÔNG khớp văn bản nào đang nạp"
+                  + (f" — gần nhất: {_rep['goi_y'][_k]!r}" if _k in _rep["goi_y"] else ""))
+    except Exception as e:
+        print(f"⚠️  [meta2] không kiểm được khóa lớp phủ: {type(e).__name__}")
+    print(f"[meta1] danh mục kho: {len(cat.docs)} văn bản, {len(cat.tables)} bảng, "
+          f"{sum(1 for d in cat.docs.values() if not d['co_overlay'])} văn bản chưa có lớp phủ")
+    return cat
+
+
+
+def _meta_nums_ok(out: str, *ctx) -> tuple:
+    extra = _agent_nums(out) - set().union(*[_agent_nums(c) for c in ctx]) - set(_WHITELIST_NUMBERS)
+    extra -= {n for n in extra if re.fullmatch(r"[1-9]|1[0-9]", n)}           # số thứ tự ý / đoạn trích [n]
+    return (bool(out) and not extra), sorted(extra)[:5]
+
+
+def _meta_snip(c, n=600) -> str:
+    m = c.metadata or {}
+    lab = m.get("dieu") or m.get("chuong_hoac_muc") or ""
+    return (f"({lab}) " if lab else "") + " ".join((c.page_content or "").split())[:n]
+
+
+def _meta_doc_overview(cat, sf: str, question: str):
+    """(text, citations, used_llm) | None. Tổng quan MỘT văn bản có căn cứ: đoạn đại diện (theo chất lượng cấu trúc) +
+    đoạn truy xuất trong văn bản; 1 LLM (thay bước tổng hợp RAG); trích dẫn mức đoạn; mục lục chỉ khi cấu trúc tốt."""
+    d = cat.docs[sf]
+    good = d["chat_luong"]["tot"]
+    chunks = list(corpus_catalog.representative_chunks(cat, sf))
+    try:
+        for c in hybrid_search(question, k=4, metadata_filter={"source_file": sf}):
+            if all(c.page_content != x.page_content for x in chunks):
+                chunks.append(c)
+    except Exception as e:
+        print(f"⚠️  [meta2] truy xuất trong văn bản lỗi: {type(e).__name__}")
+    chunks = chunks[:10]
+    outline = ("Mục lục: " + "; ".join(d["chuong_muc"][:12])) if good else "(văn bản không có mục lục đủ tin cậy)"
+    ctx_chunks = "\n".join(f"[{i}] {_meta_snip(c)}" for i, c in enumerate(chunks, 1))
+    facts = f"{d['ten']} — {corpus_catalog.doc_facts(cat, sf)}"
+    try:
+        out = llm_factory.strip_think(str(llm.invoke(META_DOC_PROMPT.replace("{facts}", facts).replace("{outline}", outline)
+                                                     .replace("{chunks}", ctx_chunks).replace("{q}", question)).content or "")).strip()
+    except Exception as e:
+        print(f"⚠️  [meta2] tổng quan văn bản: lỗi LLM {type(e).__name__}")
+        out = ""
+    ok, extra = _meta_nums_ok(out, ctx_chunks, facts, outline, question)
+    if not ok:
+        _set_trace(meta_reject=extra or "rỗng")
+        if not good:
+            return None                                       # không đủ căn cứ → RAG thường
+        return corpus_catalog.render_doc(cat, sf), [cat.citation(sf)], False
+    text = f"**{d['ten']}**\n_{corpus_catalog.doc_facts(cat, sf)}_\n\n{out}"
+    if good:
+        text += "\n\n**Mục lục (lấy từ văn bản):**\n" + "\n".join(f"- {h}" for h in d["chuong_muc"]) + (
+            f"\n- … và {d['chuong_muc_them']} mục khác" if d["chuong_muc_them"] else "")
+    return text, format_citations([(c, None) for c in chunks]), True
+
+
+def _meta_respond(kind, why, text, cites, n_docs, used_llm, session_id, start_time, model_id_req):
+    print(f"[meta2] {kind}: ({why}) docs={n_docs} llm={used_llm}")
+    _set_trace(path=f"meta:{kind}", meta_why=why or None, meta_docs=n_docs, meta_llm=used_llm)
+    return jsonify(_build_ask_response(session_id, text, cites, (time.time() - start_time) * 1000,
+                                       reused=False, model_id=model_id_req))
+
+
+def _meta_execute(route: dict, question: str, session_id, start_time, model_id_req):
+    """[meta2] Router gắn nhãn catalog / capability → trả từ danh mục kho (bảng + văn bản), 0 LLM. Lỗi → None (RAG)."""
+    try:
+        cat = _meta_catalog()
+        if route["tool"] == "catalog":
+            text = corpus_catalog.render_catalog(cat)
+        else:
+            text = corpus_catalog.render_capability(cat, _meta_cfg().get("sample_questions"))
+    except Exception as e:
+        print(f"⚠️  [meta2] bỏ qua (lỗi {type(e).__name__}: {e}) -> RAG")
+        return None
+    return _meta_respond(route["tool"], f"router: {route.get('why') or ''}", text, [], 0, False,
+                         session_id, start_time, model_id_req)
+
+
+def _meta_doc_try(question: str, session_id, start_time, model_id_req):
+    """[meta2-Lai] Tổng quan MỘT văn bản do CODE quyết định (meta_route.doc_decision) — router không vạch ổn định ranh giới
+    "tổng quan cả văn bản ↔ hỏi nội dung" (V1 dev, docs/MEM_ket_qua_meta2_V1.md). None = luồng cũ (gồm tổng quan theo CHỦ ĐỀ)."""
+    try:
+        cat = _meta_catalog()
+        m = getattr(_warning_ctx, "mem", None)
+        st = (m or {}).get("state") or {}
+        sd = st.get("doc") if st.get("last_kind") == "doc" else None
+        sdn = str(sd["so_hieu"]).split("/")[0] if isinstance(sd, dict) and sd.get("so_hieu") else None
+        dec = meta_route.doc_decision(question, cat, sdn)
+        act, sfs = dec["action"], dec["docs"]
+        if act == "none":
+            return None
+        if act == "rag_part":
+            if sfs and cat.docs[sfs[0]].get("so_hieu"):
+                _warning_ctx.rag_doc_strict = cat.docs[sfs[0]]["so_hieu"]     # phần có thật → RAG trong văn bản đó
+            _set_trace(meta_part=sorted(f"{a} {b}" for a, b in dec["parts"]), meta_part_doc=sfs[0] if sfs else None)
+            return None
+        if act == "clarify_deictic":
+            return _meta_respond("doc:clarify", dec["why"], corpus_catalog.render_clarify_deictic(cat), [], 0, False,
+                                 session_id, start_time, model_id_req)
+        if act == "clarify_many":
+            if not str(dec["why"]).startswith("số hiệu"):         # [meta2-A] chỉ hỏi lại khi SỐ HIỆU trùng; tên khớp nhiều → RAG
+                return None
+            return _meta_respond("doc:clarify", dec["why"], corpus_catalog.render_clarify_many(cat, sfs, dec["why"]), [],
+                                 len(sfs), False, session_id, start_time, model_id_req)
+        if _meta_cfg().get("doc_overview") is not True:       # [meta2-A] tổng quan MỘT văn bản mặc định TẮT (held-out mới: FP ~11%, recall 1/10) → RAG
+            _set_trace(meta_doc_off=sfs[0])
+            return None
+        r = _meta_doc_overview(cat, sfs[0], question)
+        if r is None:
+            return None
+        text, cites, used_llm = r
+        return _meta_respond("doc", dec["why"], text, cites, 1, used_llm, session_id, start_time, model_id_req)
+    except Exception as e:
+        print(f"⚠️  [meta2] tổng quan văn bản: bỏ qua (lỗi {type(e).__name__}: {e}) -> RAG")
+        return None
 
 
 def _mem_mark_no_result():
@@ -5828,6 +6004,16 @@ def _ask_impl():
                     and _missing_keyword_column([route["table"]], normalize_vn(question))):
                 print(f"[L0b-P1] router chọn bảng '{route['table']}' nhưng bảng không có cột cho câu hỏi -> RAG")
                 route, _router_fb = {"tool": "rag", "table": None}, True
+            if route["tool"] in ("catalog", "capability"):   # [meta2] câu hỏi về chính trợ lý / kho → danh mục (0 LLM)
+                _r = _meta_execute(route, question, session_id, start_time, model_id_req)
+                if _r is not None:
+                    return _r
+            if route["tool"] in meta_route.META_TOOLS:
+                route = {"tool": "rag", "table": None}          # [meta2-Lai] nhãn overview của router KHÔNG dùng (V1 dev)
+            if _meta_enabled() and not _pre_table:              # [meta2-Lai] tổng quan MỘT văn bản: code quyết định (không áp cho câu bảng đã tính bằng code)
+                _r = _meta_doc_try(question, session_id, start_time, model_id_req)
+                if _r is not None:
+                    return _r
             if route["tool"] == "table":
                 _set_trace(path="table")                 
                 table = route["table"]

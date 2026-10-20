@@ -176,6 +176,8 @@ class Spec:
         self.unit_prefix: Optional[tuple] = None
         self.exclude_prefixes: list = []
         self.implicit_list = False       # "những phó giáo sư nào" (không có từ liệt kê rõ)
+        self.name_words: list = []       # "giảng viên TÊN Huy": từ (không dấu) phải có trong cột tên
+        self.name_disp: list = []        # dạng người dùng gõ (để nêu lại)
         self.reason = ""
 
     def add(self, cols, val):
@@ -244,6 +246,7 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
     if not words:
         return None
     T = _Toks(words)
+    words_orig = words
     toks = T.n
     if T.has(_DEICTIC_ACC):
         return None                                           # "trong số đó…": câu nối tiếp, không tự hiểu
@@ -341,6 +344,22 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
                     elif i >= 1 and not used[i - 1] and T.seq_at("trừ", i - 1):
                         spec.exclude_prefixes.append((g, p))
                         used[i] = used[i - 1] = True
+    # 2b) "tên <X>": X (1–3 từ chưa giải thích) là từ của cột tên (vd "giảng viên tên Huy")
+    if meta.name_cols:
+        for i in range(len(toks) - 1):
+            if toks[i] == "ten" and not used[i] and (not T.typed or T.d[i] == "tên") and not (i > 0 and toks[i - 1] == "ke"):
+                j = i + 1
+                words = []
+                while j < len(toks) and len(words) < 3 and not used[j] and not toks[j].isdigit() and \
+                        toks[j] not in _GRAMMAR and not T.seq_at("là", j) and not T.seq_at("có", j):
+                    words.append(toks[j])
+                    j += 1
+                if words:
+                    spec.name_words = words
+                    spec.name_disp = [words_orig[k] for k in range(i + 1, i + 1 + len(words))]
+                    for k in range(i, j):
+                        used[k] = True
+                break
     # 3) phép toán
     if T.has(_COUNT_ACC):
         spec.ops.add("count")
@@ -412,9 +431,15 @@ def _mask(df: pd.DataFrame, cond: Cond) -> pd.Series:
     return m
 
 
-def _apply_conds(df: pd.DataFrame, conds: list) -> pd.DataFrame:
+def _apply_conds(df: pd.DataFrame, conds: list, meta: Optional[Meta] = None, name_words=()) -> pd.DataFrame:
     for c in conds:
         df = df[_mask(df, c)]
+    if name_words and meta is not None and meta.name_cols:
+        nm = pd.Series(False, index=df.index)
+        for col in meta.name_cols[:1]:
+            toksets = df[col].astype(str).map(lambda v: set(_norm_q(v).split()))
+            nm |= toksets.map(lambda ts: all(w in ts for w in name_words))
+        df = df[nm]
     return df
 
 
@@ -457,12 +482,15 @@ def execute(df: pd.DataFrame, meta: Meta, spec: Spec, max_rows: int = DEFAULT_MA
     key = _entity_key(df, meta)
     ops = spec.ops
     scope = _scope_text(meta, df, spec.conds)
+    if spec.name_words:
+        nw = f"tên **{' '.join(spec.name_disp or spec.name_words)}**"
+        scope = f"{scope}, {nw}" if scope else nw
     # ---- xếp hạng theo nhóm: "khoa nào có nhiều … nhất"
     if ("rank_max" in ops or "rank_min" in ops) and not ({"count", "list"} & ops):
         g = spec.group_col or (meta.group_cols[0] if meta.group_cols else None)
         if g is None or g not in meta.facets:
             return None
-        d = _apply_conds(df, spec.conds)
+        d = _apply_conds(df, spec.conds, meta, spec.name_words)
         pool = None
         if spec.unit_prefix:
             pool = set(meta.prefix_values[spec.unit_prefix[0]][spec.unit_prefix[1]])
@@ -486,9 +514,9 @@ def execute(df: pd.DataFrame, meta: Meta, spec: Spec, max_rows: int = DEFAULT_MA
     # ---- đếm / liệt kê
     if not (ops & {"count", "list"}):
         return None
-    if "list" in ops and not spec.conds:
+    if "list" in ops and not spec.conds and not spec.name_words:
         return None                                               # liệt kê cả bảng -> không
-    d = _apply_conds(df, spec.conds)
+    d = _apply_conds(df, spec.conds, meta, spec.name_words)
     multi = [c for c in spec.conds if len(c.values) > 1]
     n_total = key.loc[d.index].nunique()
     out = []
@@ -498,7 +526,7 @@ def execute(df: pd.DataFrame, meta: Meta, spec: Spec, max_rows: int = DEFAULT_MA
         rest_scope = _scope_text(meta, df, base)
         lines = []
         for v in mc.values:
-            dv = _apply_conds(df, base + [Cond(mc.cols, [v])])
+            dv = _apply_conds(df, base + [Cond(mc.cols, [v])], meta, spec.name_words)
             lines.append(f"- {v}: **{key.loc[dv.index].nunique()}**")
         head = f"Số {noun}" + (f" ({rest_scope})" if rest_scope else "") + f" theo {_lc(_cond_label(meta, df, mc))}:"
         out.append(head + "\n" + "\n".join(lines))
@@ -542,7 +570,8 @@ def try_answer(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[st
     spec = parse(question, meta, abbreviations, extra_stopwords)
     if spec is None or not spec.ops:
         return None
-    if not spec.conds and not spec.unit_prefix and not ({"rank_max", "rank_min"} & spec.ops) and "count" not in spec.ops:
+    if not spec.conds and not spec.name_words and not spec.unit_prefix and not ({"rank_max", "rank_min"} & spec.ops) \
+            and "count" not in spec.ops:
         return None
     return execute(df, meta, spec, max_rows)
 

@@ -140,6 +140,14 @@ class FacetQueryTest(unittest.TestCase):
         # "trưởng phòng Phòng Tài vụ": chức vụ + đơn vị chồng nhau ở từ "phòng" -> không tự hiểu
         self.assertIsNone(ans("Danh sách trưởng phòng Phòng Tài vụ là ai"))
 
+    def test_name_word_filter(self):
+        r = ans("Có bao nhiêu nhân viên tên Long?")
+        self.assertIn("**1**", r["text"])
+        self.assertIn("tên **Long**", r["text"])
+        r = ans("Liệt kê các nhân viên tên Bình ở Phòng Kế hoạch")
+        self.assertIn("Trần Thị Bình", r["text"])
+        self.assertIsNone(ans("Nhân viên tên là gì?"))
+
     def test_new_table_needs_no_code_change(self):
         df = pd.DataFrame({"id": ["a", "b", "c", "d", "e", "f"],
                            "tenhang": ["Máy A", "Máy B", "Máy C", "Máy D", "Máy E", "Máy F"],

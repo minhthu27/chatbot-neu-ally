@@ -342,5 +342,22 @@
   },
   "personalization": {
     "enabled": true
+  },
+  "meta": {
+    "enable": true,
+    "_mo_ta": "[meta1] câu hỏi về chính kho/chatbot -> danh mục kho (corpus_catalog). Tắt: enable=false hoặc ab_off ['meta'].",
+    "overlay_path": "data/catalog/catalog_overlay.json",
+    "anchors_extra": [
+      "câu trả lời trước",
+      "câu vừa rồi",
+      "bạn vừa nói",
+      "ý trên"
+    ],
+    "sample_questions": [
+      "Điểm chuẩn ngành Kế toán năm 2025",
+      "QĐ 830 gồm những nội dung gì",
+      "Điều kiện xét học bổng khuyến khích học tập",
+      "Giới thiệu Khoa Thống kê"
+    ]
   }
 }

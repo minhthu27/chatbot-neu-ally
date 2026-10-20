@@ -138,7 +138,8 @@ cao / thấp hơn năm khác hoặc ngành khác → kind "rewrite" thành câu 
 Trả JSON: {"kind": "...", "question": "..."} với kind:
 - "rewrite": câu mới phụ thuộc ngữ cảnh → question = câu độc lập đã viết lại;
 - "about_previous_answer": người hỏi muốn tóm tắt / giải thích / làm rõ CHÍNH câu trả lời trước (vd "ý thứ 2 nghĩa là gì",
-  "tóm tắt lại", "ghi chú ở trên là sao") → question = yêu cầu đó viết rõ;
+  "tóm tắt lại", "ghi chú ở trên là sao") → question = yêu cầu đó viết rõ. CHỈ khi đối tượng là câu trả lời trước: câu có
+  đối tượng RIÊNG (chính trợ lý / hệ thống / kho dữ liệu, hoặc một tài liệu / chủ đề khác) là "standalone" dù có chữ "tóm tắt";
 - "clarify": không xác định được đang nói về cái gì → question = "";
 - "standalone": câu mới đã tự đủ nghĩa, không cần ngữ cảnh → question = câu mới.
 Ví dụ:
@@ -162,6 +163,8 @@ Lượt 1: hỏi "Học phí khóa 68 là bao nhiêu?". Câu mới: "Điểm chu
 → {"kind": "standalone", "question": "Điểm chuẩn ngành Luật năm 2025 là bao nhiêu?"}
 Lượt 1: hỏi "Quy định liêm chính học thuật" | văn bản: 1786/QĐ-ĐHKTQD. Câu mới: "còn quy chế công tác người học thì sao?"
 → {"kind": "standalone", "question": "Quy chế công tác người học quy định những gì?"}
+Lượt 1: hỏi "Kho dữ liệu của bạn có những tài liệu nào?". Câu mới: "tóm tắt những gì bạn có thể trả lời"
+→ {"kind": "standalone", "question": "Tóm tắt những gì trợ lý có thể trả lời"}
 Lượt 1: hỏi "Học phí khóa 68 là bao nhiêu?". Câu mới: "thế còn cái kia?"
 → {"kind": "clarify", "question": ""}
 
