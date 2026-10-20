@@ -32,11 +32,13 @@
     ],
     "categorical_filters": {
       "LoaiXetTuyen": {
-        "chuẩn": "Chuan",
-        "chuan": "Chuan",
-        "diem thi": "Chuan",
-        "điểm thi": "Chuan",
-        "thpt": "THPT",
+        "chuẩn": "Chuẩn",
+        "chuan": "Chuẩn",
+        "diem thi": "Chuẩn",
+        "điểm thi": "Chuẩn",
+        "thpt": "Chuẩn",
+        "thi tốt nghiệp": "Chuẩn",
+        "thi tot nghiep": "Chuẩn",
         "xtkh": "XTKH",
         "xét tuyển kết hợp": "XTKH",
         "xet tuyen ket hop": "XTKH"
@@ -48,7 +50,8 @@
     "entity_nouns": [
       "ngành",
       "chuyên ngành",
-      "ngành học"
+      "ngành học",
+      "chương trình"
     ],
     "comparison_defaults": {
       "group_column": "LoaiXetTuyen",
@@ -237,6 +240,16 @@
         "\\blinh vuc chuyen sau\\b",
         "\\bchuyen mon\\b",
         "\\blinh vuc nghien cuu\\b"
+      ],
+      "degree_year": [
+        "\\bnhan hoc vi\\b.*\\bnam\\b",
+        "\\bnam nhan hoc vi\\b",
+        "\\bhoc vi\\b.*\\bnam nao\\b"
+      ],
+      "academic_title_year": [
+        "\\bnhan hoc ham\\b.*\\bnam\\b",
+        "\\bnam nhan hoc ham\\b",
+        "\\bhoc ham\\b.*\\bnam nao\\b"
       ]
     },
     "field_sentences": {
@@ -314,6 +327,29 @@
         "degree",
         "Thạc sĩ"
       ]
+    ],
+    "value_abbreviations": {
+      "academic_title": {
+        "gs": "Giáo sư",
+        "pgs": "Phó giáo sư"
+      },
+      "degree": {
+        "ts": "Tiến sĩ",
+        "ths": "Thạc sĩ",
+        "tiến sỹ": "Tiến sĩ",
+        "thạc sỹ": "Thạc sĩ"
+      }
+    },
+    "list_columns": [
+      "position",
+      "department"
+    ],
+    "query_nouns": [
+      "giảng viên",
+      "cán bộ",
+      "người",
+      "nhân sự",
+      "thầy cô"
     ]
   }
 }

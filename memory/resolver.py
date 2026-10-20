@@ -52,7 +52,7 @@ def surface_signal(question: str, cfg: dict, env) -> bool:
     """Dấu hiệu bề mặt (KHÔNG cần matcher, < 1 ms) — dùng để quyết định có bỏ qua K2 với câu gốc hay không."""
     nq = norm_aligned(question)
     p = _patterns(cfg, env)
-    return bool(p["pronoun"].search(nq) or p["expand"].search(nq) or _has_ellipsis(nq, cfg, env, p, ql=question.lower()))
+    return bool(_pron(p, question, nq) or p["expand"].search(nq) or _has_ellipsis(nq, cfg, env, p, ql=question.lower()))
 
 
 def _entity_spans(nq, hits, env) -> list:
@@ -78,6 +78,24 @@ def _has_ellipsis(nq, cfg, env, p, hits=None, ql: str = None) -> bool:
     return len(_content_words(nq, p, _entity_spans(nq, hits, env) + ([short.span()] if short else []))) <= max_tail
 
 
+def _pron(p: dict, question: str, nq: str):
+    """[dinhtuyen-1] Như p["pronoun"].search(nq) nhưng bỏ qua khớp do VA CHẠM BỎ DẤU: nếu đoạn gốc người dùng có gõ dấu thì
+    cả danh từ lẫn chỉ định phải đúng cách viết có dấu của cấu hình (kho 43 văn bản: 0 lần đúng nghĩa / 28 lần sai nghĩa nếu
+    chỉ so dạng bỏ dấu, vd "có đỗ", "chỉ độ"). Đoạn không dấu: giữ hành vi cũ."""
+    if not p.get("diacritic_guard", True) or len(question) != len(nq):
+        return p["pronoun"].search(nq)
+    for m in p["pronoun"].finditer(nq):
+        ok = True
+        for grp, key in ((1, "pron_noun_forms"), (2, "pron_dem_forms")):
+            orig = unicodedata.normalize("NFC", question[m.start(grp):m.end(grp)].lower())
+            if any(ord(c) > 127 for c in orig) and orig not in p[key]:
+                ok = False
+                break
+        if ok:
+            return m
+    return None
+
+
 _PCACHE = {}
 
 
@@ -90,7 +108,12 @@ def _patterns(cfg: dict, env) -> dict:
     for t in env.tables():
         nouns |= set(env.entity_nouns(t))
     dem = _alt(fu.get("demonstratives") or [])
+    _nf = lambda ws: {unicodedata.normalize("NFC", w.strip().lower()) for w in ws if isinstance(w, str) and w.strip()}
     p = {
+        # [dinhtuyen-1] cách viết CÓ DẤU hợp lệ của danh từ / chỉ định: người dùng đã gõ dấu thì phải khớp ("có đỗ" ≠ "cô đó")
+        "pron_noun_forms": _nf(nouns),
+        "pron_dem_forms": _nf(fu.get("demonstratives") or []),
+        "diacritic_guard": (fu.get("diacritic_guard") is not False),
         "pronoun": re.compile(rf"\b({_alt(nouns)})\s+({dem})\b"),
         "expand": re.compile(rf"\b({_alt(fu.get('expand_phrases') or [])})\b"),
         "lead": re.compile(rf"^\s*({_alt(fu.get('ellipsis_leads') or [])})\b"),
@@ -205,7 +228,7 @@ def _doc_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p: 
         return None
     if not (((cfg or {}).get("doc_topic") or {}).get("enabled", True)):
         return None
-    pm = p["pronoun"].search(nq)
+    pm = _pron(p, question, nq)
     if pm and pm.group(1) in p["person_words"]:
         return None                                # "thầy ấy…" → quy tắc người
     if p["bare_person"].search(question.lower()):
@@ -237,7 +260,7 @@ def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float =
         return r
 
     # 1) Đại từ sau danh từ: "ngành đó", "thầy ấy", "người này"
-    m = p["pronoun"].search(nq)
+    m = _pron(p, question, nq)
     if m:
         noun_n = m.group(1)
         # [mem4] nhắc tới 1 người mà không xác định được là ai → hỏi lại; câu ĐÃ nêu tên người (matcher khớp bảng người)

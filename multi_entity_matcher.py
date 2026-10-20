@@ -52,6 +52,51 @@ def match_norm(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+# [s1fix 16/10] Dòng KHÔNG có khóa chính (48 giảng viên thiếu email) trước đây bị bỏ khỏi chỉ mục -> không tra được tên.
+# Gán khóa chính SUY RA từ tên (tất định, ổn định qua các lần nạp lại): "~ten:<match_norm(tên ở cột name_columns[0])>".
+# Cột khóa chính trong dữ liệu giữ nguyên (trống) -> không hiển thị email giả. Tắt theo bảng: registry "index_rows_without_pk": false.
+SYNTH_PK_PREFIX = "~ten:"
+
+
+def is_synth_pk(pk_val) -> bool:
+    return isinstance(pk_val, str) and pk_val.startswith(SYNTH_PK_PREFIX)
+
+
+def _blank_pk_mask(df: "pd.DataFrame", pk_col: str) -> "pd.Series":
+    s = df[pk_col]
+    return s.isna() | (s.astype(str).str.strip().isin(["", "nan", "None"]))
+
+
+def row_pk(row, cfg: dict) -> str:
+    """Khóa chính của 1 dòng: giá trị thật, hoặc khóa suy ra từ tên khi trống (xem SYNTH_PK_PREFIX)."""
+    pk_val = clean_cell(row.get(cfg["primary_key"]))
+    if pk_val or cfg.get("index_rows_without_pk", True) is False:
+        return pk_val
+    for col in cfg.get("name_columns") or []:
+        raw = row.get(col)
+        if isinstance(raw, str) and raw.strip():
+            k = match_norm(raw)
+            return SYNTH_PK_PREFIX + k if k else ""
+        break   # chỉ dùng cột tên đầu tiên (tên chính) để khóa không phụ thuộc thứ tự cột phụ
+    return ""
+
+
+def select_rows_by_pk(df: "pd.DataFrame", cfg: dict, pk_val) -> "pd.DataFrame":
+    """Mọi dòng của 1 khóa chính (thật hoặc suy ra). Dùng chung cho matcher.rows_by_pk và source_checksum."""
+    pk_col = cfg["primary_key"]
+    if df is None or pk_col not in df.columns:
+        return df.iloc[0:0] if df is not None else pd.DataFrame()
+    pk_val = str(pk_val).strip()
+    if is_synth_pk(pk_val):
+        names = (cfg.get("name_columns") or [None])[0]
+        if not names or names not in df.columns:
+            return df.iloc[0:0]
+        key = pk_val[len(SYNTH_PK_PREFIX):]
+        m = _blank_pk_mask(df, pk_col) & (df[names].fillna("").astype(str).map(match_norm) == key)
+        return df[m]
+    return df[df[pk_col].astype(str).str.strip() == pk_val]
+
+
 def name_key_variants(raw: str) -> set:
     """Các dạng khóa của 1 tên: chuẩn khớp; "&" -> "và"; "e-som" -> "e som" / "esom"."""
     base = match_norm(raw)
@@ -144,6 +189,16 @@ def _candidate_o_vi_tri_chinh(role_key: str, cand: str, q_words: list) -> bool:
     return False
 
 
+# [s1fix 16/10] Từ của câu hỏi cho các cơ chế chức vụ / đơn vị / alias: bỏ dấu câu dính ở HAI ĐẦU từ ("marketing?" ->
+# "marketing"; trước đây "Ai là Trưởng khoa của Khoa Marketing?" không khớp đơn vị "khoa marketing"). Dấu nối "-"/"–" đứng
+# riêng và dấu bên trong tên ("ke toan - kiem toan") giữ nguyên vì khóa đơn vị/chức vụ chứa chúng.
+_EDGE_PUNCT = "?!.,;:\"'“”‘’()[]{}…"
+
+
+def _q_words(q_norm: str) -> list:
+    return [w for w in (x.strip(_EDGE_PUNCT) for x in q_norm.split()) if w]
+
+
 def _contains_word(s: str, sub: str) -> bool:
     """[GĐ2-B1] True nếu 'sub' xuất hiện trong 's' như 1 CỤM TỪ nguyên vẹn
     (ranh giới từ bằng \b). Cả 's' và 'sub' PHẢI đã normalize (bỏ dấu,
@@ -156,6 +211,35 @@ def _contains_word(s: str, sub: str) -> bool:
     if not s or not sub:
         return False
     return re.search(r"\b" + re.escape(sub) + r"\b", s) is not None
+
+
+# [dinhtuyen-1] CHỐNG VA CHẠM BỎ DẤU ở khớp CHỨC VỤ / ĐƠN VỊ: khớp theo dạng bỏ dấu làm "công nhận" ≡ "công nhân" (ngạch
+# "Công nhân viên chức"), "hiệu trưởng" ≡ "hiệu trường"... Quy tắc chung: người dùng ĐÃ GÕ DẤU thì dấu phải khớp một cách viết có
+# thật trong dữ liệu; đoạn câu hoàn toàn không dấu thì vẫn khớp theo dạng bỏ dấu (không thể phân biệt). Cờ: matcher.diacritic_guard.
+def _nfc_lower(s: str) -> str:
+    return unicodedata.normalize("NFC", s or "").lower()
+
+
+def _has_marks(s: str) -> bool:
+    return any(ord(c) > 127 for c in s)
+
+
+def _diac_pairs(question: str):
+    """[(từ_bỏ_dấu, từ_gốc_chữ_thường)] cùng cách cắt với _q_words; None nếu không thẳng hàng (khi đó không áp bộ chặn)."""
+    nw = [x for x in (t.strip(_EDGE_PUNCT) for t in normalize_vn(question).split()) if x]
+    ow = [x for x in (t.strip(_EDGE_PUNCT) for t in _nfc_lower(question).split()) if x]
+    return list(zip(nw, ow)) if len(nw) == len(ow) else None
+
+
+def _diac_map(question: str) -> dict:
+    pairs = _diac_pairs(question)
+    if not pairs or not _matcher_cfg().get("diacritic_guard", True):
+        return {}
+    out = {}
+    for i in range(len(pairs)):
+        for j in range(i + 1, min(i + 8, len(pairs) + 1)):
+            out.setdefault(" ".join(w for w, _ in pairs[i:j]), " ".join(o for _, o in pairs[i:j]))
+    return out
 
 
 # [GĐ-B4] Khóa tên "yếu": 1 từ thuần chữ (vd ngành "Luật", "Marketing") dễ trùng một
@@ -235,6 +319,7 @@ class MultiEntityMatcher:
         self._truong_thanh_vien_pks: set = set()   # {(table, pk)} có position chứa "(truong thanh vien)"
 
         self._role_keys: list[str] = []
+        self._diac_forms: dict[str, set] = {}      # [dinhtuyen-1] cụm bỏ dấu -> {cách viết có dấu có thật}
         self._name_aliases: dict = {}              # [G2b] (table, pk) -> [bí danh đã nhận]
         self._load_all()
 
@@ -262,7 +347,7 @@ class MultiEntityMatcher:
             alias_cands: dict = {}                 # [G2b] bí danh tự sinh -> {pk}
 
             for _, row in df.iterrows():
-                pk_val = clean_cell(row.get(pk_col))
+                pk_val = row_pk(row, cfg)            # [s1fix] khóa suy ra khi trống khóa chính
                 if not pk_val:
                     continue
                 for col in name_cols:
@@ -273,9 +358,10 @@ class MultiEntityMatcher:
                         self._lookup.setdefault(key, []).append((table_name, pk_val))
                     for al in auto_alias_candidates(raw):
                         alias_cands.setdefault(al, set()).add(pk_val)
-                # cho phép tra cứu thẳng bằng khóa chính (mã ngành, email...)
-                pk_key = match_norm(pk_val)
-                self._lookup.setdefault(pk_key, []).append((table_name, pk_val))
+                # cho phép tra cứu thẳng bằng khóa chính (mã ngành, email...) — khóa suy ra thì không (đã có tên)
+                if not is_synth_pk(pk_val):
+                    pk_key = match_norm(pk_val)
+                    self._lookup.setdefault(pk_key, []).append((table_name, pk_val))
 
                 # role_columns: chức vụ/học hàm - dùng cho câu hỏi KHÔNG nêu tên
                 # (vd "Giám đốc Đại học là ai", không phải "X giữ chức vụ gì").
@@ -290,6 +376,7 @@ class MultiEntityMatcher:
                         continue
                     key = normalize_vn(raw)
                     if key:
+                        self._register_forms(raw)
                         self._role_lookup.setdefault(key, []).append((table_name, pk_val))
 
                         # [GĐ2-B1-v3] Áp alias cho cột này (nếu có). Alias CHỈ áp
@@ -327,9 +414,16 @@ class MultiEntityMatcher:
                         continue
                     key = normalize_vn(raw)
                     if key:
+                        self._register_forms(raw)
                         self._group_lookup.setdefault(key, []).append((table_name, pk_val))
 
             self._add_aliases(table_name, cfg, alias_cands)
+            try:                                   # [s1fix] ánh xạ categorical_filters tới giá trị không có thật -> cảnh báo
+                from table_readiness import categorical_filter_warnings
+                for w in categorical_filter_warnings(cfg, df):
+                    print(f"⚠️  [matcher] bảng '{table_name}': {w}", file=sys.stderr)
+            except Exception:
+                pass
 
         # mỗi khóa chỉ giữ 1 lần mỗi (bảng, pk) — tên giống nhau qua nhiều năm/nhiều dòng
         self._lookup = {k: list(dict.fromkeys(v)) for k, v in self._lookup.items()}
@@ -340,6 +434,22 @@ class MultiEntityMatcher:
         self._role_keys = list(self._role_lookup.keys())
         self._group_keys = list(self._group_lookup.keys())
         self._alias_keys = sorted(self._alias_lookup.keys(), key=len, reverse=True)
+
+    def _register_forms(self, raw: str):
+        """[dinhtuyen-1] Cách viết CÓ DẤU thật của mọi cụm 1–6 từ liền nhau trong giá trị chức vụ/đơn vị."""
+        ow = [x for x in (t.strip(_EDGE_PUNCT) for t in _nfc_lower(raw).split()) if x]
+        nw = [normalize_vn(w) for w in ow]
+        for i in range(len(ow)):
+            for j in range(i + 1, min(i + 7, len(ow) + 1)):
+                self._diac_forms.setdefault(" ".join(nw[i:j]), set()).add(" ".join(ow[i:j]))
+
+    def _diac_ok(self, cand: str, dmap: dict) -> bool:
+        """Cụm bỏ dấu `cand` (từ câu hỏi) có được chấp nhận không: không dấu → có; có dấu → phải là cách viết có thật."""
+        orig = dmap.get(cand) if dmap else None
+        if orig is None or not _has_marks(orig):
+            return True
+        forms = self._diac_forms.get(cand)
+        return True if not forms else orig in forms
 
     def _add_aliases(self, table_name: str, cfg: dict, alias_cands: dict):
         """[G2b] Bí danh: (1) registry `entity_aliases` {khóa_chính: [bí danh]} admin khai — luôn nhận;
@@ -442,7 +552,7 @@ class MultiEntityMatcher:
         đã lưu từ lượt hỏi trước, không qua match() lại."""
         cfg = self.registry[table]
         df = self._tables[table]
-        matched = df[df[cfg["primary_key"]].astype(str).str.strip() == pk_val].copy()
+        matched = select_rows_by_pk(df, cfg, pk_val).copy()   # [s1fix] gồm cả khóa suy ra "~ten:"
         drop_cols = list(cfg.get("pii_columns", [])) + list(cfg.get("hidden_columns", []))
         matched = matched.drop(columns=[c for c in drop_cols if c in matched.columns])
         return matched
@@ -456,6 +566,7 @@ class MultiEntityMatcher:
     def match(self, question: str) -> list[TableMatch]:
         q_norm = normalize_vn(question)
         q_key = match_norm(question)                 # [G2b] khớp tên trên dạng bỏ dấu câu
+        dmap = _diac_map(question)                   # [dinhtuyen-1]
         hits: list[TableMatch] = []
         seen = set()
 
@@ -552,7 +663,7 @@ class MultiEntityMatcher:
         is_group_question = any(kw in q_norm for kw in GROUP_INTENT_KEYWORDS)
 
         if not hits and is_group_question and self._group_keys:
-            words = q_norm.split()
+            words = _q_words(q_norm)
             group_candidates = sorted(
                 {" ".join(words[i:j]) for i in range(len(words))
                  for j in range(i + 2, min(i + 7, len(words) + 1))},
@@ -560,7 +671,7 @@ class MultiEntityMatcher:
             )
             matched_group_cand = ""
             for cand in group_candidates:
-                if len(cand) < 6:
+                if len(cand) < 6 or not self._diac_ok(cand, dmap):
                     continue
                 for group_key in self._group_keys:
                     if _contains_word(group_key, cand):
@@ -581,12 +692,12 @@ class MultiEntityMatcher:
             if hits:
                 best_role_cand = ""
                 for cand in group_candidates:
-                    if len(cand) < 6 or len(cand) <= len(matched_group_cand):
+                    if len(cand) < 6 or len(cand) <= len(matched_group_cand) or not self._diac_ok(cand, dmap):
                         continue
                     for role_key in self._role_keys:
                         if not _contains_word(role_key, cand):
                             continue
-                        if not _candidate_o_vi_tri_chinh(role_key, cand, q_norm.split()):
+                        if not _candidate_o_vi_tri_chinh(role_key, cand, _q_words(q_norm)):
                             continue
                         best_role_cand = cand
                         break
@@ -598,7 +709,7 @@ class MultiEntityMatcher:
                     for role_key in self._role_keys:
                         if not _contains_word(role_key, best_role_cand):
                             continue
-                        if not _candidate_o_vi_tri_chinh(role_key, best_role_cand, q_norm.split()):
+                        if not _candidate_o_vi_tri_chinh(role_key, best_role_cand, _q_words(q_norm)):
                             continue
                         role_pks.update(self._role_lookup[role_key])
                     refined = [h for h in hits if (h.table, h.pk) in role_pks]
@@ -631,7 +742,7 @@ class MultiEntityMatcher:
             return False
 
         if not hits and self._group_keys and self._role_keys:
-            words = q_norm.split()
+            words = _q_words(q_norm)
             all_candidates = sorted(
                 {" ".join(words[i:j]) for i in range(len(words))
                  for j in range(i + 2, min(i + 7, len(words) + 1))},
@@ -639,7 +750,7 @@ class MultiEntityMatcher:
             )
             dept_pks = set()
             for cand in all_candidates:  # đã sắp XẾP GIẢM DẦN theo độ dài
-                if len(cand) < 6 or _la_tu_dau_chung_khong_phan_biet(cand.split()):
+                if len(cand) < 6 or _la_tu_dau_chung_khong_phan_biet(cand.split()) or not self._diac_ok(cand, dmap):
                     continue
                 found = False
                 for group_key in self._group_keys:
@@ -651,14 +762,21 @@ class MultiEntityMatcher:
                             # kiểu "thông tin" khớp nhầm nhiều đơn vị khác nhau
 
             role_pks = set()
+            _mcfg = _matcher_cfg()
+            _extra_generic = {normalize_vn(x) for x in (_mcfg.get("generic_roles") or []) if isinstance(x, str)}
             for cand in all_candidates:
-                if len(cand) < 8 or _la_tu_dau_chung_khong_phan_biet(cand.split()):
+                if len(cand) < 8 or _la_tu_dau_chung_khong_phan_biet(cand.split()) or not self._diac_ok(cand, dmap):
+                    continue
+                # [s1fix 16/10] Cụm chức vụ QUÁ CHUNG ("giảng viên", "giảng viên chính" — ngạch của ~700 người) không phải bằng
+                # chứng chức vụ: trước đây "Giảng viên nào nghiên cứu về X" giao "giảng viên" với đơn vị "Trung tâm Nghiên cứu…"
+                # (khớp chữ "nghiên cứu") -> trả 2 lãnh đạo trung tâm. Cùng bộ cụm chung với nhánh chức vụ đơn lẻ (FIX-1b).
+                if _is_generic_role_phrase(cand, _extra_generic):
                     continue
                 found = False
                 for role_key in self._role_keys:
                     if not _contains_word(role_key, cand):
                         continue
-                    if not _candidate_o_vi_tri_chinh(role_key, cand, q_norm.split()):
+                    if not _candidate_o_vi_tri_chinh(role_key, cand, _q_words(q_norm)):
                         continue
                     role_pks.update(self._role_lookup[role_key])
                     found = True
@@ -678,7 +796,7 @@ class MultiEntityMatcher:
         single_role_cand = ""
         blocked_generic_role = False
         if not hits and self._role_keys:
-            words = q_norm.split()
+            words = _q_words(q_norm)
             # [GĐ2-B1] min 2 từ (thay 3) — để match được role 2 từ (vd "hiệu trưởng").
             # An toàn nhờ word boundary: chỉ match nếu cụm là từ nguyên vẹn trong role_key.
             role_candidates = [" ".join(words[i:j]) for i in range(len(words))
@@ -686,14 +804,14 @@ class MultiEntityMatcher:
             role_candidates.sort(key=len, reverse=True)  # ưu tiên cụm dài, cụ thể hơn trước
             seen_role = set()
             for cand in role_candidates:
-                if len(cand) < 8:
+                if len(cand) < 8 or not self._diac_ok(cand, dmap):
                     continue
                 for role_key in self._role_keys:
                     if not _contains_word(role_key, cand):
                         continue
                     # [GĐ2-B1-v4] Chỉ match khi candidate ở vị trí chính
                     # (đầu / sau '-' / sau 'pho' nếu câu hỏi có 'pho').
-                    if not _candidate_o_vi_tri_chinh(role_key, cand, q_norm.split()):
+                    if not _candidate_o_vi_tri_chinh(role_key, cand, _q_words(q_norm)):
                         continue
                     for table, pk_val in self._role_lookup[role_key]:
                         sig = (table, pk_val)
@@ -723,7 +841,7 @@ class MultiEntityMatcher:
         # - Câu hỏi CÓ "trường X" / "trường thành viên" → giữ match gốc.
         # [GĐ2-B1-v3fix] Loại Phó nếu câu hỏi KHÔNG có "pho" (word).
         # Áp cho MỌI nhánh (kể cả có "trường X" hoặc "trường thành viên").
-        q_words = q_norm.split()
+        q_words = _q_words(q_norm)
 
         # [FIX-V2] Có NAME-MATCH cụ thể (hit sinh từ tên/khóa chính, ten_khop KHÔNG
         # bắt đầu bằng "[") trên bảng có role_columns -> người dùng hỏi ĐÍCH DANH 1 tên
@@ -749,7 +867,7 @@ class MultiEntityMatcher:
             # 2. Áp alias (chỉ cho những candidate còn lại)
             if self._alias_lookup:
                 seen_sig = {(h.table, h.pk) for h in hits}
-                words = q_norm.split()
+                words = _q_words(q_norm)
                 alias_candidates = [" ".join(words[i:j]) for i in range(len(words))
                                     for j in range(i + 2, min(i + 7, len(words) + 1))]
                 alias_candidates.sort(key=len, reverse=True)
@@ -762,7 +880,7 @@ class MultiEntityMatcher:
                         idx = alias_key.find(cand)
                         prefix_words = alias_key[:idx].split()
                         if (prefix_words and prefix_words[-1] == "pho"
-                                and "pho" not in q_norm.split()):
+                                and "pho" not in _q_words(q_norm)):
                             continue
                         for table, pk_val in self._alias_lookup[alias_key]:
                             sig = (table, pk_val)

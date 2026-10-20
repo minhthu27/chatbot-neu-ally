@@ -47,8 +47,16 @@ _THRESH_RE = re.compile(
 _OPS_STOPWORDS = set(DEFAULT_WEAK_KEY_STOPWORDS) | set(
     "nao co cao thap nhat hon lon nho nhieu it so sanh chenh lech trung binh bao may "
     "theo trong nhom tat ca cac giua hai 2 ca deu dat tren duoi tu tro len xuong muc "
-    "nguoi bang khi luc dung dau toi thieu khong qua tong so luong dem tang giam".split())
+    "nguoi bang khi luc dung dau toi thieu khong qua tong so luong dem tang giam thuoc ve".split())
 DEFAULT_MAX_COMPARE_ENTITIES = 6
+# [dinhtuyen-T1] xu hướng nhiều năm của 1 thực thể ("biến động thế nào từ 2022 đến 2026")
+TREND_KW = ("bien dong", "xu huong", "dien bien", "thay doi", "qua cac nam", "qua tung nam", "nhung nam gan day",
+            "may nam gan day", "cac nam gan day", "vi sao", "tai sao", "nam nao cao nhat", "nam nao thap nhat")
+_TREND_OK = set("bien dong xu huong dien thay doi qua nam gan day vi sao tai han den toi".split())
+
+
+def has_trend_intent(question: str) -> bool:
+    return _has_any(_norm_q(question), TREND_KW)
 
 
 def _norm_q(question: str) -> str:
@@ -265,7 +273,9 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
     if gcol:   # tiền tố chung của giá trị nhóm (vd "xtkh" của XTKH1..6)
         gnorm = [normalize_vn(str(v)) for v in df_full[gcol].dropna().unique()]
         alias_tokens |= {w for w in q.split() if len(w) >= 3 and any(g.startswith(w) for g in gnorm)}
-    if not _leftover_ok(q, cfg, vocab or set(), ent_tokens | label_tokens | noun_tokens | alias_tokens,
+    is_trendw = _has_any(q, TREND_KW)
+    if not _leftover_ok(q, cfg, vocab or set(),
+                        ent_tokens | label_tokens | noun_tokens | alias_tokens | (_TREND_OK if is_trendw else set()),
                         extra_stopwords):
         return None
 
@@ -337,6 +347,13 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
     if n_ent == 1 and has_year and len(set(years)) == 2 and (is_cmp or is_trend) and not (is_max or is_min):
         r = _compare_years(df_full, cfg, q, entity_pks[0], measures, numeric, sorted(set(years)), group_vals, comp,
                            name_col, pk, gcol, year_col, labels, notes, finish, extra_stopwords)
+        if r is not None:
+            return r
+
+    # ---------------- (1c) [dinhtuyen-T1] 1 thực thể, xu hướng nhiều năm ----------------
+    if n_ent == 1 and has_year and is_trendw and len(set(years)) >= 2 and not (is_max or is_min):
+        r = _trend_years(df_full, cfg, q, entity_pks[0], measures, numeric, sorted(set(years)), group_vals, comp,
+                         name_col, pk, gcol, year_col, labels, notes, finish, extra_stopwords)
         if r is not None:
             return r
 
@@ -501,6 +518,73 @@ def _compare_years(df_full, cfg, q, pk_val, measures, numeric, years, group_vals
             hi, lo = (y2, y1) if v2 > v1 else (y1, y2)
             text += f"\n\nNăm {hi} **cao hơn** năm {lo} **{_fmt(diff)}**; từ {y1} sang {y2} {'tăng' if v2 > v1 else 'giảm'}."
     return finish("compare_years", text)
+
+
+def _trend_years(df_full, cfg, q, pk_val, measures, numeric, years, group_vals, comp, name_col, pk, gcol, year_col,
+                 labels, notes, finish, extra_stopwords=None):
+    """[dinhtuyen-T1] 1 thực thể × nhiều năm: bảng giá trị từng năm (code), điểm đầu-cuối, năm cao/thấp nhất.
+    Năm có cột "không so trực tiếp được" (vd điểm nhân hệ số) được nêu giá trị + ghi chú và KHÔNG vào phép so.
+    Năm không có dữ liệu → nêu rõ. Mỗi năm phải còn ≤ 1 dòng sau khi lọc phương thức, nếu không → None (agent)."""
+    if not measures:
+        dm = _default_measure(comp, numeric)
+        if not dm or _has_unknown_phrase(q, df_full, cfg, extra_stopwords):
+            return None
+        measures = [dm]
+    if len(measures) != 1:
+        return None
+    meas = measures[0]
+    d = df_full[df_full[pk].astype(str) == str(pk_val)]
+    d = d[d[year_col].astype("Int64").isin(years)]
+    if gcol:
+        if group_vals:
+            if len(group_vals) != 1:
+                return None
+            d = d[d[gcol].astype(str) == str(group_vals[0])]
+        elif comp.get("default_group_value") is not None:
+            d = d[d[gcol].astype(str) == str(comp["default_group_value"])]
+            if comp.get("default_group_note"):
+                notes.append(comp["default_group_note"])
+    d = d.dropna(subset=[meas])
+    if d.empty:
+        return None
+    per = {int(y): d[d[year_col].astype("Int64") == y] for y in years}
+    if any(len(x) > 1 for x in per.values()):
+        return None
+    have = [y for y in years if len(per[y]) == 1]
+    missing = [y for y in years if y not in have]
+    if len(have) < 2:
+        return None
+    excl = [c for c in (comp.get("cross_entity_exclude_nonnull") or []) if c in d.columns]
+    rows, comparable = [], []
+    for y in have:
+        r = per[y].iloc[0]
+        mk = [str(r[c]) for c in excl if not _is_empty(r[c])]
+        rows.append((y, float(r[meas]), mk))
+        if not mk:
+            comparable.append((y, float(r[meas])))
+    name = str(per[have[0]].iloc[0][name_col])
+    noun = (cfg.get("entity_nouns") or [""])[0]
+    lab = _label(labels, meas)
+    grp = f" ({_label(labels, gcol).lower()} {per[have[0]].iloc[0][gcol]})" if gcol else ""
+    head = f"{lab} của {noun} **{name}**{grp} qua các năm {have[0]}–{have[-1]}:"
+    table = ["| Năm | " + lab + " | Ghi chú |", "|---|---|---|"] + [
+        f"| {y} | {_fmt(v)} | {'; '.join(mk)} |" for y, v, mk in rows]
+    parts = [head + "\n\n" + "\n".join(table)]
+    if missing:
+        parts.append(f"Không có dữ liệu năm {_fmt_list(missing)}.")
+    marked = [y for y, _v, mk in rows if mk]
+    if marked:
+        parts.append(f"Năm {_fmt_list(marked)} là {_label(labels, meas).lower()} **đã nhân hệ số** ("
+                     + "; ".join(sorted({m for _y, _v, mk in rows for m in mk}))
+                     + "), nên **không so trực tiếp** với các năm còn lại.")
+    if len(comparable) >= 2:
+        (ya, va), (yb, vb) = comparable[0], comparable[-1]
+        hi = max(comparable, key=lambda x: x[1]); lo = min(comparable, key=lambda x: x[1])
+        diff = round(vb - va, 4)
+        trend = ("không đổi" if diff == 0 else f"{'tăng' if diff > 0 else 'giảm'} {_fmt(abs(diff))}")
+        parts.append(f"Trong các năm so được: từ {ya} đến {yb} {trend}; cao nhất năm {hi[0]} ({_fmt(hi[1])}), "
+                     f"thấp nhất năm {lo[0]} ({_fmt(lo[1])}).")
+    return finish("trend_years", "\n\n".join(parts))
 
 
 def _extreme(d, cfg, meas, target, is_max, years, gcol, group_vals, name_col, year_col,
