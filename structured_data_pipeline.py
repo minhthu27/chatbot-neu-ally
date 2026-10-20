@@ -199,6 +199,7 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
     print(f"=== Kết quả phân nhóm: {so_moi} dữ liệu mới | {so_trung} trùng lặp (bỏ qua) | "
           f"{so_doi} thay đổi ===")
 
+    canh_bao_he_thong = None
     thay_doi_out = []
     for i, item in enumerate(nhom["thay_doi"]):
         thay_doi_out.append({
@@ -225,6 +226,9 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
             canh_bao_cheo_out.append(cb2)
         print(f"→ {len(canh_bao_cheo_out)} cảnh báo chéo với RAG." if canh_bao_cheo_out
               else "→ Không có cảnh báo chéo với RAG.")
+        canh_bao_he_thong = scd.tom_tat_loi_llm()
+        if canh_bao_he_thong:
+            print(f"⚠️  {canh_bao_he_thong}")
     elif bang_moi:
         # Bảng THẬT SỰ mới - chưa có has_related_text_corpus/name_columns
         # (đó chính là điều form khai báo metadata trên UI sẽ hỏi Admin) nên
@@ -259,11 +263,13 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
         "so_trung_lap": so_trung,
         "thay_doi": thay_doi_out,
         "canh_bao_cheo": canh_bao_cheo_out,
+        "canh_bao_he_thong": canh_bao_he_thong,
     }
 
 
 def phan_tich_cheo_rag_moi_web(table_name: str, staging_token: str, name_columns: list,
-                                role_columns: list = None, group_columns: list = None) -> dict:
+                                role_columns: list = None, group_columns: list = None,
+                                column_labels: dict = None) -> dict:
     """Đối chiếu chéo với RAG cho 1 bảng THẬT SỰ MỚI, dùng NGAY thông tin
     Admin vừa khai ở form metadata (cột 'tên đối tượng') - KHÔNG cần chờ
     tới lần cập nhật thứ 2 mới bắt được mâu thuẫn với văn bản (registry
@@ -273,10 +279,11 @@ def phan_tich_cheo_rag_moi_web(table_name: str, staging_token: str, name_columns
         return {"error": f"Không tìm thấy file hàng đợi '{staging_token}'."}
     if not name_columns:
         return {"error": "Cần chọn ít nhất 1 cột 'tên đối tượng' để đối chiếu chéo."}
-    df = pd.read_csv(staging_path)
+    df = scd.doc_staging_df(staging_path)
     cfg_tam = {
         "has_related_text_corpus": True, "name_columns": name_columns,
         "role_columns": role_columns or [], "group_columns": group_columns or [],
+        "column_labels": column_labels or {},   # [vabang] cần nhãn cột để map thuộc tính văn bản -> cột
         "primary_key": name_columns[0],  # chỉ dùng để ghi nhận khoa_dong trong cảnh báo, không ảnh hưởng gì khác
     }
     rows = df.to_dict("records")
@@ -289,7 +296,10 @@ def phan_tich_cheo_rag_moi_web(table_name: str, staging_token: str, name_columns
         cb2["khoa_dong"] = _key_to_jsonable(cb["khoa_dong"])
         canh_bao_out.append(cb2)
     print(f"→ {len(canh_bao_out)} cảnh báo chéo với RAG." if canh_bao_out else "→ Không có cảnh báo chéo với RAG.")
-    return {"ok": True, "canh_bao_cheo": canh_bao_out}
+    loi_llm = scd.tom_tat_loi_llm()
+    if loi_llm:
+        print(f"⚠️  {loi_llm}")
+    return {"ok": True, "canh_bao_cheo": canh_bao_out, "canh_bao_he_thong": loi_llm}
 
 
 def ap_dung_quyet_dinh_upload_web(table_name: str, decisions: dict) -> dict:
@@ -319,7 +329,10 @@ def ap_dung_quyet_dinh_upload_web(table_name: str, decisions: dict) -> dict:
 
     registry = scd.load_registry()
     bang_moi = table_name not in registry
-    df = pd.read_csv(staging_path)  # đã tiền xử lý sẵn từ lúc analyze-web
+    # [vabang] đọc lại KHÔNG làm mất số 0 đầu; dtype theo registry (bảng có sẵn) hoặc metadata Admin vừa khai (bảng mới)
+    _dt = (registry.get(table_name, {}).get("column_dtypes") if not bang_moi
+           else (decisions.get("metadata") or {}).get("column_dtypes")) or {}
+    df = scd.doc_staging_df(staging_path, _dt)  # đã tiền xử lý sẵn từ lúc analyze-web
     key_cols_effective = key_cols if len(key_cols) > 1 else key_cols[0]
     prod_df = pd.DataFrame() if bang_moi else scd.load_table_df(table_name, registry)
 
@@ -1049,7 +1062,7 @@ def main():
                   file=sys.stderr)
             sys.exit(1)
         table_name, staging_token = sys.argv[2], sys.argv[3]
-        name_cols, role_cols, group_cols, out_path = [], [], [], None
+        name_cols, role_cols, group_cols, out_path, labels = [], [], [], None, {}
         i = 4
         while i < len(sys.argv):
             if sys.argv[i].startswith("--name-cols="):
@@ -1058,11 +1071,13 @@ def main():
                 role_cols = sys.argv[i].split("=", 1)[1].split(","); i += 1
             elif sys.argv[i].startswith("--group-cols="):
                 group_cols = sys.argv[i].split("=", 1)[1].split(","); i += 1
+            elif sys.argv[i].startswith("--labels-json="):
+                labels = json.loads(sys.argv[i].split("=", 1)[1] or "{}"); i += 1
             elif sys.argv[i] == "--out" and i + 1 < len(sys.argv):
                 out_path = sys.argv[i + 1]; i += 2
             else:
                 i += 1
-        result = phan_tich_cheo_rag_moi_web(table_name, staging_token, name_cols, role_cols, group_cols)
+        result = phan_tich_cheo_rag_moi_web(table_name, staging_token, name_cols, role_cols, group_cols, labels)
         text = json.dumps(result, ensure_ascii=False, indent=2)
         if out_path:
             Path(out_path).write_text(text, encoding="utf-8")

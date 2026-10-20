@@ -96,6 +96,32 @@ def load_table_df(table_name: str, registry: Optional[dict] = None) -> pd.DataFr
                        keep_default_na=False, na_values=[""])
 
 
+def doc_staging_df(path, dtype_map: Optional[dict] = None) -> pd.DataFrame:
+    """[vabang 20/10] Đọc lại file hàng đợi (staging) KHÔNG làm mất số 0 đầu.
+    pd.read_csv mặc định đổi '0912345678' thành số 912345678; file staging đã được tiền xử lý
+    đúng lúc phân tích nên ở đây chỉ cần đọc lại cho trung thực:
+    - cột khai trong dtype_map (string/int/float/bool): ép đúng như production;
+    - cột còn lại: đọc chuỗi, chỉ đổi sang số khi MỌI giá trị là số và không giá trị nào có số 0 đầu."""
+    raw = pd.read_csv(path, dtype=str, keep_default_na=False, na_values=[""])
+    df = raw.copy()
+    dtype_map = dtype_map or {}
+    for col in df.columns:
+        if col in dtype_map:
+            continue
+        vals = df[col].dropna()
+        if vals.empty:
+            continue
+        if vals.str.match(r"^0\d+").any():
+            continue                      # có số 0 đầu -> giữ chuỗi
+        try:
+            df[col] = pd.to_numeric(df[col])
+        except (ValueError, TypeError):
+            pass
+    if dtype_map:
+        df = _apply_dtype_overrides(df, {c: t for c, t in dtype_map.items() if c in df.columns})
+    return df
+
+
 def save_table_df(table_name: str, df: pd.DataFrame, registry: Optional[dict] = None):
     """Ghi đè bảng production - LUÔN backup bản cũ trước (kèm timestamp) để
     có đường lùi nếu ghi sai, vì đây là dữ liệu cấu trúc THẬT đang phục vụ
@@ -591,6 +617,34 @@ def _extract_json_array(raw_text: str) -> list:
     return []
 
 
+# [vabang 20/10] Lỗi LLM ở bước đối chiếu chéo KHÔNG được nuốt im lặng: gom lại để báo ra giao diện
+# (trước đây lỗi 'length limit reached' vẫn cho ra "Không có cảnh báo chéo" -> báo sai là sạch).
+LLM_LOI_GAN_NHAT: list = []
+DA_MAP_GAN_NHAT: list = []        # số thuộc tính map được về cột (chỉ báo thiếu nhãn khi KHÔNG map được cái nào)
+KHONG_MAP_GAN_NHAT: list = []     # thuộc tính LLM trích được nhưng không map về cột nào (thiếu nhãn cột)
+_TRICH_XUAT_MAX_TOKENS = 2048
+
+
+def reset_loi_llm():
+    LLM_LOI_GAN_NHAT.clear()
+    KHONG_MAP_GAN_NHAT.clear()
+    DA_MAP_GAN_NHAT.clear()
+
+
+def tom_tat_loi_llm() -> Optional[str]:
+    """None nếu không có lỗi; ngược lại một câu cho admin."""
+    if not LLM_LOI_GAN_NHAT:
+        if KHONG_MAP_GAN_NHAT and not DA_MAP_GAN_NHAT:
+            vd = ", ".join(sorted(set(KHONG_MAP_GAN_NHAT))[:4])
+            return (f"Văn bản có nhắc tới thuộc tính ({vd}…) nhưng không khớp nhãn cột nào của bảng "
+                    "(chưa khai nhãn tiếng Việt cho cột?), nên chưa so sánh được — khai nhãn cột rồi kiểm tra chéo lại.")
+        return None
+    ds = LLM_LOI_GAN_NHAT
+    vd = ds[0]["loi"][:160]
+    return (f"Đối chiếu chéo với văn bản chưa đầy đủ: {len(ds)} lần gọi LLM bị lỗi "
+            f"(ví dụ: {vd}). Kết quả 'không có cảnh báo' có thể chưa đúng — hãy chạy lại bước kiểm tra chéo.")
+
+
 def _goi_llm_trich_xuat(ten_thuc_the: str, van_ban: str) -> list:
     """Gọi LLM trích (thuộc tính, giá trị). Dùng LẠI client LLM đã cấu hình
     trong conflict_detection.py (KHÔNG tự tạo client/config riêng ở đây -
@@ -602,6 +656,7 @@ def _goi_llm_trich_xuat(ten_thuc_the: str, van_ban: str) -> list:
         return _extract_json_array(raw)
     except Exception as e:
         print(f"    [!] Lỗi khi LLM trích xuất đối chiếu cấu trúc: {e}")
+        LLM_LOI_GAN_NHAT.append({"thuc_the": ten_thuc_the, "loi": str(e)})
         return []
 
 
@@ -613,8 +668,13 @@ def _call_llm_raw_for_extract(prompt: str) -> str:
             model=cd.CONFLICT_LLM_MODEL,
             messages=[{"role": "user", "content": prompt}],
             temperature=0, response_format={"type": "json_object"},
+            max_tokens=_TRICH_XUAT_MAX_TOKENS,
         )
         return response.choices[0].message.content
+    try:    # [vabang] trần mặc định của vai 'conflict' (512) quá thấp cho danh sách trích xuất -> nâng riêng cho bước này
+        llm_client = llm_client.bind(max_tokens=_TRICH_XUAT_MAX_TOKENS)
+    except Exception:
+        pass
     response = llm_client.invoke([{"role": "user", "content": prompt}])
     return response.content
 
@@ -688,6 +748,7 @@ def doi_chieu_dong_bang_voi_rag(rows_can_kiem_tra: list, table_name: str, regist
 
     registry = registry or load_registry()
     cfg = registry.get(table_name, {})
+    reset_loi_llm()
     if not cfg.get("has_related_text_corpus", False):
         return []
 
@@ -728,7 +789,9 @@ def doi_chieu_dong_bang_voi_rag(rows_can_kiem_tra: list, table_name: str, regist
             for item in trich:
                 col = _map_thuoc_tinh_to_column(item.get("thuoc_tinh", ""), cfg)
                 if not col:
+                    KHONG_MAP_GAN_NHAT.append(str(item.get("thuoc_tinh", "")))
                     continue
+                DA_MAP_GAN_NHAT.append(col)
                 gia_tri_bang_moi = row.get(col)
                 if gia_tri_bang_moi is None or pd.isna(gia_tri_bang_moi):
                     continue

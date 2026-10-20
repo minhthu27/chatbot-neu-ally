@@ -156,6 +156,10 @@
   <div class="card">
     <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3z"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg>Bảng dữ liệu production</h2>
     <div class="banner banner-info">Click bảng để xem/sửa. Upload CSV/XLSX mới → so khớp theo khóa, phát hiện xung đột, admin xử lý từng dòng rồi mới ghi vào production.</div>
+    <div id="tbl-jobs-panel" style="display:none;margin:8px 0 12px">
+      <div style="font-weight:600;font-size:13px;margin-bottom:4px">Tác vụ kiểm tra bảng <span class="hint" style="font-weight:400">— chạy ở máy chủ, F5 hoặc làm việc khác không ảnh hưởng; xong sẽ đổi trạng thái, không tự mở kết quả</span></div>
+      <div id="tbl-jobs-list"></div>
+    </div>
     <div class="toolbar">
       <button onclick="loadTables()">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
@@ -731,7 +735,7 @@ document.querySelectorAll('.adm-subnav button').forEach(btn => {
     document.getElementById('tab-' + btn.dataset.subtab).classList.add('active');
     if(btn.dataset.subtab === 'upload') loadFiles();
     if(btn.dataset.subtab === 'test')   { loadTestCases(); loadPending(); }
-    if(btn.dataset.subtab === 'tables') loadTables();
+    if(btn.dataset.subtab === 'tables') { loadTables(); if(typeof refreshTblJobs === 'function') refreshTblJobs(); }
   };
 });
 
@@ -3246,10 +3250,11 @@ async function analyzeStructuredUpload(forceNew){
     return;
   }
 
-  pollTableJob(jobId, 'csv-analyze-log', 'csv-analyze-status', 'phân tích', (data) => {
-    if(data.ok && data.result && data.result.ok){ renderCsvReview(data.result); }
-    else { alert('Phân tích lỗi: ' + ((data.result && data.result.error) || 'xem log ở trên để biết chi tiết')); }
-  });
+  // [tbljobs] KHÔNG chờ + tự mở kết quả: tác vụ chạy ở máy chủ, theo dõi ở "Tác vụ kiểm tra bảng"; admin tự mở kết quả khi rảnh.
+  logEl.style.display = 'none';
+  document.getElementById('csv-analyze-status').innerHTML =
+    '✓ Đã gửi phân tích — đang chạy ở máy chủ. Theo dõi ở "Tác vụ kiểm tra bảng" phía trên; có thể F5, đổi tab hoặc làm việc khác.';
+  refreshTblJobs();
 }
 
 let csvAnalyzeResult = null;
@@ -3274,6 +3279,9 @@ function renderCsvReview(result){
     + `<b>${result.canh_bao_cheo.length} cảnh báo chéo với RAG cần bạn xác nhận</b>.`;
 
   let warnHtml = '';
+  if(result.canh_bao_he_thong){
+    warnHtml += `<div class="banner banner-error"><b>Cảnh báo hệ thống:</b> ${escHtml(result.canh_bao_he_thong)}</div>`;
+  }
   if(result.ten_khop_tu_dong){
     const tk = result.ten_khop_tu_dong;
     const pct = Math.round(tk.ty_le * 100);
@@ -3608,27 +3616,17 @@ async function recheckCrossRag(){
     const r = await fetch(c.adminUrl + '/admin/recheck-cross-rag', {
       method: 'POST', headers: {'Content-Type':'application/json', 'X-API-Key': c.apiKey},
       body: JSON.stringify({table_name: csvAnalyzeResult.table_name, staging_token: csvAnalyzeResult.staging_token,
-                            name_columns: meta.name_columns, role_columns: meta.role_columns, group_columns: meta.group_columns})
+                            name_columns: meta.name_columns, role_columns: meta.role_columns, group_columns: meta.group_columns,
+                            column_labels: meta.column_labels})
     });
     const data = await r.json();
     if(!r.ok || !data.job_id){ status.textContent = 'Lỗi: ' + (data.error||r.status); return; }
     jobId = data.job_id;
   }catch(e){ status.textContent = 'Lỗi: ' + e.message; return; }
 
-  pollJobRaw(jobId, (jobData) => {
-    if(jobData.status !== 'done') { status.innerHTML = `<span class="spinner"></span>Đang chạy... (${(jobData.log||[]).length} dòng log)`; return; }
-    if(jobData.ok && jobData.result && jobData.result.ok){
-      const found = jobData.result.canh_bao_cheo || [];
-      status.textContent = found.length ? `Tìm thấy ${found.length} cảnh báo chéo — xem bên dưới.` : 'Không có cảnh báo chéo với RAG.';
-      csvAnalyzeResult.canh_bao_cheo = found;
-      csvCheoActions = {};
-      found.forEach(cb => { csvCheoActions[cb.warning_id] = {action: 'giu_rag', noi_dung_moi: ''}; });
-      document.getElementById('csv-cheo-section').style.display = found.length ? 'block' : 'none';
-      renderCheoList(found);
-    } else {
-      status.textContent = 'Lỗi khi kiểm tra, xem log job.';
-    }
-  });
+  // [tbljobs] chạy nền ở máy chủ; không tự mở kết quả (xem "Tác vụ kiểm tra bảng").
+  status.innerHTML = '✓ Đã gửi kiểm tra chéo — đang chạy ở máy chủ. Theo dõi ở "Tác vụ kiểm tra bảng" phía trên; có thể F5 hoặc làm việc khác.';
+  refreshTblJobs();
 }
 
 function renderCheoList(items){
@@ -3702,13 +3700,13 @@ async function runReadiness(prefix){
   const rd = d.readiness;
   if(rd && rd.ok){
     const pct = Math.round((rd.score || 0) * 1000) / 10;
-    html += `<div class="banner ${d.pass ? 'banner-ok' : 'banner-error'}"><b>${d.pass ? 'ĐẠT' : 'CHƯA ĐẠT'}</b>: ${rd.passed}/${rd.total} câu đúng (${pct}% — ngưỡng ${Math.round(rd.threshold*100)}%)`
+    html += `<div class="banner ${d.pass ? 'banner-ok' : 'banner-error'}"><b>${d.pass ? 'ĐẠT' : 'CHƯA ĐẠT'}</b>: ${rd.passed}/${rd.total} câu đúng (${pct}%)`
       + ` · ${rd.n_entities} thực thể mẫu${rd.n_dup_names_skipped ? ` · bỏ qua ${rd.n_dup_names_skipped} tên trùng` : ''}</div>`;
     if((rd.failures || []).length){
       html += '<details open><summary>Câu chưa đạt (sửa nhãn / từ đồng nghĩa / dữ liệu rồi kiểm tra lại)</summary><table class="col-editor"><tr><th>Câu hỏi</th><th>Lý do</th></tr>'
         + rd.failures.map(f => `<tr><td>${escHtml(f.q)}</td><td>${escHtml(f.reason)}</td></tr>`).join('') + '</table></details>';
     }
-    if((rd.samples || []).length) html += `<div class="hint">Ví dụ câu đạt: ${rd.samples.map(x => escHtml(x.q)).join(' · ')}</div>`;
+    // if((rd.samples || []).length) html += `<div class="hint">Ví dụ câu đạt: ${rd.samples.map(x => escHtml(x.q)).join(' · ')}</div>`;
   } else if(d.message || (rd && rd.error)){
     html += `<div class="banner banner-warn">${escHtml(d.message || rd.error)}</div>`;
   }
@@ -3792,6 +3790,121 @@ async function applyStructuredDecisions(){
     loadTables();
   });
 }
+
+
+// ============ [tbljobs] TÁC VỤ BẢNG CHẠY NỀN: trạng thái bền qua F5 / tab khác ============
+const TBLJOB_LABEL = {'analyze-table': 'Phân tích & kiểm tra xung đột', 'recheck-cross-rag': 'Kiểm tra chéo với văn bản', 'apply-table': 'Áp dụng vào bảng'};
+let tblJobsCache = [];
+let tblJobsTimer = null;
+
+function fmtElapsed(sec){ sec = Math.max(0, sec|0); return sec >= 60 ? `${Math.floor(sec/60)} phút ${sec%60} giây` : `${sec} giây`; }
+
+async function refreshTblJobs(){
+  const c = getCfg();
+  if(!c.apiKey){ return; }
+  let jobs = null;
+  try{
+    const r = await fetch(c.adminUrl + '/admin/table-jobs', {headers: {'X-API-Key': c.apiKey}});
+    if(r.ok) jobs = (await r.json()).jobs || [];
+  }catch(e){ /* mất kết nối tạm thời: giữ nguyên trạng thái đang hiển thị */ }
+  if(jobs){ tblJobsCache = jobs; renderTblJobs(); }
+  clearTimeout(tblJobsTimer);
+  const running = tblJobsCache.some(j => j.status === 'running');
+  tblJobsTimer = setTimeout(refreshTblJobs, running ? 4000 : 20000);
+}
+
+function renderTblJobs(){
+  const panel = document.getElementById('tbl-jobs-panel'), list = document.getElementById('tbl-jobs-list');
+  if(!panel || !list) return;
+  const jobs = tblJobsCache;
+  panel.style.display = jobs.length ? 'block' : 'none';
+  const nRun = jobs.filter(j => j.status === 'running').length;
+  const nNew = jobs.filter(j => j.status === 'done' && j.ok && !j.seen && j.step !== 'apply-table').length;
+  // dấu chấm báo ở menu + tiêu đề tab trình duyệt (KHÔNG chuyển trang)
+  const mark = nRun ? '⏳' : (nNew ? '●' : '');
+  document.querySelectorAll('.tbljob-mark').forEach(e => e.remove());
+  if(mark){
+    document.querySelectorAll('.adm-nav-item[data-tab="docs"] .t1, [data-subtab="tables"]').forEach(el => {
+      const m = document.createElement('span'); m.className = 'tbljob-mark'; m.textContent = ' ' + mark;
+      m.style.cssText = 'color:' + (nRun ? 'var(--adm-warn)' : 'var(--adm-ok)') + ';font-weight:700';
+      m.title = nRun ? 'Đang kiểm tra bảng ở nền' : 'Có kết quả kiểm tra bảng đang chờ bạn xem';
+      el.appendChild(m);
+    });
+  }
+  document.title = document.title.replace(/^[⏳●] /, '') ; if(mark) document.title = mark + ' ' + document.title;
+  list.innerHTML = jobs.map(j => {
+    const sm = j.summary || {}, label = TBLJOB_LABEL[j.step] || j.step;
+    let st, color;
+    if(j.status === 'running'){ st = `⏳ Đang kiểm tra… (${fmtElapsed(j.elapsed_s)})`; color = 'var(--adm-warn)'; }
+    else if(j.status === 'interrupted'){ st = '⚠ Bị gián đoạn (máy chủ admin khởi động lại) — chạy lại'; color = 'var(--adm-danger)'; }
+    else if(!j.ok){ st = '✗ Lỗi: ' + escHtml(j.error || 'xem log'); color = 'var(--adm-danger)'; }
+    else if(j.step === 'analyze-table'){
+      st = `✓ Đã xong — ${sm.so_moi ?? '?'} mới · ${sm.so_trung_lap ?? '?'} trùng · ${sm.so_thay_doi ?? '?'} thay đổi · ${sm.so_canh_bao_cheo ?? 0} cảnh báo chéo` + (j.seen ? ' (đã xem)' : ' — CHỜ BẠN XEM XÉT');
+      color = j.seen ? 'var(--adm-muted)' : 'var(--adm-ok)';
+    } else if(j.step === 'recheck-cross-rag'){
+      st = `✓ Đã xong — ${sm.so_canh_bao_cheo ?? 0} cảnh báo chéo` + (j.seen ? ' (đã xem)' : ' — CHỜ BẠN XEM XÉT'); color = j.seen ? 'var(--adm-muted)' : 'var(--adm-ok)';
+    } else { st = '✓ Đã áp dụng' + (sm.n_rows_final ? ` (${sm.n_rows_final} dòng)` : ''); color = 'var(--adm-muted)'; }
+    const warn = (j.status === 'done' && sm.canh_bao_he_thong) ? `<div class="banner banner-error" style="margin:4px 0;font-size:12px">${escHtml(sm.canh_bao_he_thong)}</div>` : '';
+    const when = new Date((j.started_at||0)*1000).toLocaleTimeString('vi-VN');
+    const canOpen = j.status === 'done' && j.ok && j.step !== 'apply-table';
+    return `<div class="decision-row" data-job="${escHtml(j.job_id)}" style="padding:8px 10px;margin-bottom:6px">
+      <div><b>${escHtml(j.table_name || '')}</b> · ${escHtml(label)} <span class="hint">(bắt đầu ${when})</span></div>
+      <div style="color:${color};font-size:13px;margin:2px 0">${st}</div>${warn}
+      <div style="display:flex;gap:6px;margin-top:4px">
+        ${canOpen ? `<button class="btn-ghost" onclick="openTblJob('${j.job_id}')">Mở kết quả để xem xét</button>` : ''}
+        <button class="btn-ghost" onclick="showTblJobLog('${j.job_id}')">Xem log</button>
+        ${j.status !== 'running' ? `<button class="btn-ghost" onclick="dismissTblJob('${j.job_id}')">Ẩn</button>` : ''}
+      </div>
+      <pre class="output-block" id="tbljob-log-${escHtml(j.job_id)}" style="display:none;max-height:180px;overflow:auto;margin-top:6px"></pre>
+    </div>`;
+  }).join('');
+}
+
+async function fetchTblJob(jobId){
+  const c = getCfg();
+  const r = await fetch(`${c.adminUrl}/admin/job/${jobId}?from=0`, {headers: {'X-API-Key': c.apiKey}});
+  if(!r.ok) throw new Error('Không lấy được kết quả (HTTP ' + r.status + ')');
+  return r.json();
+}
+
+async function showTblJobLog(jobId){
+  const el = document.getElementById('tbljob-log-' + jobId); if(!el) return;
+  if(el.style.display === 'block'){ el.style.display = 'none'; return; }
+  el.style.display = 'block'; el.textContent = 'Đang tải...';
+  try{ const d = await fetchTblJob(jobId); el.textContent = (d.log && d.log.length) ? d.log.join('\n') : '(không còn log trong bộ nhớ — chỉ còn kết quả)'; el.scrollTop = el.scrollHeight; }
+  catch(e){ el.textContent = e.message; }
+}
+
+async function ackTblJob(jobId, action){
+  const c = getCfg();
+  try{ await fetch(`${c.adminUrl}/admin/table-jobs/${jobId}/ack`, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-API-Key': c.apiKey}, body: JSON.stringify({action})}); }catch(e){}
+  refreshTblJobs();
+}
+function dismissTblJob(jobId){ ackTblJob(jobId, 'dismiss'); }
+
+async function openTblJob(jobId){
+  const job = tblJobsCache.find(j => j.job_id === jobId); if(!job) return;
+  if(csvAnalyzeResult && !confirm('Đang có một kết quả phân tích khác mở trên form. Mở kết quả này sẽ thay thế nó (các lựa chọn chưa áp dụng sẽ mất). Tiếp tục?')) return;
+  try{
+    let analyze = null, recheck = null;
+    if(job.step === 'analyze-table'){
+      analyze = (await fetchTblJob(jobId)).result;
+    } else if(job.step === 'recheck-cross-rag'){
+      recheck = (await fetchTblJob(jobId)).result;
+      const src = tblJobsCache.find(j => j.step === 'analyze-table' && j.status === 'done' && j.ok && (j.summary||{}).staging_token === job.staging_token);
+      if(!src){ alert('Không tìm thấy kết quả phân tích gốc của lần kiểm tra chéo này (có thể đã bị ẩn). Hãy phân tích lại file.'); return; }
+      analyze = (await fetchTblJob(src.job_id)).result;
+    }
+    if(!analyze || !analyze.ok){ alert('Kết quả không dùng được — xem log.'); return; }
+    if(recheck && recheck.ok){ analyze.canh_bao_cheo = recheck.canh_bao_cheo || []; analyze.canh_bao_he_thong = recheck.canh_bao_he_thong || analyze.canh_bao_he_thong; }
+    renderCsvReview(analyze);
+    document.getElementById('csv-review').scrollIntoView({behavior: 'smooth', block: 'start'});
+    ackTblJob(jobId, 'seen');
+  }catch(e){ alert('Lỗi: ' + e.message); }
+}
+
+document.addEventListener('DOMContentLoaded', () => { refreshTblJobs(); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') refreshTblJobs(); });
 
 // ============ TEST CASES ============
 function setConflictOutput(txt){ document.getElementById('conflict-output').textContent = txt; }

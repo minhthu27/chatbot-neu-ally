@@ -349,6 +349,107 @@ def start_step():
                     "ocr_backend": (env_overrides or {}).get("OCR_BACKEND")})
 
 
+# ============================================================
+# [tbljobs 20/10] Tác vụ bảng chạy lâu (phân tích + kiểm tra xung đột, kiểm tra chéo, áp dụng): lưu hồ sơ ra đĩa để
+# giao diện F5 / mở tab khác / đăng nhập lại vẫn thấy "đang kiểm tra" và "đã xong, chờ xem xét". Hệ thống KHÔNG tự điều
+# hướng admin: chỉ đổi trạng thái; admin tự mở kết quả khi rảnh.
+# ============================================================
+_TBLJOB_DIR = PROCESSED / "conflict" / "tbljobs"
+_TBLJOB_STEPS = ("analyze-table", "recheck-cross-rag", "apply-table")
+_TBLJOB_KEEP_S = 7 * 86400
+_tbljob_io = threading.Lock()
+
+
+def _tbljob_path(job_id):
+    return _TBLJOB_DIR / f"{re.sub(r'[^0-9a-fA-F-]', '', str(job_id))}.json"
+
+
+def _tbljob_read(job_id):
+    try:
+        return json.loads(_tbljob_path(job_id).read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _tbljob_write(job_id, **upd):
+    """Gộp trường vào hồ sơ tác vụ (không bao giờ làm hỏng tác vụ chính nếu ghi lỗi)."""
+    try:
+        with _tbljob_io:
+            _TBLJOB_DIR.mkdir(parents=True, exist_ok=True)
+            meta = _tbljob_read(job_id) or {"job_id": job_id}
+            meta.update(upd)
+            tmp = _tbljob_path(job_id).with_suffix(".tmp")
+            tmp.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(_tbljob_path(job_id))
+    except Exception as e:
+        print(f"[tbljobs] không ghi được hồ sơ tác vụ {job_id}: {e}")
+
+
+def _tbljob_summary(step, result):
+    if not isinstance(result, dict):
+        return {}
+    if step == "analyze-table":
+        return {"so_moi": result.get("so_moi"), "so_trung_lap": result.get("so_trung_lap"),
+                "so_thay_doi": len(result.get("thay_doi") or []), "so_canh_bao_cheo": len(result.get("canh_bao_cheo") or []),
+                "bang_moi": result.get("bang_moi"), "staging_token": result.get("staging_token"),
+                "canh_bao_he_thong": result.get("canh_bao_he_thong")}
+    if step == "recheck-cross-rag":
+        return {"so_canh_bao_cheo": len(result.get("canh_bao_cheo") or []), "canh_bao_he_thong": result.get("canh_bao_he_thong")}
+    return {"n_rows_final": result.get("n_rows_final")}
+
+
+def _tbljob_finish(job_id):
+    with _jobs_lock:
+        j = dict(_jobs.get(job_id) or {})
+    ok = bool(j.get("ok")) and bool((j.get("result") or {}).get("ok", True))
+    _tbljob_write(job_id, status="done", ok=ok, returncode=j.get("returncode"), finished_at=time.time(),
+                  summary=_tbljob_summary(j.get("step"), j.get("result")),
+                  error=None if ok else ((j.get("result") or {}).get("error") or "xem log"))
+
+
+def _tbljob_start(job_id, step, table_name, **extra):
+    _tbljob_write(job_id, step=step, table_name=table_name, status="running", started_at=time.time(),
+                  seen=False, dismissed=False, **extra)
+
+
+@app.route("/admin/table-jobs", methods=["GET"])
+def list_table_jobs():
+    err = _check_auth()
+    if err: return err
+    now, out = time.time(), []
+    if _TBLJOB_DIR.is_dir():
+        for f in _TBLJOB_DIR.glob("*.json"):
+            m = _tbljob_read(f.stem)
+            if not m or m.get("dismissed") or now - m.get("started_at", 0) > _TBLJOB_KEEP_S:
+                continue
+            if m.get("status") == "running":
+                with _jobs_lock:
+                    alive = m["job_id"] in _jobs
+                if not alive:                       # admin đã khởi động lại giữa chừng
+                    m["status"] = "interrupted"; m["ok"] = False
+                    _tbljob_write(m["job_id"], status="interrupted", ok=False)
+            m["elapsed_s"] = int((m.get("finished_at") or now) - m.get("started_at", now))
+            out.append(m)
+    out.sort(key=lambda x: x.get("started_at", 0), reverse=True)
+    return jsonify({"jobs": out[:40]})
+
+
+@app.route("/admin/table-jobs/<job_id>/ack", methods=["POST"])
+def ack_table_job(job_id):
+    err = _check_auth()
+    if err: return err
+    if not _tbljob_read(job_id):
+        return jsonify({"error": "Không có tác vụ này"}), 404
+    act = (request.get_json(silent=True) or {}).get("action")
+    if act == "seen":
+        _tbljob_write(job_id, seen=True)
+    elif act == "dismiss":
+        _tbljob_write(job_id, dismissed=True, seen=True)
+    else:
+        return jsonify({"error": "action phải là seen hoặc dismiss"}), 400
+    return jsonify({"ok": True})
+
+
 @app.route("/admin/job/<job_id>", methods=["GET"])
 def get_job_status(job_id):
     """Polling log. from=N chỉ lấy dòng từ index N trở đi (delta)."""
@@ -358,6 +459,16 @@ def get_job_status(job_id):
     with _jobs_lock:
         job = _jobs.get(job_id)
         if not job:
+            # [tbljobs] admin restart / job đã bị dọn khỏi RAM: lấy kết quả đã ghi ra file (tác vụ bảng)
+            m = _tbljob_read(job_id)
+            rf = (m or {}).get("result_file")
+            if m and m.get("status") == "done" and rf and Path(rf).exists():
+                try:
+                    res = json.loads(Path(rf).read_text(encoding="utf-8"))
+                    return jsonify({"status": "done", "log": [], "log_total": 0, "ok": m.get("ok"), "returncode": m.get("returncode"),
+                                    "step": m.get("step"), "result": res, "from_disk": True})
+                except Exception:
+                    pass
             return jsonify({"error": "Job không tồn tại hoặc đã hết hạn"}), 404
         log = job["log"]
         return jsonify({
@@ -2968,6 +3079,7 @@ def analyze_structured_upload():
             "table_name": table_name, "step": "analyze-table",
             "started_at": time.time(), "result": None,
         }
+    _tbljob_start(job_id, "analyze-table", table_name, key_cols=key_cols, force_new=force_new)
 
     def worker():
         with _jobs_lock:
@@ -2977,6 +3089,7 @@ def analyze_structured_upload():
             _jobs[job_id]["status"] = "running"
         out_file = PROCESSED / "conflict" / f"analyze_table_{table_name}_{job_id[:8]}.json"
         out_file.parent.mkdir(parents=True, exist_ok=True)
+        _tbljob_write(job_id, result_file=str(out_file))
         cmd = [sys.executable, "structured_data_pipeline.py", "analyze-web",
                str(saved), table_name, "--out", str(out_file)]
         if key_cols:
@@ -3003,6 +3116,7 @@ def analyze_structured_upload():
             _jobs[job_id]["ok"] = (proc.returncode == 0)
             _jobs[job_id]["status"] = "done"
             _jobs[job_id]["returncode"] = proc.returncode
+        _tbljob_finish(job_id)
 
     threading.Thread(target=worker, daemon=True).start()
     return jsonify({"ok": True, "job_id": job_id, "table_name": table_name})
@@ -3019,6 +3133,7 @@ def recheck_cross_rag():
     name_columns = body.get("name_columns") or []
     role_columns = body.get("role_columns") or []
     group_columns = body.get("group_columns") or []
+    column_labels = body.get("column_labels") or {}      # [vabang] nhãn cột để map thuộc tính văn bản -> cột
     if not table_name or not staging_token or not name_columns:
         return jsonify({"error": "Thiếu table_name, staging_token hoặc name_columns"}), 400
 
@@ -3027,6 +3142,7 @@ def recheck_cross_rag():
         _jobs[job_id] = {"status": "queued", "log": [], "ok": None, "returncode": None,
                           "table_name": table_name, "step": "recheck-cross-rag",
                           "started_at": time.time(), "result": None}
+    _tbljob_start(job_id, "recheck-cross-rag", table_name, staging_token=staging_token)
 
     def worker():
         with _jobs_lock:
@@ -3035,12 +3151,15 @@ def recheck_cross_rag():
             _jobs[job_id]["status"] = "running"
         out_file = PROCESSED / "conflict" / f"recheck_cross_{table_name}_{job_id[:8]}.json"
         out_file.parent.mkdir(parents=True, exist_ok=True)
+        _tbljob_write(job_id, result_file=str(out_file))
         cmd = [sys.executable, "structured_data_pipeline.py", "recheck-cross-web",
                table_name, staging_token, "--name-cols=" + ",".join(name_columns), "--out", str(out_file)]
         if role_columns:
             cmd.append("--role-cols=" + ",".join(role_columns))
         if group_columns:
             cmd.append("--group-cols=" + ",".join(group_columns))
+        if column_labels:
+            cmd.append("--labels-json=" + json.dumps(column_labels, ensure_ascii=False))
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"; env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.Popen(cmd, cwd=str(BASE), stdout=subprocess.PIPE,
@@ -3059,6 +3178,7 @@ def recheck_cross_rag():
             _jobs[job_id]["ok"] = (proc.returncode == 0)
             _jobs[job_id]["status"] = "done"
             _jobs[job_id]["returncode"] = proc.returncode
+        _tbljob_finish(job_id)
 
     threading.Thread(target=worker, daemon=True).start()
     return jsonify({"ok": True, "job_id": job_id})
@@ -3219,6 +3339,7 @@ def apply_structured_decisions():
             "table_name": table_name, "step": "apply-table",
             "started_at": time.time(), "result": None,
         }
+    _tbljob_start(job_id, "apply-table", table_name)
 
     def worker():
         with _jobs_lock:
@@ -3229,6 +3350,7 @@ def apply_structured_decisions():
                 f"'cảnh báo chéo' vào bảng '{table_name}'...")
             _jobs[job_id]["status"] = "running"
         out_file = PROCESSED / "conflict" / f"apply_table_{table_name}_{job_id[:8]}.json"
+        _tbljob_write(job_id, result_file=str(out_file))
         cmd = [sys.executable, "structured_data_pipeline.py", "apply-web",
                table_name, "--decisions", str(dec_file), "--out", str(out_file)]
         env = os.environ.copy()
@@ -3249,6 +3371,7 @@ def apply_structured_decisions():
             _jobs[job_id]["ok"] = (proc.returncode == 0)
             _jobs[job_id]["status"] = "done"
             _jobs[job_id]["returncode"] = proc.returncode
+        _tbljob_finish(job_id)
 
     threading.Thread(target=worker, daemon=True).start()
     return jsonify({"ok": True, "job_id": job_id, "table_name": table_name})
