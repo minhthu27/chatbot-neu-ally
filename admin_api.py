@@ -1670,7 +1670,8 @@ def table_preview():
         path = BASE / registry[name]["path"]
         if not path.exists():
             return jsonify({"columns": [], "rows": [], "n_total": 0, "path": registry[name]["path"]})
-        df = pd.read_csv(path)
+        # dtype=str: giữ nguyên văn bản trong CSV (SĐT 0912… không thành 912….0 rồi bị ghi lại bởi table-update)
+        df = pd.read_csv(path, dtype=str, keep_default_na=False)
         cols = list(df.columns)
 
         # ── Tham số all=1 → trả TOÀN BỘ dòng, KHÔNG cắt ──

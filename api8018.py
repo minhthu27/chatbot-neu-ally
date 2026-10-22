@@ -4603,6 +4603,18 @@ def _sp_patterns(cfg: dict = None) -> dict:
     return pats
 
 
+_SP_PHONE_COL_RE = re.compile(r"phone|mobile|dien_thoai|điện_thoại|sdt|sđt|(?:^|_)tel(?:$|_)", re.I)
+
+
+def _sp_fix_phone(t: str) -> str:
+    """SĐT lỡ bị lưu dạng số ('966986689.0'): bỏ đuôi .0, thêm lại số 0 đầu cho số 9 chữ số."""
+    if re.fullmatch(r"\d+\.0+", t):
+        t = t.split(".")[0]
+    if t.isdigit() and len(t) == 9 and t[0] in "35789":
+        t = "0" + t
+    return t
+
+
 def _sp_val(row: dict, col: str) -> str:
     v = row.get(col)
     if v is None or (isinstance(v, float) and pd.isna(v)):
@@ -4612,7 +4624,10 @@ def _sp_val(row: dict, col: str) -> str:
             return ""
     except Exception:
         pass
-    return str(v).strip()
+    t = str(v).strip()
+    if _SP_PHONE_COL_RE.search(str(col)):
+        t = _sp_fix_phone(t)
+    return t
 
 
 def _sp_name(row: dict, cfg: dict) -> str:
