@@ -106,6 +106,13 @@ def render_direct(df: pd.DataFrame, cfg: dict, question: str,
     # -> không biết lọc thế nào -> không đoán, để agent xử lý.
     if re.findall(r"\b(?:19|20)\d{2}\b", question) and not patterns.extract_years(question):
         return None
+    # [s1fix 16/10] extract_years nay nhận cả năm 2030+ / 200x: câu nêu năm mà KHÔNG năm nào có trong các dòng đưa vào
+    # (vd "CNTT 2030") -> không đoán, để caller xử lý (nhánh y2030 trả "chưa có dữ liệu năm …"); trước đây chốt ở dòng trên.
+    _yrs = set(patterns.extract_years(question))
+    if _yrs and year_col and year_col in df.columns:
+        _have = {str(v).strip().split(".")[0] for v in df[year_col].dropna()}
+        if not (_yrs & _have):
+            return None
     labels = cfg.get("column_labels") or {}
     name_cols = [c for c in (cfg.get("name_columns") or []) if c in df.columns]
     pk = cfg.get("primary_key")

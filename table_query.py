@@ -163,9 +163,14 @@ def _find_sub(tokens: list, sub: tuple, used: list) -> list:
 class Cond:
     """Một điều kiện lọc: dòng thỏa nếu BẤT KỲ cột trong `cols` có giá trị thuộc `values` (cùng một cụm từ có thể là
     giá trị của nhiều cột, vd chức vụ nằm cả ở cột chức vụ lẫn cột ngạch). Các Cond khác nhau là AND."""
-    def __init__(self, cols, values):
+    def __init__(self, cols, values, disp: Optional[str] = None):
         self.cols = tuple(cols)
         self.values: list = list(values)
+        self.disp = disp                # nhãn hiển thị khi `values` là nhiều cách viết của CÙNG một vai trò
+
+    def one(self) -> bool:
+        """Một nghĩa duy nhất (một giá trị, hoặc nhiều giá trị cùng vai trò `disp`)."""
+        return len(self.values) == 1 or bool(self.disp)
 
 
 class Spec:
@@ -373,6 +378,11 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
     if not (spec.ops & {"count", "rank_max", "rank_min"}) and (T.has_one("nào") or T.has_one("ai")):
         spec.ops.add("list")
         spec.implicit_list = True
+    # 3b) từ chưa giải thích ghép với giá trị facet đã khớp thành MỘT vai trò cụ thể hơn có trong dữ liệu
+    #     ("đại học có mấy giám đốc": "giám đốc" + "đại học" = vai trò "Giám đốc Đại học" trong giá trị
+    #     "Bí thư Đảng ủy - Giám đốc Đại học") -> thu hẹp điều kiện, không để từ dừng nuốt mất bổ ngữ.
+    _refine_roles(spec, meta, T, used)
+    _merge_case_variants(spec)
     # 4) còn từ nào chưa giải thích? (chỉ từ ngữ pháp/hỏi chung + từ dừng cấu hình; số lạ -> không tự hiểu)
     gram = set(_GRAMMAR)
     extra = {normalize_vn(w) for w in (extra_stopwords or []) if isinstance(w, str)}
@@ -417,11 +427,77 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
     return spec
 
 
+_ROLE_SPLIT_RE = re.compile(r"\s+[-\u2013\u2014]\s+|[;,/]")
+
+
+def _roles(value: str) -> list:
+    """Các vai trò trong một giá trị ghép ("Bí thư Đảng ủy - Giám đốc Đại học" -> 2 vai trò)."""
+    return [r.strip() for r in _ROLE_SPLIT_RE.split(str(value)) if r.strip()]
+
+
+def _refine_roles(spec: Spec, meta: Meta, T: _Toks, used: list) -> None:
+    free = [i for i in range(len(T.n)) if not used[i] and not T.n[i].isdigit()]
+    if not free:
+        return
+    for cond in spec.conds:
+        if not cond.one():
+            continue
+        base = tuple(_norm_q(cond.values[0]).split())
+        hits: dict = {}                      # chỉ số từ dùng -> (giá trị khớp, vai trò hiển thị)
+        for c in cond.cols:
+            fc = meta.facets.get(c)
+            for val in (fc.values if fc else []):
+                for role in _roles(val):
+                    rt = tuple(_norm_q(role).split())
+                    rd = _lower_nfc(role).split()
+                    if len(rt) <= len(base) or len(rd) != len(rt):
+                        continue
+                    if rt[:len(base)] == base:
+                        aff, aff_d = rt[len(base):], rd[len(base):]
+                    elif rt[-len(base):] == base:
+                        aff, aff_d = rt[:-len(base)], rd[:-len(base)]
+                    else:
+                        continue
+                    for i in free:
+                        idx = tuple(range(i, i + len(aff)))
+                        if idx[-1] >= len(T.n) or any(used[k] for k in idx) or tuple(T.n[k] for k in idx) != aff:
+                            continue
+                        if T.typed and [T.d[k] for k in idx] != aff_d:
+                            continue
+                        e = hits.setdefault(idx, ([], role))
+                        if val not in e[0]:
+                            e[0].append(val)
+        if not hits:
+            continue
+        idx = max(hits, key=len)
+        vals, role = hits[idx]
+        if len({k for k in hits if len(k) == len(idx)}) > 1:
+            continue                         # hai cách ghép khác nhau -> không đoán
+        for k in idx:
+            used[k] = True
+        cond.values, cond.disp = vals, role
+
+
+def _merge_case_variants(spec: Spec) -> None:
+    """"Phó giám đốc Đại học" / "Phó Giám đốc Đại học": một vai trò, chỉ khác hoa/thường -> không tách thành 2 nhóm."""
+    for cond in spec.conds:
+        if len(cond.values) > 1 and not cond.disp and len({_lower_nfc(v) for v in cond.values}) == 1:
+            cond.disp = cond.values[0]
+
+
 # ---------------------------------------------------------------- thực thi + diễn đạt
 def _entity_key(df: pd.DataFrame, meta: Meta) -> pd.Series:
+    """Khóa thực thể để đếm không trùng. Dòng thiếu khóa chính (vd không có email) vẫn là một thực thể: lấy theo tên,
+    không để nunique() bỏ NaN làm đếm thiếu (đếm 6 nhưng liệt kê 7)."""
+    def norm(col):
+        s = df[col].where(df[col].notna(), "").astype(str).str.strip().str.lower()
+        return s.where(~s.isin(["", "nan", "none"]), "")
     if meta.pk:
-        return df[meta.pk].astype(str).str.strip().str.lower()
-    return df[meta.name_cols[0]].astype(str).str.strip().str.lower()
+        k = norm(meta.pk)
+        if meta.name_cols:
+            k = k.where(k != "", "__ten__:" + norm(meta.name_cols[0]))
+        return k.where(k != "__ten__:", "__dong__:" + pd.Series(df.index.astype(str), index=df.index))
+    return norm(meta.name_cols[0])
 
 
 def _mask(df: pd.DataFrame, cond: Cond) -> pd.Series:
@@ -465,12 +541,13 @@ def _cond_label(meta: Meta, df: pd.DataFrame, cond: Cond) -> str:
 
 
 def _scope_text(meta: Meta, df: pd.DataFrame, conds: list) -> str:
-    return ", ".join(f"{_lc(_cond_label(meta, df, c))} " + _fmt_list([f"**{v}**" for v in c.values]) for c in conds)
+    return ", ".join(f"{_lc(_cond_label(meta, df, c))} " + (f"**{c.disp}**" if c.disp else
+                     _fmt_list([f"**{v}**" for v in c.values])) for c in conds)
 
 
 def _person_line(row: pd.Series, meta: Meta, conds: list) -> str:
     name = _fmt(row[meta.name_cols[0]]) if meta.name_cols else _fmt(row.get(meta.pk, ""))
-    fixed = {c for cd in conds if len(cd.values) == 1 for c in cd.cols}
+    fixed = {c for cd in conds if len(cd.values) == 1 for c in cd.cols}   # vai trò thu hẹp: vẫn hiện giá trị gốc đầy đủ
     cols = meta.cfg.get("list_columns") or (list(meta.cfg.get("role_columns") or []) + list(meta.group_cols))
     extras = [_fmt(row[col]) for col in cols if col in row.index and col not in fixed
               and not pd.isna(row.get(col)) and not _is_empty(row.get(col))]
@@ -517,7 +594,7 @@ def execute(df: pd.DataFrame, meta: Meta, spec: Spec, max_rows: int = DEFAULT_MA
     if "list" in ops and not spec.conds and not spec.name_words:
         return None                                               # liệt kê cả bảng -> không
     d = _apply_conds(df, spec.conds, meta, spec.name_words)
-    multi = [c for c in spec.conds if len(c.values) > 1]
+    multi = [c for c in spec.conds if not c.one()]
     n_total = key.loc[d.index].nunique()
     out = []
     if "count" in ops and len(multi) == 1 and "list" not in ops:
