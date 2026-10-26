@@ -17,7 +17,7 @@
       "Chitieu"
     ],
     "column_labels": {
-      "Manganh": "Mã ngành",
+      "Manganh": "Mã ngành / mã xét tuyển",
       "Tennganh": "Tên ngành",
       "Nam": "Năm",
       "LoaiXetTuyen": "Phương thức xét tuyển",
@@ -75,7 +75,14 @@
       "default_measure": "Diemchuan"
     },
     "table_kind": "chuoi_thoi_gian",
-    "year_column": "Nam"
+    "year_column": "Nam",
+    "column_synonyms": {
+      "Manganh": [
+        "mã xét tuyển",
+        "mã tuyển sinh",
+        "mã chương trình"
+      ]
+    }
   },
   "giangvien": {
     "path": "data/processed/tables/giangvien.csv",

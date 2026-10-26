@@ -124,6 +124,24 @@ if ALLOWED_ORIGIN:
 else:
     CORS(app)  # DEV ONLY — set ALLOWED_ORIGIN khi deploy thật
 
+# [gioithieu3] CHỈ bản thử: SERVE_CHAT_HTML=1 -> cổng API phục vụ luôn trang chat (frontend/), để chat thử thẳng trên 8923.
+# Production KHÔNG đặt biến này (trang chat do admin_api 8019 phục vụ như cũ). PORT_MAP trong chat.html đổi 8923 -> 8923/8924.
+if os.getenv("SERVE_CHAT_HTML", "").strip() == "1":
+    from flask import send_from_directory as _sfd
+    _CHAT_DIR = str(BASE / (os.getenv("FRONTEND_DIR", "frontend").strip() or "frontend"))
+
+    @app.route("/chat.html")
+    def _chat_page():
+        return _sfd(_CHAT_DIR, "chat.html")
+
+    @app.route("/css/<path:fn>")
+    def _chat_css(fn):
+        return _sfd(_CHAT_DIR + "/css", fn)
+
+    @app.route("/vendor/<path:fn>")
+    def _chat_vendor(fn):
+        return _sfd(_CHAT_DIR + "/vendor", fn)
+
 
 _warning_ctx = threading.local()
 
@@ -676,6 +694,22 @@ def _try_table_ops_all(table: str, cfg: dict, question: str, entity_pks=(), allo
         None if entity_pks else _try_table_query(table, cfg, question))
 
 
+def _subunit_question(table: str, question: str) -> bool:
+    """[gioithieu3] Bảng (mỗi dòng 1 người) từ chối vì câu hỏi ĐƠN VỊ CON / vị trí của một đơn vị ("Trường X gồm những khoa
+    nào") -> nơi trả lời là văn bản: đi thẳng RAG, KHÔNG chạy agent bảng (trước: 5–8 lời gọi rồi mới lùi RAG)."""
+    if not _cfg_flag("enable_subunit_to_rag", True) or table not in matcher.registry:
+        return False
+    try:
+        table_query.global_reason("")
+        table_query.try_answer(matcher.dataframe_safe(table), matcher.registry[table], question,
+                               year_col=_year_col(table, matcher.registry[table]),
+                               abbreviations=get_config().get("abbreviations"),
+                               extra_stopwords=(get_config().get("matcher") or {}).get("table_ops_stopwords"))
+        return table_query.LAST_REASON == "subunit_of_unit"
+    except Exception:
+        return False
+
+
 def _try_table_query(table: str, cfg: dict, question: str):
     """[dinhtuyen-T1] Đếm / liệt kê / xếp hạng theo cột facet (học hàm, học vị, chức vụ, đơn vị…) bằng CODE trên toàn bảng,
     theo registry. None = không hiểu trọn câu hỏi -> đường cũ (agent). Cờ matcher.enable_table_query."""
@@ -713,7 +747,13 @@ def _drop_unexplained_hits(hits: list, question: str) -> list:
         by_table.setdefault(h.table, []).append(h)
     for t, hs in by_table.items():
         if not all(str(h.ten_khop).startswith(("[đơn vị]", "[chức vụ")) for h in hs):
+            if _open_question_on_table(t, hs, question):
+                continue
             keep += hs
+            continue
+        if _subunit_question(t, question):                  # [gioithieu3] "Trường X gồm những khoa nào" -> không phải câu bảng
+            print(f"[gioithieu3] câu hỏi đơn vị con/vị trí của đơn vị -> bỏ hit bảng '{t}'")
+            _set_trace(table_hit_dropped=["subunit"])
             continue
         try:
             known = " ".join(re.sub(r"^\[[^\]]*\]\s*", "", str(h.ten_khop)) for h in hs)
@@ -731,6 +771,150 @@ def _drop_unexplained_hits(hits: list, question: str) -> list:
             continue
         keep += hs
     return keep
+
+
+def _multi_row_table(t: str) -> bool:
+    """Bảng mà ĐA SỐ thực thể có nhiều dòng (vd ngành × năm × phương thức). Vài khóa trùng lẻ (giảng viên trùng email)
+    không làm bảng 1-dòng-1-thực-thể thành bảng chuỗi."""
+    cfg, df = matcher.registry[t], matcher.dataframe_safe(t)
+    pk = cfg.get("primary_key")
+    if pk not in df.columns or df.empty:
+        return False
+    return bool((df[pk].value_counts() > 1).mean() > 0.5)
+
+
+def _names_in_question(t: str, cfg: dict, df, question: str) -> list:
+    """Tên/khóa thực thể của bảng xuất hiện TRỌN VẸN trong câu (viết tắt cấu hình đã khai triển). Không lấy từ lẻ của
+    tên: "khoa" trong "Khoa học dữ liệu" không được coi là đã giải thích chữ "khoa" của "Khoa CNTT"."""
+    q = " " + table_query._norm_q(" ".join(table_query._words(question, get_config().get("abbreviations")))) + " "
+    out = []
+    for c in (cfg.get("name_columns") or []) + [cfg.get("primary_key")]:
+        if c in df.columns:
+            for v in df[c].dropna().astype(str).unique():
+                n = table_query._norm_q(v)
+                if n and " " + n + " " in q:
+                    out.append(n)
+    return out
+
+
+_TYPE_NOUN_SKIP = {"cua", "ve", "thuoc", "tai", "o", "trong", "cac", "nhung"}
+
+
+def _type_nouns_other(t: str) -> set:
+    """Danh từ chỉ LOẠI thực thể (đã bỏ dấu, 1 từ) KHÔNG thuộc bảng t, lấy từ dữ liệu: từ đầu chung của giá trị cột nhóm
+    (đơn vị: khoa/viện/trường/phòng/bộ/trung…) và từ đầu danh từ thực thể của các bảng khác — trừ từ thuộc danh từ của t."""
+    own = set()
+    for n in (matcher.registry[t].get("query_nouns") or []) + (matcher.registry[t].get("entity_nouns") or []):
+        own |= set(table_query._norm_q(n).split())
+    out = set()
+    for t2, c2 in matcher.registry.items():
+        try:
+            df2 = matcher.dataframe_safe(t2)
+            m2 = table_query.get_meta(df2, c2, _year_col(t2, c2, df2))
+        except Exception:
+            continue
+        for pref in m2.unit_prefixes.values():
+            out |= set(pref)
+        if t2 != t:
+            out |= {table_query._norm_q(n).split()[0] for n in m2.nouns if table_query._norm_q(n)}
+    return out - own
+
+
+def _type_noun_conflict(t: str, cfg: dict, df, hs: list, question: str):
+    """Danh từ loại (của bảng khác) đứng ngay trước một tên thực thể của t trong câu (bỏ qua "của/về/thuộc…") -> từ đó."""
+    if not _cfg_flag("enable_type_noun_conflict", True):
+        return None
+    toks = table_query._norm_q(" ".join(table_query._words(question, get_config().get("abbreviations")))).split()
+    names = {table_query._norm_q(str(h.ten_khop)) for h in hs} | set(_names_in_question(t, cfg, df, question))
+    others = _type_nouns_other(t)
+    for n in sorted((x for x in names if x), key=len, reverse=True):
+        nt = n.split()
+        for i in range(len(toks) - len(nt) + 1):
+            if toks[i:i + len(nt)] != nt:
+                continue
+            j = i - 1
+            while j >= 0 and toks[j] in _TYPE_NOUN_SKIP:
+                j -= 1
+            if j >= 0 and toks[j] in others and j == i - 1:
+                return toks[j]
+    # câu nêu TRỌN tên một đơn vị có trong dữ liệu của bảng khác (cột nhóm, vd "Khoa Thống kê") -> hỏi về đơn vị đó
+    q = " " + " ".join(toks) + " "
+    for u in _unit_names_other(t):
+        if " " + u + " " in q:
+            return u.split()[0]
+    return None
+
+
+def _unit_names_other(t: str) -> list:
+    """Tên đơn vị (đã bỏ dấu, ≥ 2 từ, bắt đầu bằng danh từ loại) lấy từ cột nhóm (group_columns) của các bảng KHÁC t."""
+    others = _type_nouns_other(t)
+    out = set()
+    for t2, c2 in matcher.registry.items():
+        if t2 == t:
+            continue
+        try:
+            df2 = matcher.dataframe_safe(t2)
+        except Exception:
+            continue
+        for g in c2.get("group_columns") or []:
+            if g in df2.columns:
+                for v in df2[g].dropna().astype(str).unique():
+                    n = table_query._norm_q(v)
+                    if len(n.split()) >= 2 and n.split()[0] in others:
+                        out.add(n)
+    return sorted(out, key=len, reverse=True)
+
+
+def _open_question_on_table(t: str, hs: list, question: str) -> bool:
+    """[gioithieu] Hit theo TÊN trên bảng nhiều dòng/thực thể (chuỗi thời gian, vd ngành × năm × phương thức) nhưng câu hỏi
+    KHÔNG hỏi thuộc tính nào bảng có (không nhãn cột/synonym/giá trị facet, không con số/năm, không ý tính toán) và còn
+    ≥ matcher.open_question_min_unexplained từ bảng không giải thích được (vd "giới thiệu KHOA công nghệ thông tin":
+    khớp tên ngành nhưng hỏi giới thiệu khoa) -> True = bỏ hit, câu đi router/RAG thay vì Pandas agent nhiều bước.
+    Bảng 1 dòng/thực thể (người) có B1/G1 riêng -> không xét. Mọi tín hiệu lấy từ registry + dữ liệu."""
+    if not _cfg_flag("enable_open_question_guard", True):
+        return False
+    try:
+        # [gioithieu3] xét THEO BẢNG (bảng chuỗi: đa số thực thể nhiều dòng) — trước xét từng hit nên 1 mã chương trình chỉ có
+        # 1 dòng (vd "TT1") làm cả câu "Viện Kế toán Kiểm toán tuyển những ngành nào" không được kiểm
+        if any(str(h.ten_khop).startswith("[") for h in hs) or not _multi_row_table(t):
+            return False
+        cfg, df = matcher.registry[t], matcher.dataframe_safe(t)
+        yc, abbr = _year_col(t, cfg, df), get_config().get("abbreviations")
+        asked = table_query.asked_columns(df, cfg, question, year_col=yc, abbreviations=abbr)
+        # [gioithieu2] tên khớp nhưng danh từ LOẠI đứng ngay trước tên là loại thực thể khác ("KHOA Công nghệ thông tin"
+        # ≠ ngành CNTT) -> bỏ hit dù chỉ 1 từ ngoài bảng; vẫn giữ bảng nếu câu hỏi một cột của bảng (năm KHÔNG tính: "tầm nhìn
+        # của khoa đến năm 2030" không phải câu hỏi bảng)
+        conflict = (None if any(c != yc for c in asked)
+                    else _type_noun_conflict(t, cfg, df, hs, question))
+        if conflict:
+            print(f"[gioithieu2] '{conflict}' đứng trước tên khớp bảng '{t}' là loại thực thể khác -> bỏ hit, đi router/RAG")
+            _set_trace(open_question_dropped=[f"type:{conflict}"])
+            return True
+        if re.search(r"\d", question or ""):      # năm / con số (điểm, chỉ tiêu…) -> có thể so với cột số: giữ bảng
+            return False
+        mcfg = get_config().get("matcher") or {}
+        if direct_answer.has_compute_intent(question, mcfg.get("compute_intent_keywords")):
+            return False
+        if asked:
+            return False
+        known = [str(h.ten_khop) for h in hs]
+        for h in hs:
+            rows = matcher.rows_by_pk(t, h.pk)
+            for c in (cfg.get("name_columns") or []):
+                if c in rows.columns:
+                    known += [str(v) for v in rows[c].dropna().unique()[:3]]
+        if not hs:      # router chọn bảng (không có hit): tên thực thể có trọn trong câu coi là đã giải thích
+            known += _names_in_question(t, cfg, df, question)
+        unx = table_query.unexplained(df, cfg, question, known_text=" ".join(known), year_col=yc, abbreviations=abbr,
+                                      extra_stopwords=mcfg.get("table_ops_stopwords"))
+    except Exception as e:
+        print(f"⚠️  [gioithieu] open_question lỗi (giữ hit): {e}")
+        return False
+    if len(unx) < _cfg_int("open_question_min_unexplained", 2):
+        return False
+    print(f"[gioithieu] câu mở trên bảng '{t}' (không hỏi cột nào, từ ngoài bảng {unx}) -> bỏ hit, đi router/RAG")
+    _set_trace(open_question_dropped=unx[:6])
+    return True
 
 
 def _try_absent_entity(table: str, cfg: dict, question: str):
@@ -1037,6 +1221,14 @@ def pandas_error_handler(error: Exception) -> str:
 
 # verbose=False bắt buộc: run_agent_captured() bắt stdout (theo luồng) nên nếu
 # bật True sẽ bắt luôn log ReAct lẫn vào câu trả lời cuối
+def _agent_limit(key: str, default: int) -> int:
+    try:
+        v = int((get_config().get("agent") or {}).get(key))
+        return v if v > 0 else default
+    except Exception:
+        return default
+
+
 def build_pandas_agent(df: pd.DataFrame):
     # [s1fix 16/10] allow_dangerous_code=True vẫn phải khai (langchain yêu cầu) nhưng công cụ python_repl_ast được THAY bằng
     # bản sandbox (agent_sandbox.py): code của LLM chạy trong tiến trình con env rỗng, rlimit, không mở file/socket.
@@ -1045,8 +1237,10 @@ def build_pandas_agent(df: pd.DataFrame):
         verbose=False,
         allow_dangerous_code=True,
         agent_type="zero-shot-react-description",
-        max_iterations=6,       # tham số CẤP CAO NHẤT của hàm này (không phải agent_executor_kwargs)
-        max_execution_time=60,  # giây - chặn treo lâu do server GPU đông người dùng
+        # tham số CẤP CAO NHẤT của hàm này (không phải agent_executor_kwargs); [gioithieu] đọc general_config "agent"
+        # (mặc định 6 bước / 60 s như cũ: log 25/10 cho thấy câu agent thành công tới p95 = 6 lời gọi -> không hạ)
+        max_iterations=_agent_limit("max_iterations", 6),
+        max_execution_time=_agent_limit("max_execution_time", 60),   # giây - chặn treo lâu do server GPU đông người dùng
         return_intermediate_steps=True,  # để lấy Observation THẬT, không tin mù quáng Final Answer
         agent_executor_kwargs={"handle_parsing_errors": pandas_error_handler},
     )
@@ -2194,6 +2388,82 @@ def _title_index():
     return idx
 
 
+_superseded_cache: dict = {}
+
+
+def _superseded_docs() -> dict:
+    """{số hiệu cũ: {new, valid_to}} từ metadata đoạn văn bản (trang_thai thay_the + thay_the_boi) trong
+    data/processed/chunks — văn bản bị thay thế không nằm trong kho vector. Cache theo mtime thư mục."""
+    d = BASE / "data" / "processed" / "chunks"
+    try:
+        key = (d.stat().st_mtime, len(list(d.glob("*.json"))))
+    except OSError:
+        return {}
+    if _superseded_cache.get("key") != key:
+        out = {}
+        for f in d.glob("*.json"):
+            try:
+                ch = json.loads(f.read_text(encoding="utf-8"))
+                md = (ch[0].get("metadata") or {}) if ch else {}
+            except Exception:
+                continue
+            if md.get("trang_thai") == "thay_the" and md.get("so_hieu") and md.get("thay_the_boi"):
+                out[md["so_hieu"]] = {"new": md["thay_the_boi"], "valid_to": md.get("valid_to")}
+        _superseded_cache.clear()
+        _superseded_cache.update(key=key, docs=out)
+    return _superseded_cache["docs"]
+
+
+def _superseded_mention(question: str):
+    """Câu nêu số hiệu (phần số) của văn bản đã bị thay thế + từ chỉ văn bản (QĐ/quyết định/quy định/văn bản/số) và văn bản
+    thay thế đang có trong kho -> {old, new, note}. Cờ rag.enable_superseded_redirect."""
+    if not _rag_flag("enable_superseded_redirect", True):
+        return None
+    qn = normalize_vn(question or "")
+    words = ["qd", "quyet dinh", "quy dinh", "quy che", "van ban", "so"] + [
+        normalize_vn(w) for w in (((_mem_cfg().get("doc_topic") or {}).get("doc_type_words")) or [])]
+    if not any(re.search(rf"\b{re.escape(w)}\b", qn) for w in words if w):
+        return None
+    for old, info in _superseded_docs().items():
+        num = old.split("/")[0].strip()
+        if num and re.search(rf"(?<![\d/]){re.escape(num)}(?![\d])", question) and info["new"] in _known_so_hieu:
+            when = ""
+            try:
+                when = " (từ " + datetime.strptime(str(info.get("valid_to"))[:10], "%Y-%m-%d").strftime("%d/%m/%Y") + ")"
+            except Exception:
+                pass
+            note = (f"Lưu ý: văn bản {old} đã được thay thế bởi {info['new']}{when}. "
+                    f"Dưới đây là nội dung theo văn bản hiện hành {info['new']}.")
+            return {"old": old, "new": info["new"], "note": note}
+    return None
+
+
+def _topic_source_extra(docs: list) -> list:
+    """[gioithieu2] Câu nối tiếp kế thừa 1 tài liệu KHÔNG số hiệu (trang giới thiệu đơn vị, thường 1–3 đoạn): đưa các đoạn
+    của tài liệu đó (tối đa rag.topic_max_chunks) lên trước nếu chưa có. Không lọc bỏ tài liệu khác (khác rag_doc_strict)."""
+    src = getattr(_warning_ctx, "rag_topic_source", None)
+    if not src or vector_store is None:
+        return []
+    present = {d.metadata.get("chunk_id") for d in docs}
+    chunks = [d for d in (_title_index().get(src) or (None, []))[1] if d.metadata.get("chunk_id") not in present]
+    q = getattr(_warning_ctx, "rag_topic_query", "") or ""
+    if q and len(chunks) > _rag_int("topic_max_chunks", 4):
+        # [gioithieu3] tài liệu dài (vd trang giới thiệu 19 đoạn, địa chỉ ở đoạn cuối): xếp theo từ HIẾM trong tài liệu trùng
+        # câu hỏi (kiểu TF-IDF như _title_scoped_extra), không lấy 4 đoạn đầu
+        import math
+        stop = _title_stopwords()
+        qt = {w for w in _rag_tokens(q) if w not in stop}
+        toks = [set(_rag_tokens(d.page_content)) for d in chunks]
+        n = len(chunks)
+        idf = {w: math.log((n + 1) / (1 + sum(1 for t in toks if w in t))) for w in qt}
+        order = sorted(range(n), key=lambda i: -sum(idf[w] for w in qt & toks[i]))
+        chunks = [chunks[i] for i in order]
+    extra = chunks[:_rag_int("topic_max_chunks", 4)]
+    if extra:
+        print(f"[gioithieu2] chủ đề kế thừa {src!r}: +{len(extra)} đoạn")
+    return extra
+
+
 def _title_scoped_extra(query: str, docs: list) -> list:
     if vector_store is None or not _cfg_flag("enable_title_scoped_rag", True):
         return []
@@ -2287,6 +2557,7 @@ def rag_retrieve(query: str, k: int = RAG_TOP_K):
               f"ra {len(docs)} kết quả")  
         metadata_filter = {}
     docs = _title_scoped_extra(query, docs) + docs      # [GĐ-B8 B1] đặt trước: văn bản khớp tên
+    docs = _topic_source_extra(docs) + docs             # [gioithieu2] tài liệu chủ đề kế thừa (không số hiệu)
     docs = _augment_with_acronym_search(query, docs, max_extra=2)
 
     docs = _expand_with_adjacent_chunks(docs, expand=1)
@@ -2621,6 +2892,44 @@ def _table_run(d):
     return sf, list(range(lo, hi + 1))
 
 
+def _row_text_cells(d) -> set:
+    """Ô CHỮ (đã bỏ dấu, ≥ 4 ký tự, không phải số) của các dòng bảng trong 1 đoạn."""
+    out = set()
+    for r in _table_rows(d):
+        for c in r.strip().strip("|").split("|"):
+            c = normalize_vn(c.strip().strip("*").strip())
+            if len(c) >= 4 and not re.fullmatch(r"[\d.,\s()%]+", c):
+                out.add(c)
+    return out
+
+
+_NUM_CELL_RE = re.compile(r"[\d.,\s()%/\-–]*\d[\d.,\s()%/\-–]*")
+
+
+def _row_has_number(d) -> bool:
+    """dòng bảng có ít nhất 1 ô SỐ (vd "800-845", "7,5", "7340101") — dòng dữ liệu; dòng toàn chữ thường là tiêu đề
+    của một bảng con nằm giữa bảng (chunk gộp nhiều bảng phụ lục cùng tiêu đề chunk)."""
+    return any(_NUM_CELL_RE.fullmatch(c.strip().strip("*").strip())
+               for r in _table_rows(d) for c in r.strip().strip("|").split("|") if c.strip())
+
+
+def _table_sibling_scores(items: list, idxs: list, hits: list) -> dict:
+    """{chỉ số dòng: số ô chữ ĐẶC TRƯNG chung với các dòng trúng}. Ô đặc trưng = giá trị có ở ≤ 30% số dòng của bảng
+    (loại giá trị phổ biến kiểu "Chuẩn") và không phải chính tên của dòng trúng. [gt5fix] chỉ xét DÒNG DỮ LIỆU (có ô số):
+    dòng tiêu đề bảng con trùng nhau ở mọi bảng con → ưu tiên chúng đẩy mất các dòng dữ liệu ngay cạnh dòng trúng."""
+    if _rag_flag("table_sibling_data_rows_only", True):
+        idxs = [i for i in idxs if _row_has_number(items[i])]
+        hits = [h for h in hits if h in idxs]
+    cells = {i: _row_text_cells(items[i]) for i in idxs}
+    freq: dict = {}
+    for cs in cells.values():
+        for c in cs:
+            freq[c] = freq.get(c, 0) + 1
+    cap = max(2, int(0.3 * len(idxs)))
+    hit_vals = {c for h in hits for c in cells.get(h, ()) if 2 <= freq.get(c, 0) <= cap}
+    return {i: len(cells[i] & hit_vals) for i in idxs if i not in hits and cells[i] & hit_vals}
+
+
 def _expand_table_rows(docs: list) -> list:
     """[L0b-P3] Trúng 1 dòng bảng -> thêm các dòng còn lại của CẢ BẢNG đó (theo thứ tự gốc), tối đa
     rag.table_expansion_max_tables bảng/câu, mỗi bảng ≤ rag.table_expansion_max_chars ký tự (vượt trần:
@@ -2645,10 +2954,13 @@ def _expand_table_rows(docs: list) -> list:
         sf, idxs = run
         items = by_source[sf]
         hits = [i for i in idxs if items[i].metadata.get("chunk_id", "") in have]
-        # chọn dòng theo khoảng cách tới dòng trúng gần nhất, tới khi hết ngân sách ký tự
+        # chọn dòng theo khoảng cách tới dòng trúng gần nhất, tới khi hết ngân sách ký tự; [gioithieu3] trước đó ưu tiên dòng
+        # CÙNG NHÓM với dòng trúng (chung một ô chữ đặc trưng, vd cùng "Tên ngành") — liệt kê đủ chương trình của 1 ngành
         budget = max_chars - sum(len(items[i].page_content) for i in hits)
+        sib = _table_sibling_scores(items, idxs, hits) if _rag_flag("enable_table_sibling_rows", True) else {}
         extra = []
-        for i in sorted((i for i in idxs if i not in hits), key=lambda i: min(abs(i - h) for h in hits)):
+        for i in sorted((i for i in idxs if i not in hits),
+                        key=lambda i: (-sib.get(i, 0), min(abs(i - h) for h in hits))):
             n = len("\n".join(_table_rows(items[i])))
             if budget - n < 0:
                 break
@@ -2754,6 +3066,16 @@ def _build_rag_context_legacy(rag_hits: list) -> str:
     )
 
 
+def _trace_finish(res) -> None:
+    """[gioithieu] finish_reason + số token đầu ra của lời gọi tổng hợp ("length" = bị cắt bởi LLM_MAX_TOKENS_SYNTH)."""
+    try:
+        md = getattr(res, "response_metadata", None) or {}
+        _set_trace(synth_finish=md.get("finish_reason"),
+                   synth_tokens=(md.get("token_usage") or {}).get("completion_tokens"))
+    except Exception:
+        pass
+
+
 def synthesize_answer(structured_answer: str, rag_hits: list, question: str) -> str:
     today = datetime.now().strftime("%Y-%m-%d")
     # [L0b-P2] nhãn văn bản · mục + gộp dòng cùng bảng (cờ rag.enable_section_labels); tắt = như cũ
@@ -2767,18 +3089,101 @@ def synthesize_answer(structured_answer: str, rag_hits: list, question: str) -> 
     messages = _pz_with_line(SYNTH_PROMPT.format_messages(          # [m5] + dòng xưng hô (nếu có hồ sơ + đồng ý)
         question=question, structured=structured_text, context=context_text, today=today
     ))
-    out = llm.invoke(messages).content
+    res = llm.invoke(messages)
+    out = res.content
+    _trace_finish(res)
     # [GĐ-B] Model đôi khi chuyển sang tiếng Trung giữa câu (đã gặp ở eval #38) -> gọi lại 1 lần
     if _CJK_RE.search(out or ""):
         print("[CJK] câu tổng hợp lẫn chữ Hán -> gọi lại LLM 1 lần")
         out2 = llm.invoke(messages).content
         if not _CJK_RE.search(out2 or ""):
-            return out2
+            return _rag_row_guard(out2, rag_hits)
         if structured_answer:
             print("[CJK] vẫn lẫn chữ Hán -> trả dữ liệu gốc")
             return clean_structured_for_display(structured_answer)
         out = _CJK_RE.sub("", out2)
+    return _rag_row_guard(out, rag_hits)
+
+
+_ROW_NUM_RE = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?(?![\w]|[.,]\d)")
+_BOLD_RE = re.compile(r"\*\*([^*]{2,80})\*\*")
+_ROW_BULLET_RE = re.compile(r"^\s*(?:[-*•+]|\d+[.)])\s+")
+
+
+def _context_table_rows(rag_hits: list) -> list:
+    """Dòng bảng markdown trong ngữ cảnh RAG: [(ô chữ đã bỏ dấu, ô số)] (bỏ dòng tiêu đề/ngăn cách)."""
+    out = []
+    for d, _ in rag_hits or []:
+        lines = [l for l in (d.page_content or "").splitlines() if l.strip().startswith("|")]
+        for l in lines[2:] if len(lines) >= 2 and _TABLE_SEP_RE.match(lines[1]) else lines:
+            if _TABLE_SEP_RE.match(l):
+                continue
+            cells = [c.strip().strip("*").strip() for c in l.strip().strip("|").split("|")]
+            txt = [normalize_vn(c) for c in cells if c and not re.fullmatch(r"[\d.,\s()%]+", c)]
+            nums = {c.replace(",", ".") for c in cells if re.fullmatch(r"\d+(?:[.,]\d+)?", c)}
+            if txt and nums:
+                out.append((txt, nums))
     return out
+
+
+def _row_has_entity(row_txt: list, ent: str) -> bool:
+    return any(c == ent or (len(c) >= 3 and c in ent) or (len(ent) >= 8 and ent in c) for c in row_txt)
+
+
+def _row_entity(text: str):
+    """Chữ in đậm dùng làm tên thực thể (không chứa chữ số: "**2 mã**" không phải tên)."""
+    t = re.sub(r"^\s*(?:ngành|chương trình|khoa|viện)\s+", "", text.strip(), flags=re.I)
+    return None if re.search(r"\d", t) else normalize_vn(t)
+
+
+def _rag_row_guard(answer: str, rag_hits: list) -> str:
+    """[gioithieu2] Câu trả lời RAG lấy số/mã từ BẢNG trong tài liệu: số được gán cho thực thể X (tên in đậm / đầu mục gần
+    nhất) mà KHÔNG dòng nào chứa cả số đó lẫn X — trong khi bảng CÓ dòng của X — là gán nhầm dòng (vd mã 7340204 của Bảo
+    hiểm ghi cho CNTT) -> bỏ gạch đầu dòng đó (hoặc thay số bằng "(chưa xác định)"). 0 LLM; cờ rag.enable_row_guard."""
+    if not answer or not _rag_flag("enable_row_guard", True):
+        return answer
+    try:
+        rows = _context_table_rows(rag_hits)
+        if not rows:
+            return answer
+        out, ent, bad = [], None, []
+        for line in answer.split("\n"):
+            if not line.strip():
+                out.append(line)
+                continue
+            b = _BOLD_RE.search(line)
+            if b and not _ROW_BULLET_RE.match(line) or b and re.match(r"^\s*\d+[.)]\s", line):
+                ent = _row_entity(b.group(1))
+            elif not _ROW_BULLET_RE.match(line):
+                ent = None                         # đoạn văn thường: hết phạm vi của đầu mục trước
+            ent_line = ent
+            if b and _ROW_BULLET_RE.match(line) and not re.match(r"^\s*\d+[.)]\s", line):
+                cand = _row_entity(b.group(1))
+                if cand and any(_row_has_entity(t, cand) for t, _ in rows):
+                    ent_line = cand                # "- **Kế toán**: 27.5" -> thực thể của chính dòng
+            wrong = []
+            if ent_line and any(_row_has_entity(t, ent_line) for t, _ in rows):
+                for m in _ROW_NUM_RE.finditer(line):
+                    n = m.group(0).replace(",", ".")
+                    if len(re.sub(r"\D", "", n)) < 3 and "." not in n:
+                        continue                   # số nhỏ (STT, "2 mã") -> không đủ đặc trưng để gán dòng
+                    hold = [t for t, ns in rows if n in ns]
+                    if hold and not any(_row_has_entity(t, ent_line) for t in hold):
+                        wrong.append(m.group(0))
+            if wrong:
+                bad.append((ent_line, wrong))
+                if _ROW_BULLET_RE.match(line) and not b:
+                    continue                       # gạch đầu dòng chỉ mang số sai -> bỏ
+                for w in wrong:
+                    line = re.sub(r"(?<![\w.,])" + re.escape(w) + r"(?![\w]|[.,]\d)", "(chưa xác định)", line)
+            out.append(line)
+        if bad:
+            print(f"[gioithieu2] số gán nhầm dòng bảng: {bad[:5]}")
+            _set_trace(rag_row_mismatch=[f"{e}:{','.join(w)}" for e, w in bad[:6]])
+            return "\n".join(out)
+    except Exception as e:
+        print(f"⚠️  [gioithieu2] row_guard lỗi (giữ nguyên): {e}")
+    return answer
 
 
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
@@ -3467,6 +3872,23 @@ class _MemEnv:
         return c[("attrs", t)]
 
 
+    def unit_names(self):
+        """[gioithieu3] Tên đơn vị (bỏ dấu, ≥ 2 từ) từ cột nhóm (group_columns) của mọi bảng — để biết câu ĐÃ nêu một đơn vị."""
+        c = self._c()
+        if "units" not in c:
+            out = set()
+            for t, cfg in matcher.registry.items():
+                try:
+                    df = matcher.dataframe_safe(t)
+                except Exception:
+                    continue
+                for g in cfg.get("group_columns") or []:
+                    if g in df.columns:
+                        out |= {n for n in (table_query._norm_q(v) for v in df[g].dropna().astype(str).unique())
+                                if len(n.split()) >= 2}
+            c["units"] = sorted(out, key=len, reverse=True)
+        return c["units"]
+
     def doc_other_mentioned(self, question: str, so_hieu: str) -> bool:
         """[mem4] Câu nêu 1 văn bản KHÁC văn bản đang bàn: có số hiệu khác, hoặc có từ chỉ loại văn bản (quy chế, quy
         định…) kèm cụm từ đặc trưng của TÊN văn bản khác (chỉ mục tên văn bản của RAG, cụm xuất hiện ở ≤ 2 văn bản)."""
@@ -3540,6 +3962,86 @@ def _mem_doc_of(citations) -> dict:
     if share < float((_mem_cfg().get("doc_topic") or {}).get("min_share", 0.5)):
         return None
     return {"so_hieu": top, "loai": docs[0].get("loai_van_ban") or "", "ts": time.time()}
+
+
+_boiler_cache: dict = {}
+
+
+def _title_stopwords() -> set:
+    """Từ yếu dùng khi so câu hỏi với TÊN tài liệu (cùng tập với _title_scoped_extra; KHÔNG dùng tập ngữ pháp của tầng bảng:
+    tập đó bỏ cả từ nội dung như "kê" trong "thống kê", "trường")."""
+    try:
+        from multi_entity_matcher import DEFAULT_WEAK_KEY_STOPWORDS as _SW
+        return set(_SW)
+    except Exception:
+        return set()
+
+
+def _title_boilerplate_bigrams(min_titles: int) -> set:
+    """Cặp từ (đã bỏ từ ngữ pháp) có trong TÊN của ≥ min_titles tài liệu của kho — khuôn mẫu, không phân biệt tài liệu."""
+    key = (id(vector_store), min_titles)
+    if key not in _boiler_cache:
+        cnt: dict = {}
+        try:
+            for sf in _title_index():
+                tt = [w for w in _rag_tokens(re.sub(r"[_\s]+", " ", str(sf))) if w not in _title_stopwords()]
+                for bg in {f"{a} {b}" for a, b in zip(tt, tt[1:])}:
+                    cnt[bg] = cnt.get(bg, 0) + 1
+        except Exception:
+            pass
+        _boiler_cache.clear()
+        _boiler_cache[key] = {bg for bg, n in cnt.items() if n >= min_titles}
+    return _boiler_cache[key]
+
+
+def _topic_title_covered(source: str, question: str, ucfg: dict) -> bool:
+    return _topic_title_score(source, question, ucfg) >= float(ucfg.get("min_title_overlap", 0.6))
+
+
+def _topic_title_score(source: str, question: str, ucfg: dict) -> float:
+    """Câu hỏi nhắc tới ≥ min_title_overlap CẶP TỪ đặc trưng của TÊN tài liệu (bỏ từ yếu + memory.doc_topic.untitled.
+    title_stopwords, bỏ cụm khuôn mẫu có trong tên ≥ 3 tài liệu; viết tắt cấu hình như "CNTT" được khai triển)."""
+    stop = _title_stopwords() | {normalize_vn(w) for w in ucfg.get("title_stopwords") or [] if isinstance(w, str)}
+    qx = " ".join(table_query._words(question, get_config().get("abbreviations")))
+    qt = [w for w in _rag_tokens(qx) if w not in stop]
+    qb = {f"{a} {b}" for a, b in zip(qt, qt[1:])}
+    title = re.sub(r"[_\s]+", " ", str(source)).strip()
+    tt = [w for w in _rag_tokens(title) if w not in stop]
+    tb = {f"{a} {b}" for a, b in zip(tt, tt[1:])}
+    tb = (tb - _title_boilerplate_bigrams(int(ucfg.get("boilerplate_min_titles", 3)))) or tb
+    return len(qb & tb) / len(tb) + 0.001 * len(qb & tb) if tb else 0.0      # bằng tỉ lệ -> tên khớp nhiều cụm hơn
+
+
+def _mem_topic_of(citations, question: str = "") -> dict:
+    """[gioithieu2] Tài liệu chủ đạo KHÔNG có số hiệu (vd trang giới thiệu khoa): trong các trích dẫn văn bản, tài liệu không
+    số hiệu đầu tiên mà câu hỏi nhắc tới phần lớn TÊN của nó (_topic_title_covered; trang giới thiệu ngắn chỉ có 1–2 đoạn nên
+    không dùng tỉ lệ trích dẫn như văn bản có số hiệu)."""
+    ucfg = (_mem_cfg().get("doc_topic") or {}).get("untitled") or {}
+    if not ucfg.get("enabled", True):
+        return None
+    docs = [c for c in citations or [] if isinstance(c, dict) and c.get("source_file") and c.get("kind") != "table"]
+    cands = [c for c in list(dict.fromkeys(c["source_file"] for c in docs))[:int(ucfg.get("max_candidates", 12))]
+             if not any(x.get("so_hieu") for x in docs if x["source_file"] == c)]
+    return _best_topic(cands, question, ucfg)
+
+
+def _best_topic(cands, question: str, ucfg: dict):
+    """Tài liệu PHỦ TỐT NHẤT (không phải đầu tiên đạt ngưỡng: "khoa khoa học dữ liệu…" cũng phủ một phần "Khoa Khoa học cơ
+    sở")."""
+    best = max(((_topic_title_score(c, question, ucfg), c) for c in cands), default=(0.0, None))
+    if best[1] is None or best[0] < float(ucfg.get("min_title_overlap", 0.6)):
+        return None
+    return {"source": best[1], "title": re.sub(r"[_\s]+", " ", str(best[1])).strip(), "ts": time.time()}
+
+
+def _mem_topic_from_question(question: str) -> dict:
+    """[gioithieu3] Lượt KHÔNG phải RAG (vd câu bảng "Ai là trưởng khoa Khoa học dữ liệu và Trí tuệ nhân tạo?") nhưng câu
+    nêu gần đủ TÊN một tài liệu không số hiệu của kho -> chủ đề đó (cùng tiêu chí _topic_title_covered)."""
+    ucfg = (_mem_cfg().get("doc_topic") or {}).get("untitled") or {}
+    if not ucfg.get("enabled", True) or vector_store is None:
+        return None
+    return _best_topic([sf for sf, (_bg, chunks) in _title_index().items()
+                        if not (chunks and chunks[0].metadata.get("so_hieu"))], question, ucfg)
 
 
 def _mem_focus_entry(t, pk, resolved_q: str) -> dict:
@@ -3728,11 +4230,34 @@ def _mem_after_answer(status_code: int, citations=None, answer: str = None):
     if f and f[1] is not None:
         st["last_kind"] = "entity"
     else:
-        d = _mem_doc_of(citations) if (_get_trace().get("path") or "").startswith(("rag", "router:", "table+rag", "meta:doc")) else None
-        if d:
+        _path = _get_trace().get("path") or ""
+        _rag_turn = _path.startswith(("rag", "router:", "table+rag", "meta:doc"))
+        # [gioithieu2] câu nhắc gần đủ TÊN 1 tài liệu không số hiệu (tiêu chí chặt) -> chủ đề đó, xét TRƯỚC văn bản có số
+        # hiệu (_mem_doc_of chỉ đếm trích dẫn có số hiệu: 1 đoạn lạc của QĐ khác cũng thành "văn bản chủ đạo"); lượt bảng lùi
+        # RAG ("table→rag…") cũng ghi chủ đề (không ghi văn bản số hiệu: giữ hành vi cũ)
+        tp = _mem_topic_of(citations, st["last_resolved"]) if _rag_turn or _path.startswith("table→rag") else None
+        d = _mem_doc_of(citations) if _rag_turn and not tp else None
+        if tp:
+            st["topic"], st["last_kind"] = tp, "topic"     # [gioithieu2] tài liệu chủ đạo không có số hiệu
+            st["topic_turn"] = m["turn"]
+        elif d:
             st["doc"], st["last_kind"] = d, "doc"
+        elif m.get("topic_used") and st.get("topic"):
+            st["last_kind"] = "topic"      # [gioithieu2] lượt vừa kế thừa chủ đề (vd đếm giảng viên của khoa) -> giữ chủ đề
+            st["topic_turn"] = m["turn"]
         else:
             st["last_kind"] = "other"
+    # [gioithieu3] chủ đề còn hiệu lực cho lượt KẾ TIẾP khi lượt này đã dùng chủ đề hoặc nêu tên một tài liệu không số hiệu,
+    # kể cả khi lượt này trả 1 thực thể bảng ("Trưởng khoa là ai?" -> 1 người; câu sau "website của khoa đó")
+    if st.get("last_kind") != "topic":
+        if m.get("topic_used") and st.get("topic"):
+            st["topic_turn"] = m["turn"]
+        else:
+            tq = _mem_topic_from_question(st["last_resolved"])
+            if tq:
+                st["topic"], st["topic_turn"] = tq, m["turn"]
+    print(f"[mem] sau lượt: last_kind={st.get('last_kind')} focus={(f[0], _hash_pii(f[1])) if f and f[1] else f}"
+          f"{' topic=' + st['topic']['title'] if st.get('last_kind') == 'topic' else ''}")
     if m.get("rich"):
         try:
             _mem_record_turn(m, st, answer, citations)
@@ -4294,6 +4819,8 @@ def ask():
     _warning_ctx.mem = None
     _warning_ctx.mem_focus = None
     _warning_ctx.rag_doc_strict = None    # [mem4] chỉ đặt khi câu nối tiếp kế thừa văn bản
+    _warning_ctx.rag_topic_source = None  # [gioithieu2] chỉ đặt khi câu nối tiếp kế thừa tài liệu không số hiệu
+    _warning_ctx.rag_topic_query = None
     _warning_ctx.profile_line, _warning_ctx.profile_used, _warning_ctx.profile_suggestion = "", None, None   # [m5]
     # [M2] Bearer tùy chọn: không có → khách như cũ; sai/hết hạn → 401 token_expired (trang refresh rồi gửi lại).
     # Auth tắt → (None, None), không đọc header.
@@ -5632,6 +6159,11 @@ def _ask_impl():
             if _res.doc:
                 _warning_ctx.rag_doc_strict = _res.doc            # [mem4] RAG chỉ trong văn bản kế thừa
                 _set_trace(memory_doc=_res.doc)
+            if "topic" in (_res.slots_used or []) and (_mstate.get("topic") or {}).get("source"):
+                _warning_ctx.rag_topic_source = _mstate["topic"]["source"]    # [gioithieu2] ưu tiên MỀM tài liệu chủ đề
+                _warning_ctx.rag_topic_query = _res.question
+                _warning_ctx.mem["topic_used"] = True
+                _set_trace(memory_topic=_mstate["topic"]["source"])
             if skip_k2 and not (_res.mode == "slot" and _res.question != question):
                 _r = _k2_try(question)    # [mem4] dấu hiệu nối tiếp nhưng không viết lại → vẫn tra câu đã duyệt như câu thường
                 if _r is not None:
@@ -5649,6 +6181,16 @@ def _ask_impl():
             mem_focus = _res.focus if _res.mode == "slot" else None
             if mem_focus:
                 hits = _mem_apply_focus(hits, mem_focus)
+
+        # [gioithieu3] câu nêu ĐÍCH DANH số hiệu một văn bản đã bị thay thế (metadata thay_the_boi) -> RAG trong văn bản thay
+        # thế + 1 câu cố định cho biết việc thay thế (văn bản cũ không còn trong kho tra cứu; không bịa nội dung cũ)
+        _warning_ctx.superseded_note = None
+        if not hits and not getattr(_warning_ctx, "rag_doc_strict", None):
+            _sup = _superseded_mention(question)
+            if _sup:
+                _warning_ctx.rag_doc_strict = _sup["new"]
+                _warning_ctx.superseded_note = _sup["note"]
+                _set_trace(superseded=f"{_sup['old']}→{_sup['new']}")
 
         # [FIX-3] "Ai đạt/giữ/thuộc Y" mà bảng không có cột/giá trị Y (vd giải Nobel)
         # -> ngoài phạm vi NGAY, không để router/agent/LLM tự đoán.
@@ -6019,6 +6561,10 @@ def _ask_impl():
                     and _missing_keyword_column([route["table"]], normalize_vn(question))):
                 print(f"[L0b-P1] router chọn bảng '{route['table']}' nhưng bảng không có cột cho câu hỏi -> RAG")
                 route, _router_fb = {"tool": "rag", "table": None}, True
+            # [gioithieu] router chọn bảng nhiều dòng/thực thể nhưng câu không hỏi cột nào của bảng (cùng tiêu chí tầng 0)
+            if (route["tool"] == "table" and not _pre_table and route.get("table") in matcher.registry
+                    and (_open_question_on_table(route["table"], [], question) or _subunit_question(route["table"], question))):
+                route = {"tool": "rag", "table": None}      # giữ cổng "chưa đủ căn cứ" của RAG (không đặt _router_fb)
             if route["tool"] in ("catalog", "capability"):   # [meta2] câu hỏi về chính trợ lý / kho → danh mục (0 LLM)
                 _r = _meta_execute(route, question, session_id, start_time, model_id_req)
                 if _r is not None:
@@ -6111,6 +6657,8 @@ def _ask_impl():
                         session_id, NO_EVIDENCE_TEXT, [], (time.time() - start_time) * 1000,
                         reused=False, model_id=model_id_req))
                 answer_text = build_final_response(None, rag_hits_all, question)
+                if getattr(_warning_ctx, "superseded_note", None):
+                    answer_text = _warning_ctx.superseded_note + "\n\n" + answer_text
                 citations = format_citations(rag_hits_all)
 
         # [dinhtuyen-2b] Nhánh BẢNG tự thừa nhận "chưa có dữ liệu / thông tin" (tổng hợp bởi LLM hoặc mẫu "chưa xác định chắc chắn")

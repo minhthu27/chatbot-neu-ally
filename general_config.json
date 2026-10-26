@@ -92,7 +92,8 @@
     "table_expansion_max_chars": 2500,
     "table_expansion_max_tables": 2,
     "table_expansion_trailing_chunks": 2,
-    "table_expansion_trailing_chars": 1000
+    "table_expansion_trailing_chars": 1000,
+    "enable_row_guard": true
   },
   "memory": {
     "enable_memory": true,
@@ -241,6 +242,12 @@
         "tất cả",
         "nhiều",
         "mấy"
+      ],
+      "year_deixis": [
+        "năm đó",
+        "năm ấy",
+        "cùng năm đó",
+        "cùng năm"
       ]
     },
     "enable_auth": true,
@@ -261,7 +268,37 @@
         "thông tư",
         "kế hoạch",
         "điều lệ"
-      ]
+      ],
+      "untitled": {
+        "enabled": true,
+        "plural_prev": [
+          "các",
+          "những",
+          "nhiều",
+          "mỗi",
+          "mấy",
+          "từng",
+          "một",
+          "mọi"
+        ],
+        "blocked_next": [
+          "nào",
+          "khác"
+        ],
+        "title_stopwords": [
+          "về",
+          "của",
+          "tại",
+          "thuộc"
+        ],
+        "place_deixis": [
+          "ở đó",
+          "tại đó",
+          "ở đấy",
+          "tại đấy",
+          "nơi đó"
+        ]
+      }
     },
     "enable_async_summary": false
   },
@@ -305,7 +342,10 @@
       "thpt",
       "chuan",
       "sinh"
-    ]
+    ],
+    "enable_open_question_guard": true,
+    "enable_type_noun_conflict": true,
+    "open_question_min_unexplained": 2
   },
   "auth": {
     "allowed_email_domains": [
@@ -359,5 +399,9 @@
       "Điều kiện xét học bổng khuyến khích học tập",
       "Giới thiệu Khoa Thống kê"
     ]
+  },
+  "agent": {
+    "max_iterations": 6,
+    "max_execution_time": 60
   }
 }

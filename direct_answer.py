@@ -84,12 +84,14 @@ def _label_phrases(label: str) -> list:
     return [" ".join(words[:j]) for j in range(2, len(words) + 1)]
 
 
-def requested_columns(question: str, cols: list, labels: dict) -> list:
-    """Cột mà câu hỏi nhắc tới (qua nhãn tiếng Việt hoặc tên cột gốc)."""
+def requested_columns(question: str, cols: list, labels: dict, synonyms: dict = None) -> list:
+    """Cột mà câu hỏi nhắc tới (qua nhãn tiếng Việt, tên cột gốc, hoặc [gioithieu3] từ đồng nghĩa registry
+    column_synonyms — vd "mã xét tuyển" cho cột mã)."""
     q = normalize_vn(question)
     out = []
     for c in cols:
-        phrases = _label_phrases(labels.get(c, c)) + [normalize_vn(c)]
+        phrases = _label_phrases(labels.get(c, c)) + [normalize_vn(c)] + [
+            normalize_vn(x) for x in ((synonyms or {}).get(c) or []) if isinstance(x, str)]
         if any(p and _contains_word(q, p) for p in phrases):
             out.append(c)
     return out
@@ -127,7 +129,7 @@ def render_direct(df: pd.DataFrame, cfg: dict, question: str,
                if c in df.columns]
     identity = set(name_cols) | ({pk} if pk else set())
     # Cột NGỮ CẢNH cũng có thể được hỏi đích danh (vd "phương thức nào"), trừ cột năm.
-    asked = [c for c in requested_columns(question, candidates, labels)
+    asked = [c for c in requested_columns(question, candidates, labels, cfg.get("column_synonyms"))
              if c != year_col and c not in identity - {pk}]
     if not asked:
         # Câu không nêu rõ cột nào (vd "kỷ luật... học bổng" khớp nhầm ngành Luật,

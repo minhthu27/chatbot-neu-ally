@@ -647,6 +647,13 @@ def try_answer(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[st
     spec = parse(question, meta, abbreviations, extra_stopwords)
     if spec is None or not spec.ops:
         return None
+    # [gioithieu3] "Trường X gồm những khoa nào", "Khoa Y nằm ở phòng nào": vừa LỌC theo một đơn vị vừa hỏi "<loại đơn vị>
+    # nào" trên CÙNG cột đơn vị -> hỏi đơn vị CON / vị trí của đơn vị, bảng (mỗi dòng 1 người) không có -> giao đường khác.
+    # Vẫn giữ câu xếp hạng theo đơn vị ("khoa nào nhiều phó giáo sư nhất").
+    if (spec.group_col and not ({"rank_max", "rank_min"} & spec.ops)
+            and any(spec.group_col in c.cols for c in spec.conds)):
+        global_reason("subunit_of_unit")
+        return None
     if not spec.conds and not spec.name_words and not spec.unit_prefix and not ({"rank_max", "rank_min"} & spec.ops) \
             and "count" not in spec.ops:
         return None
@@ -826,3 +833,28 @@ def unexplained(df: pd.DataFrame, cfg: dict, question: str, known_text: str = ""
         for nt, _v, _d, _a in fc.forms:
             allowed |= set(nt)
     return [t for i, t in enumerate(toks) if not used[i] and t not in allowed and not t.isdigit() and len(t) >= 2]
+
+
+def asked_columns(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[str] = None,
+                  abbreviations: Optional[dict] = None) -> list:
+    """[gioithieu] Các cột mà câu hỏi NHẮC tới (nhãn cột kể cả "mã/tên …", `column_synonyms`, giá trị facet; bản thân
+    tên thực thể không phải là nhãn cột nên không tính). Rỗng = câu không hỏi thuộc tính nào bảng có."""
+    meta = get_meta(df, cfg, year_col)
+    toks = _norm_q(" ".join(_words(question, abbreviations))).split()
+    skip = set()
+    found = []
+
+    def _has(phrase: str) -> bool:
+        sub = tuple(_norm_q(phrase).split())
+        return bool(sub) and bool(_find_sub(toks, sub, [False] * len(toks)))
+
+    for c in df.columns:
+        if c in skip:
+            continue
+        phr = list(meta.label_phr.get(c) or []) + list((cfg.get("column_synonyms") or {}).get(c) or [])
+        if any(_has(p) for p in phr):
+            found.append(c)
+    for c, fc in meta.facets.items():
+        if c not in found and c not in skip and any(_find_sub(toks, nt, [False] * len(toks)) for nt, _v, _d, _a in fc.forms):
+            found.append(c)
+    return found

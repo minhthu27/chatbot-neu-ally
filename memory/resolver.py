@@ -246,7 +246,119 @@ def _doc_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p: 
 _PLURAL = {"hai", "2", "ba", "3", "cac", "nhung", "may", "bon", "4"}     # đã bỏ dấu (norm_aligned)
 
 
+def _topic_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p: dict):
+    """[gioithieu2] Câu nối tiếp sau 1 lượt RAG có TÀI LIỆU CHỦ ĐẠO KHÔNG CÓ SỐ HIỆU (state.last_kind == "topic", vd
+    "Giới thiệu khoa Công nghệ thông tin"): câu dùng danh từ LOẠI trơn ("giới thiệu về khoa", "khoa có những ngành nào")
+    mà danh từ đó có trong TÊN tài liệu -> thay danh từ bằng phần tên tài liệu từ danh từ đó ("khoa Công nghệ thông tin").
+    Viết lại MỀM (không lọc RAG theo tài liệu). Không áp khi: câu có thực thể bảng; danh từ đứng sau từ số nhiều/định lượng
+    ("các khoa", "bao nhiêu khoa"); sau danh từ là "nào/khác" hoặc tên riêng viết hoa ("Khoa Bảo hiểm")."""
+    tp = (state or {}).get("topic")
+    # chủ đề còn hiệu lực: lượt trước là RAG về tài liệu đó, HOẶC lượt trước đã dùng/nêu chủ đề (vd "Trưởng khoa là ai?" trả
+    # 1 người — focus thành người nhưng câu sau "website của khoa đó" vẫn nói về khoa) [gioithieu3]
+    active = (state or {}).get("last_kind") == "topic" or (
+        tp and (state or {}).get("topic_turn") is not None and (state or {}).get("topic_turn") == (state or {}).get("turn"))
+    # hit CHỈ qua chức vụ / bí danh chức vụ ("trưởng khoa", "ban lãnh đạo khoa", "hiệu trưởng") không nêu đơn vị nào -> vẫn
+    # là câu nối tiếp về đơn vị đang nói
+    if not tp or not active or any(
+            not str(getattr(h, "ten_khop", "")).startswith(("[chức vụ", "[alias]")) for h in hits or []):
+        return None
+    ucfg = ((cfg or {}).get("doc_topic") or {}).get("untitled") or {}
+    if not ucfg.get("enabled", True):
+        return None
+    title = str(tp.get("title") or "").strip()
+    tn = norm_aligned(title)
+    nouns = set(p["generic_nouns"])
+    for t in env.tables():
+        nouns |= {norm_aligned(x).strip() for x in env.entity_nouns(t)}
+    # [gioithieu3] câu ĐÃ nêu một đơn vị (tên đơn vị có trong dữ liệu, hoặc danh từ loại + tên viết hoa: "Còn khoa Thống kê
+    # thì…") -> nói về đơn vị đó, KHÔNG kế thừa
+    nq_s = " " + re.sub(r"[^\w\s]", " ", nq) + " "
+    nq_s = re.sub(r"\s+", " ", nq_s)
+    if any(" " + u + " " in nq_s for u in (env.unit_names() if hasattr(env, "unit_names") else [])):
+        return None
+    for n in nouns:
+        for m in re.finditer(rf"\b{re.escape(n)}\b", nq):
+            nxt = question[m.end():].split()
+            if nxt and nxt[0][:1].isupper() and m.start() > 0:
+                return None
+    blocked_prev = {norm_aligned(w).strip() for w in ucfg.get("plural_prev") or []} | _PLURAL
+    blocked_next = {norm_aligned(w).strip() for w in ucfg.get("blocked_next") or []}
+    dem = re.compile(rf"\s+({_alt(((cfg or {}).get('followup') or {}).get('demonstratives') or [])})\b")
+    # "ở đó / tại đó …" (không có danh từ loại) -> "ở <tên đơn vị trong tên tài liệu>" [gioithieu3]
+    place = [unicodedata.normalize("NFC", w).lower() for w in ucfg.get("place_deixis") or [] if isinstance(w, str)]
+    q_low = unicodedata.normalize("NFC", question).lower()
+    for ph in sorted(place, key=len, reverse=True):
+        k = q_low.find(ph)
+        if k >= 0 and not re.search(r"\w", q_low[k + len(ph):k + len(ph) + 1] or " "):
+            first = min((mm.start() for n in nouns for mm in [re.search(rf"\b{re.escape(n)}\b", tn)] if mm), default=None)
+            if first is None:
+                break
+            prep = question[k:k + len(ph)].split()[0]
+            rq = question[:k] + f"{prep} {title[first:].strip()}" + question[k + len(ph):]
+            return Resolution("dependent", rq, "slot", None, "chủ đề tài liệu (không số hiệu)", ["topic"])
+    for n in sorted((x for x in nouns if x), key=len, reverse=True):
+        tm = re.search(rf"\b{re.escape(n)}\b", tn)
+        if not tm:
+            continue
+        for m in re.finditer(rf"\b{re.escape(n)}\b", nq):
+            # [dinhtuyen-1] đã gõ dấu thì dấu phải khớp: "hiệu TRƯỞNG" không phải danh từ "trường"
+            word_o = unicodedata.normalize("NFC", question[m.start():m.end()].lower())
+            if (p["diacritic_guard"] and any(ord(ch) > 127 for ch in word_o)
+                    and word_o not in p["pron_noun_forms"]):
+                continue
+            before = nq[:m.start()].split()
+            if before and before[-1] in blocked_prev:
+                continue
+            end = m.end()
+            dm = dem.match(nq, end)
+            if dm:
+                end = dm.end()                     # "khoa đó/này" -> thay cả cụm (không để "… Khoa Khoa học cơ sở đó")
+            rest_n = nq[end:].split()
+            rest_o = question[end:].split()
+            if rest_n and (re.sub(r"\W", "", rest_n[0]) in blocked_next
+                           or (rest_o and rest_o[0][:1].isupper())):
+                continue
+            rq = question[:m.start()] + title[tm.start():].strip() + question[end:]
+            return Resolution("dependent", rq, "slot", None, "chủ đề tài liệu (không số hiệu)", ["topic"])
+    return None
+
+
 def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float = None) -> Resolution:
+    """[gioithieu3] "năm đó / năm ấy" (cụm cấu hình followup.year_deixis, so CÓ DẤU — "năm nay", "năm kia" khác nghĩa) ->
+    năm DUY NHẤT của câu trước, rồi giải phần còn lại như thường ("Ngành đó năm đó chỉ tiêu bao nhiêu?" -> "Ngành X năm
+    2023 chỉ tiêu bao nhiêu?"; "Điểm chuẩn năm đó?" -> câu mềm gắn thực thể đang nói)."""
+    q2 = _fill_year_deixis(question, state, cfg)
+    if q2 == question:
+        return _resolve_core(question, hits, state, env, cfg, now)
+    r = _resolve_core(q2, hits, state, env, cfg, now)
+    if r.kind in ("standalone", "ambiguous") and not r.clarify:
+        focus = (state or {}).get("focus")
+        window = float(((cfg or {}).get("soft_followup_window_s")) or 600)
+        now_ = time.time() if now is None else now
+        if (focus and not hits and not re.search(r"\bnao\b", norm_aligned(q2))
+                and now_ - float(focus.get("ts") or 0) <= window):
+            rq = re.sub(r"\s*([?.!]*)\s*$", lambda mm: f" của {_label(focus, env)}{mm.group(1)}", q2, count=1)
+            return Resolution("dependent", rq, "slot", (focus["table"], focus["pk"]), "năm của câu trước", ["year", "focus"])
+        return Resolution("dependent", q2, "slot", None, "năm của câu trước", ["year"])
+    if "year" not in (r.slots_used or []):
+        r.slots_used = list(r.slots_used or []) + ["year"]
+    return r
+
+
+def _fill_year_deixis(question: str, state: dict, cfg: dict) -> str:
+    forms = [unicodedata.normalize("NFC", w).lower().strip()
+             for w in (((cfg or {}).get("followup") or {}).get("year_deixis") or []) if isinstance(w, str) and w.strip()]
+    if not forms:
+        return question
+    years = list(dict.fromkeys(YEAR_RE.findall(norm_aligned((state or {}).get("last_resolved") or ""))))
+    if len(years) != 1:
+        return question
+    q = unicodedata.normalize("NFC", question)
+    pat = re.compile(r"(?<!\w)(" + "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True)) + r")(?!\w)", re.I)
+    return pat.sub(f"năm {years[0]}", q)
+
+
+def _resolve_core(question: str, hits: list, state: dict, env, cfg: dict, now: float = None) -> Resolution:
     now = time.time() if now is None else now
     p = _patterns(cfg, env)
     nq = norm_aligned(question)
@@ -255,7 +367,7 @@ def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float =
     res = Resolution(question=question)
 
     # 0) [mem4] câu nối tiếp sau lượt RAG có văn bản chủ đạo → kế thừa văn bản
-    r = _doc_followup(question, nq, hits, state, env, cfg, p)
+    r = _doc_followup(question, nq, hits, state, env, cfg, p) or _topic_followup(question, nq, hits, state, env, cfg, p)
     if r:
         return r
 

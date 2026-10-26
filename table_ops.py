@@ -252,7 +252,7 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
 
     numeric = [c for c in df_full.columns
                if c not in (year_col, pk) and pd.api.types.is_numeric_dtype(df_full[c])]
-    measures = requested_columns(question, numeric, labels)
+    measures = requested_columns(question, numeric, labels, cfg.get("column_synonyms"))
     if not measures:
         measures = _single_word_measure(q, numeric, labels)      # [GĐ-B8 A1] "điểm" -> Điểm chuẩn
     default_measure_used = False
@@ -917,7 +917,8 @@ def missing_years_answer(question: str, df: pd.DataFrame, cfg: dict, asked_years
     noun = (cfg.get("entity_nouns") or [""])[0]
     who = (f"{noun} " if noun else "") + _fmt_list([f"**{n}**" for n in names]) if names else "đối tượng này"
     labels = cfg.get("column_labels") or {}
-    cols = requested_columns(question, [c for c in labels if c in df.columns and c != year_col], labels)
+    cols = requested_columns(question, [c for c in labels if c in df.columns and c != year_col], labels,
+                             cfg.get("column_synonyms"))
     what = labels.get(cols[0], "") if len(cols) == 1 else ""
     what = what[:1].lower() + what[1:]
     asked = _fmt_list([f"**{y}**" for y in sorted(set(map(str, asked_years)))])

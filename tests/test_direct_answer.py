@@ -82,11 +82,22 @@ class TestDirectAnswer(unittest.TestCase):
 
     def test_requires_explicit_column(self):
         # Khớp nhầm thực thể / không nêu cột -> không đoán
+        # [gioithieu3] "mã tuyển sinh" nay là từ đồng nghĩa đã khai của cột mã (registry column_synonyms) -> dùng cụm
+        # CHƯA khai để giữ ý "không đoán cột"
         for q in ["Sinh viên bị kỷ luật ở mức nào thì không được xét học bổng?",
-                  "Ngành Quản lý công có mã tuyển sinh là gì?"]:
+                  "Ngành Quản lý công có mã hồ sơ là gì?"]:
             hits = [h for h in self.m.match(q) if h.table == "nganh"]
             if hits:
                 self.assertIsNone(da.render_direct(hits[0].rows, self.cfg, q), q)
+
+    def test_column_synonyms(self):
+        cfg = dict(self.cfg, column_synonyms={"Manganh": ["mã tuyển sinh"]})
+        q = "Ngành Quản lý công có mã tuyển sinh là gì?"
+        hits = [h for h in self.m.match(q) if h.table == "nganh"]
+        self.assertIn("7340403", da.render_direct(hits[0].rows, cfg, q))
+        self.assertEqual(da.requested_columns(q, ["Manganh"], {"Manganh": "Mã ngành"}), [])
+        self.assertEqual(da.requested_columns(q, ["Manganh"], {"Manganh": "Mã ngành"}, {"Manganh": ["mã tuyển sinh"]}),
+                         ["Manganh"])
 
     def test_context_column_can_be_asked(self):
         q = "Năm 2018 ngành Ngôn ngữ Anh xét tuyển theo phương thức nào?"
