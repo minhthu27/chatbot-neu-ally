@@ -865,6 +865,60 @@ def _unit_names_other(t: str) -> list:
     return sorted(out, key=len, reverse=True)
 
 
+def _section_table_vocab(cfg: dict, df, year_col) -> set:
+    """[cautruc] Từ (bỏ dấu) mà BẢNG dùng: nhãn cột, column_synonyms, giá trị facet. Từ trong tập này cho thấy câu có thể hỏi
+    bảng ("xét tuyển kết hợp bao nhiêu điểm") chứ không phải mô tả."""
+    meta = table_query.get_meta(df, cfg, year_col)
+    out = set()
+    for ph in meta.label_phr.values():
+        for p_ in ph:
+            out |= set(p_.split())
+    for syn in (cfg.get("column_synonyms") or {}).values():
+        for s_ in syn or []:
+            out |= set(table_query._norm_q(s_).split())
+    for fc in meta.facets.values():
+        for nt, _v, _d, _a in fc.forms:
+            out |= set(nt)
+    return out
+
+
+def _section_described_entity(question: str, known_names: list, table_vocab=frozenset()):
+    """[cautruc] Tiêu đề mục tài liệu (doc_sections, tên riêng) có trong câu VÀ trùng một tên thực thể đã biết của bảng,
+    và phần còn lại của câu (sau khi bỏ tên, danh từ loại theo cụm, từ ngữ pháp/nối) còn từ nội dung mà bảng KHÔNG dùng
+    (ngoài nhãn cột/synonym/giá trị facet) -> tiêu đề đó; ngược lại None. Cờ rag.enable_section_route."""
+    if not known_names or not _rag_flag("enable_section_route", True):
+        return None
+    sec = _sections()
+    if not sec:
+        return None
+    import doc_sections
+    nouns = _section_type_nouns()
+    phrases = sorted(_section_type_noun_phrases(), key=len, reverse=True)
+    # từ nối diễn ngôn (câu nối tiếp "Còn ngành X thì sao?", "thế X?") không phải vị ngữ mô tả: để tầng bộ nhớ/bảng xử lý
+    disc = set(normalize_vn(w).lower() for w in (_rag_cfg().get("section_route_discourse_words")
+                                                  or ["còn", "thế", "vậy", "thì", "sao", "nhỉ", "nhé"]))
+    names = {doc_sections.title_key(n, normalize_vn) for n in known_names if str(n).strip()}
+    for k, nodes in sec.mentioned(question, single_word_ok=lambda w: w in nouns):
+        if k not in names:
+            continue
+        # nội dung trong ngoặc (viết tắt đã mở rộng "Công nghệ thông tin (CNTT)") không phải vị ngữ
+        rest = re.sub(r"[^\w\s]", " ", normalize_vn(re.sub(r"\([^)]*\)", " ", question or "")).lower())
+        rest = (" " + re.sub(r"\s+", " ", rest) + " ").replace(" " + k + " ", " § ")     # giữ chỗ: cụm danh từ không bắc qua tên
+        for ph in phrases:                      # danh từ loại theo CỤM ("ngành học", "chương trình"), không theo từ cuối
+            rest = rest.replace(" " + ph + " ", " ")
+        pred = [w for w in rest.split() if w != "§" and w not in disc and w not in table_query._GRAMMAR and not w.isdigit() and len(w) >= 2]
+        hit = [w for w in pred if w in table_vocab]
+        if pred and not hit:
+            return k
+        # từ của bảng rất chung ("môn" trong "Tổ hợp môn xét tuyển") không đủ để giữ câu "học những môn gì": chỉ ≤ 1 từ của bảng
+        # VÀ một từ ngoài bảng trùng chủ đề các mục con của chính mục này (học phần, học kỳ, cơ hội nghề nghiệp…) -> câu mô tả
+        if pred and len(hit) <= 1:
+            topic = set().union(*(sec.subtree_words(n) for n in nodes))
+            if any(w in topic for w in pred if w not in table_vocab):
+                return k
+    return None
+
+
 def _open_question_on_table(t: str, hs: list, question: str) -> bool:
     """[gioithieu] Hit theo TÊN trên bảng nhiều dòng/thực thể (chuỗi thời gian, vd ngành × năm × phương thức) nhưng câu hỏi
     KHÔNG hỏi thuộc tính nào bảng có (không nhãn cột/synonym/giá trị facet, không con số/năm, không ý tính toán) và còn
@@ -905,6 +959,14 @@ def _open_question_on_table(t: str, hs: list, question: str) -> bool:
                     known += [str(v) for v in rows[c].dropna().unique()[:3]]
         if not hs:      # router chọn bảng (không có hit): tên thực thể có trọn trong câu coi là đã giải thích
             known += _names_in_question(t, cfg, df, question)
+        # [cautruc] câu MÔ TẢ về một thực thể có MỤC riêng trong tài liệu (vd "cơ hội nghề nghiệp ngành CNTT", "ngành KHMT
+        # học những gì"): bảng không có cột nào được hỏi -> đi RAG (mục tài liệu), không Pandas agent nhiều bước. Câu chỉ nêu
+        # tên ("Ngành CNTT") vẫn giữ bảng. Tín hiệu: tiêu đề mục (doc_sections) trùng tên thực thể của bảng.
+        sect = _section_described_entity(question, known, _section_table_vocab(cfg, df, yc))
+        if sect:
+            print(f"[cautruc] câu mô tả '{sect}' có mục tài liệu, bảng '{t}' không có cột được hỏi -> bỏ hit, đi RAG")
+            _set_trace(open_question_dropped=[f"section:{sect}"])
+            return True
         unx = table_query.unexplained(df, cfg, question, known_text=" ".join(known), year_col=yc, abbreviations=abbr,
                                       extra_stopwords=mcfg.get("table_ops_stopwords"))
     except Exception as e:
@@ -2464,6 +2526,99 @@ def _topic_source_extra(docs: list) -> list:
     return extra
 
 
+def _section_type_nouns() -> set:
+    """[cautruc] danh từ loại (bỏ dấu, từ cuối): memory.followup.generic_nouns + entity_nouns của mọi bảng registry."""
+    words = list(((_mem_cfg().get("followup") or {}).get("generic_nouns")) or [])
+    for cfg in (matcher.registry or {}).values():
+        words += list(cfg.get("entity_nouns") or [])
+    return {normalize_vn(str(w)).lower().split()[-1] for w in words if str(w).strip()}
+
+
+def _section_type_noun_phrases() -> set:
+    """[cautruc] như _section_type_nouns nhưng giữ NGUYÊN CỤM (bỏ dấu): "ngành học", "chương trình", "văn bản"."""
+    words = list(((_mem_cfg().get("followup") or {}).get("generic_nouns")) or [])
+    for cfg in (matcher.registry or {}).values():
+        words += list(cfg.get("entity_nouns") or [])
+    return {re.sub(r"\s+", " ", normalize_vn(str(w)).lower()).strip() for w in words if str(w).strip()}
+
+
+def _section_scoped_extra(query: str, docs: list) -> list:
+    """[cautruc] Câu hỏi nêu TÊN một mục của tài liệu (tiêu đề tên riêng, vd "CÔNG NGHỆ THÔNG TIN (ĐHCQ)", "KHOA KINH TẾ
+    HỌC") -> thêm các đoạn THUỘC mục đó (đoạn đầu mục + đoạn khớp phần còn lại của câu hỏi theo từ hiếm, kiểu TF-IDF như
+    _topic_source_extra) và 1 đoạn liệt kê mục con (tên tiêu đề cấp dưới, lấy từ tài liệu). Trần rag.section_max_nodes /
+    section_max_chunks / section_max_chars. Không khớp mục nào -> [] (giữ nguyên truy xuất cũ)."""
+    if vector_store is None or not _rag_flag("enable_section_scope", True):
+        return []
+    sec = _sections()
+    if not sec:
+        return []
+    import math
+    from langchain_core.documents import Document
+    nouns = _section_type_nouns()
+    found = sec.mentioned(query, single_word_ok=lambda w: w in nouns)
+    if not found:
+        return []
+    by_source, pos = _doc_order()
+    qn = normalize_vn(query or "").lower()
+
+    def qual_hit(node):                     # "(ĐHCQ)", "(E-BDB, CTTA)": phần trong ngoặc có trong câu hỏi
+        return sum(1 for q in re.findall(r"\(([^)]*)\)", node[1][-1])
+                   for w in re.split(r"[,\s]+", normalize_vn(q).lower()) if len(w) >= 3 and w in qn)
+
+    cand = [n for _, nodes in found for n in nodes]
+    cand.sort(key=lambda n: (-qual_hit(n), -len(sec.nodes[n]["chunks"])))
+    cand = cand[:_rag_int("section_max_nodes", 3)]
+    present = {d.metadata.get("chunk_id") for d in docs}
+    title_toks = {w for _, nodes in found for n in nodes for w in _rag_tokens(n[1][-1])}
+    stop = _title_stopwords()
+    qt = {w for w in _rag_tokens(query) if w not in stop and w not in title_toks}
+    max_chunks, max_chars = _rag_int("section_max_chunks", 6), _rag_int("section_max_chars", 3500)
+    extra, used = [], 0
+    for node in cand:
+        info = sec.nodes[node]
+        items = [by_source[pos[c][0]][pos[c][1]] for c in info["chunks"] if c in pos]
+        if not items:
+            continue
+        # [latency] mục chứa đơn vị chứa đơn vị: CHÁU cũng là tên riêng (vd Trường › Khoa › chương trình) -> chỉ đoạn mở đầu +
+        # danh sách mục con; chi tiết chương trình của từng khoa không chèn (trước: "giới thiệu Trường X" 20–22 nghìn ký tự,
+        # 700–1024 token, 16–22 s). Khoa (cháu là tên LOẠI mục: "Chương trình đào tạo", "Cơ hội nghề nghiệp") giữ nguyên:
+        # bỏ đoạn chương trình ở cấp khoa làm model lấp bằng đoạn khác, gán sai ngành.
+        import doc_sections
+        compact = _rag_flag("enable_section_container_compact", True) and any(
+            doc_sections.title_key(g, normalize_vn) in sec.match_keys for c in info["children"]
+            for g in sec.nodes.get((node[0], node[1] + (c,)), {}).get("children", []))
+        if len(info["children"]) >= 2:
+            m0 = dict(items[0].metadata)
+            m0["chunk_id"] = f"{m0.get('chunk_id')}#muc_con"
+            m0["content_type"] = "text"
+            def _child(c):       # mục thu gọn: kèm tên riêng của tầng cháu ("CÁC NGÀNH ĐÀO TẠO (gồm: A; B)")
+                gs = sec.nodes.get((node[0], node[1] + (c,)), {}).get("children", []) if compact else []
+                gs = [g for g in gs if doc_sections.title_key(g, normalize_vn) in sec.match_keys]
+                return f"{c} (gồm: {'; '.join(gs)})" if gs else c
+            extra.append(Document(page_content=f"Mục «{info['title']}» trong tài liệu gồm các mục: "
+                                               + "; ".join(_child(c) for c in info["children"]) + ".", metadata=m0))
+        toks = [set(_rag_tokens(sec.label(d.metadata.get("chunk_id"), 6) + " " + d.page_content)) for d in items]
+        n = len(items)
+        # từ có ở > 50% đoạn của mục ("chương trình", "đào tạo" trong nhãn mọi học kỳ) không phân biệt gì -> trọng số 0; đoạn không
+        # có bằng chứng từ hiếm nào KHÔNG được chèn (đã có đoạn đầu mục + đoạn liệt kê mục con), không lấp theo thứ tự tài liệu
+        idf = {w: (lambda df: math.log((n + 1) / (1 + df)) if df <= n / 2 else 0.0)(sum(1 for t in toks if w in t)) for w in qt}
+        score = {i: sum(idf[w] for w in qt & toks[i]) for i in range(1, n)}
+        rest = sorted((i for i in range(1, n) if score[i] > 0), key=lambda i: (-score[i], i))
+        for i in [0] + ([] if compact else rest):
+            d = items[i]
+            if len(extra) >= max_chunks or used + len(d.page_content) > max_chars:
+                break
+            if d.metadata.get("chunk_id") in present:
+                continue
+            present.add(d.metadata.get("chunk_id"))
+            extra.append(d)
+            used += len(d.page_content)
+    if extra:
+        _set_trace(section_scope=[" › ".join(n[1][-2:]) for n in cand], section_added=len(extra))
+        print(f"[cautruc] mục được nêu {[n[1][-1] for n in cand]}: +{len(extra)} đoạn ({used} ký tự)")
+    return extra
+
+
 def _title_scoped_extra(query: str, docs: list) -> list:
     if vector_store is None or not _cfg_flag("enable_title_scoped_rag", True):
         return []
@@ -2528,6 +2683,14 @@ def _title_scoped_extra(query: str, docs: list) -> list:
 
 
 def rag_retrieve(query: str, k: int = RAG_TOP_K):
+    _t0 = time.perf_counter()
+    try:
+        return _rag_retrieve_impl(query, k)
+    finally:
+        _set_trace(t_retrieve_ms=round((time.perf_counter() - _t0) * 1000))   # [latency] đo chặng
+
+
+def _rag_retrieve_impl(query: str, k: int = RAG_TOP_K):
     """RAG THUẦN — dùng khi router chọn thẳng 'rag' (câu hỏi về văn bản/quy
     chế), KHÔNG áp ngưỡng chặt vì đây là nguồn thông tin chính, không phải bổ
     sung tuỳ chọn. Đã áp dụng Filtering (metadata) + Hybrid Search (BM25 +
@@ -2556,7 +2719,9 @@ def rag_retrieve(query: str, k: int = RAG_TOP_K):
         print(f"[rag_retrieve] filter={metadata_filter} ra 0 kết quả -> thử lại không lọc, "
               f"ra {len(docs)} kết quả")  
         metadata_filter = {}
-    docs = _title_scoped_extra(query, docs) + docs      # [GĐ-B8 B1] đặt trước: văn bản khớp tên
+    _tse = _title_scoped_extra(query, docs)             # [GĐ-B8 B1] đặt trước: văn bản khớp tên
+    # [cautruc] rồi đến đoạn của MỤC tài liệu được nêu tên (chương trình, khoa…), trước kết quả tìm kiếm thường
+    docs = _tse + _section_scoped_extra(query, _tse + docs) + docs
     docs = _topic_source_extra(docs) + docs             # [gioithieu2] tài liệu chủ đề kế thừa (không số hiệu)
     docs = _augment_with_acronym_search(query, docs, max_extra=2)
 
@@ -2626,19 +2791,10 @@ def _expand_with_adjacent_chunks(docs: list, expand: int = 1) -> list:
     if vector_store is None or not docs:
         return docs
 
-    from collections import defaultdict, OrderedDict
-    by_source = defaultdict(list)
-    for d in vector_store.docstore._dict.values():
-        sf = d.metadata.get("source_file")
-        cid = d.metadata.get("chunk_id", "")
-        by_source[sf].append((cid, d))
-    for sf in by_source:
-        by_source[sf].sort(key=lambda t: t[0])
-
-    pos_index = {}
-    for sf, items in by_source.items():
-        for pos, (cid, _) in enumerate(items):
-            pos_index[cid] = (sf, pos)
+    from collections import OrderedDict
+    # [cautruc] dùng chung thứ tự tài liệu của _doc_order (vị trí trong file chunk) — trước tự xếp theo chunk_id
+    _by, pos_index = _doc_order()
+    by_source = {sf: [(d.metadata.get("chunk_id", ""), d) for d in items] for sf, items in _by.items()}
 
     result = OrderedDict()
     for d in docs:
@@ -2854,20 +3010,55 @@ def _table_rows(d) -> list:
 _doc_order_cache = {"vs": None, "by_source": {}, "pos": {}}
 
 
+def _chunk_file_positions(sources) -> dict:
+    """[cautruc] {chunk_id: vị trí trong file chunk JSON} = thứ tự THẬT trong tài liệu. Chunk mới sau finalize mang mã băm
+    nội dung ("::h…", chunk_status.py) nên xếp theo mã làm đảo thứ tự (đoạn kề của CNTT thành đoạn Khoa Du lịch)."""
+    out = {}
+    d = BASE / "data" / "processed" / "chunks"
+    for sf in sources:
+        try:
+            for i, c in enumerate(json.loads((d / f"{sf}.json").read_text(encoding="utf-8"))):
+                cid = (c.get("metadata") or {}).get("chunk_id")
+                if cid:
+                    out[cid] = i
+        except Exception:
+            continue                      # không có / hỏng file chunk -> lùi về xếp theo mã như trước
+    return out
+
+
 def _doc_order():
-    """chunk theo thứ tự gốc trong từng file nguồn (cache theo vector_store hiện hành)."""
+    """chunk theo thứ tự gốc trong từng file nguồn (cache theo vector_store hiện hành). [cautruc] thứ tự = vị trí trong
+    file chunk JSON (cờ rag.enable_chunk_file_order), chunk không có trong file -> sau cùng, theo mã."""
     vs = vector_store
     if _doc_order_cache["vs"] is not vs:
         from collections import defaultdict
         by_source = defaultdict(list)
         for d in vs.docstore._dict.values():
             by_source[d.metadata.get("source_file")].append(d)
+        fpos = _chunk_file_positions(by_source) if _rag_flag("enable_chunk_file_order", True) else {}
         for sf in by_source:
-            by_source[sf].sort(key=lambda x: x.metadata.get("chunk_id", ""))
+            by_source[sf].sort(key=lambda x: (fpos.get(x.metadata.get("chunk_id", ""), 10 ** 9),
+                                              x.metadata.get("chunk_id", "")))
         pos = {d.metadata.get("chunk_id", ""): (sf, i)
                for sf, items in by_source.items() for i, d in enumerate(items)}
-        _doc_order_cache.update(vs=vs, by_source=by_source, pos=pos)
+        _doc_order_cache.update(vs=vs, by_source=by_source, pos=pos, sections=None)
     return _doc_order_cache["by_source"], _doc_order_cache["pos"]
+
+
+def _sections():
+    """[cautruc] chỉ mục mục tài liệu (doc_sections.SectionIndex) theo thứ tự tài liệu, cache theo vector_store."""
+    if vector_store is None:
+        return None
+    by_source, _ = _doc_order()
+    if _doc_order_cache.get("sections") is None:
+        import doc_sections
+        try:
+            _doc_order_cache["sections"] = doc_sections.SectionIndex(
+                by_source, normalize_vn, max_title_nodes=_rag_int("section_title_max_nodes", 3))
+        except Exception as e:
+            print(f"⚠️  [cautruc] dựng chỉ mục mục lỗi: {type(e).__name__}: {e}")
+            _doc_order_cache["sections"] = False
+    return _doc_order_cache["sections"] or None
 
 
 def _table_run(d):
@@ -3044,10 +3235,19 @@ def _build_rag_context(rag_hits: list) -> str:
             body = "\n".join([first[0].rstrip(), sep.rstrip()] + rows)
         else:
             body = d.page_content
-        key = (m.get("source_file"), m.get("dieu"))
         dieu = str(m.get("dieu") or "").strip().lstrip("#").strip()
-        if len(dieu) > mx:
-            dieu = dieu[:mx].rsplit(" ", 1)[0] + "…"
+        # [cautruc] nhãn = đường dẫn mục (≤ 3 cấp cuối, vd "KHOA CNTT › CÔNG NGHỆ THÔNG TIN (ĐHCQ) › CƠ HỘI NGHỀ NGHIỆP"):
+        # LLM biết đoạn thuộc chương trình nào; tài liệu không có tiêu đề -> giữ nhãn "dieu" như cũ
+        sec = _sections() if _rag_flag("enable_section_label", True) else None
+        slab = sec.label(m.get("chunk_id"), _rag_int("section_label_levels", 3)) if sec else ""
+        if slab:
+            dieu = slab
+            mx_lab = _rag_int("section_label_path_max_chars", 160)
+        else:
+            mx_lab = mx
+        if len(dieu) > mx_lab:
+            dieu = dieu[:mx_lab].rsplit(" ", 1)[0] + "…"
+        key = (m.get("source_file"), dieu)
         text = redact_known_pii_values(redact_pii_from_text(body))
         if key == prev_key:
             blocks[-1] += "\n" + text
@@ -3071,7 +3271,8 @@ def _trace_finish(res) -> None:
     try:
         md = getattr(res, "response_metadata", None) or {}
         _set_trace(synth_finish=md.get("finish_reason"),
-                   synth_tokens=(md.get("token_usage") or {}).get("completion_tokens"))
+                   synth_tokens=(md.get("token_usage") or {}).get("completion_tokens"),
+                   synth_prompt_tokens=(md.get("token_usage") or {}).get("prompt_tokens"))
     except Exception:
         pass
 
@@ -3089,7 +3290,9 @@ def synthesize_answer(structured_answer: str, rag_hits: list, question: str) -> 
     messages = _pz_with_line(SYNTH_PROMPT.format_messages(          # [m5] + dòng xưng hô (nếu có hồ sơ + đồng ý)
         question=question, structured=structured_text, context=context_text, today=today
     ))
+    _t0 = time.perf_counter()
     res = llm.invoke(messages)
+    _set_trace(t_synth_ms=round((time.perf_counter() - _t0) * 1000))           # [latency] đo chặng
     out = res.content
     _trace_finish(res)
     # [GĐ-B] Model đôi khi chuyển sang tiếng Trung giữa câu (đã gặp ở eval #38) -> gọi lại 1 lần
@@ -3724,6 +3927,14 @@ def _table_attempt_failed(structured_answer: str):
 
 
 def route_with_agent(question: str) -> dict:
+    _t0 = time.perf_counter()
+    try:
+        return _route_with_agent_impl(question)
+    finally:
+        _set_trace(t_router_ms=round((time.perf_counter() - _t0) * 1000))     # [latency] đo chặng
+
+
+def _route_with_agent_impl(question: str) -> dict:
     """Router nhỏ chỉ được gọi khi tầng 0 không khớp gì. Bắt buộc trả JSON có
     cấu trúc để tránh lỗi parse như ReAct. Prompt đưa thẳng description của
     từng bảng từ registry.json để router không phải đoán mù ý nghĩa tên bảng.
