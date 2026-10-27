@@ -28,8 +28,8 @@ class TopicFollowupTest(unittest.TestCase):
         self.assertEqual(r.question, "khoa Công nghệ thông tin có những ngành nào?")
 
     def test_tai_lieu_mo_phong_moi(self):
-        st = _st("Giới thiệu trung tâm Thông tin Thư viện")       # danh từ "trung tâm" không nằm trong cấu hình
-        self.assertEqual(_res("giới thiệu về trung tâm", st).kind, "standalone")
+        st = _st("Giới thiệu ban Quản lý dự án")       # danh từ "ban" không nằm trong cấu hình ("trung tâm" có từ p1p4)
+        self.assertEqual(_res("giới thiệu về ban", st).kind, "standalone")
         st = _st("Giới thiệu Khoa Du lịch và Khách sạn")
         self.assertEqual(_res("Khoa có bao nhiêu giảng viên?", st).question,
                          "Khoa Du lịch và Khách sạn có bao nhiêu giảng viên?")

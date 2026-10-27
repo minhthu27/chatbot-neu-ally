@@ -677,7 +677,8 @@ def _try_table_ops(table: str, cfg: dict, question: str, entity_pks=(), allow_no
         res = table_ops.try_answer(
             matcher.dataframe_safe(table), cfg, question, entity_pks=entity_pks,
             vocab=_table_vocab(table), year_col=_year_col(table, cfg),     # [G2] cột năm theo bảng
-            extra_stopwords=(get_config().get("matcher") or {}).get("table_ops_stopwords"))
+            extra_stopwords=(get_config().get("matcher") or {}).get("table_ops_stopwords"),
+            relative_years=_cfg_flag("table_ops_relative_years", True))     # [p1p4]
     except Exception as e:
         print(f"⚠️  [B5] table_ops lỗi, dùng agent như cũ: {e}")
         return None
@@ -710,6 +711,47 @@ def _subunit_question(table: str, question: str) -> bool:
         return False
 
 
+def _unit_question_off_table(table: str, question: str) -> bool:
+    """[p1p4] Router chọn bảng NGƯỜI cho câu hỏi về ĐƠN VỊ ("khoa nào lâu đời nhất", "viện nào đào tạo ngành Kế toán") mà
+    bảng không hiểu trọn (từ ngoài bảng): có "<loại đơn vị> nào" (tiền tố đơn vị của cột nhóm, so có dấu) + table_query từ
+    chối vì từ lạ -> RAG (tài liệu giới thiệu), không chạy agent cả bảng. Câu bảng hiểu được ("khoa nào nhiều PGS nhất")
+    không bị ảnh hưởng. Cờ matcher.enable_unit_question_to_rag."""
+    if not _cfg_flag("enable_unit_question_to_rag", True) or table not in matcher.registry:
+        return False
+    if not _mem_env.is_person_table(table):
+        return False
+    try:
+        cfg, df = matcher.registry[table], matcher.dataframe_safe(table)
+        meta = table_query.get_meta(df, cfg, _year_col(table, cfg, df))
+        import unicodedata
+        ql = unicodedata.normalize("NFC", question or "").lower()
+        typed = len(normalize_vn(ql)) == len(ql) and any(ord(c) > 127 for c in ql)
+        hit = False
+        for _g, pre in meta.unit_prefixes.items():
+            for p, dias in pre.items():
+                forms = [d for d in dias if d] if typed else [p]
+                if any(re.search(rf"(?<!\w){re.escape(f)}\s+(nào|nao)(?!\w)", ql) for f in forms):
+                    hit = True
+        if not hit:
+            return False
+        pw = [unicodedata.normalize("NFC", w).lower() for w in ((_mem_cfg().get("followup") or {}).get("person_words") or [])]
+        if any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", ql if typed else normalize_vn(ql)) for w in
+               (pw if typed else [normalize_vn(w) for w in pw])):
+            return False                   # hỏi về NGƯỜI ("thầy Huy ở viện nào") -> bảng người trả lời
+        table_query.global_reason("")
+        spec = table_query.parse(question, meta, get_config().get("abbreviations"),
+                                 (get_config().get("matcher") or {}).get("table_ops_stopwords"))
+        if spec is not None or not table_query.LAST_REASON.startswith("từ lạ"):
+            return False
+        # còn từ bảng KHÔNG giải thích được kể cả tên người ("Khoa nào có trưởng khoa là PGS.TS Trần Thị Bích" -> giữ bảng)
+        return bool(table_query.unexplained(df, cfg, question, year_col=meta.year_col,
+                                            abbreviations=get_config().get("abbreviations"),
+                                            extra_stopwords=(get_config().get("matcher") or {}).get("table_ops_stopwords")))
+    except Exception as e:
+        print(f"⚠️  [p1p4] unit_question lỗi (giữ bảng): {e}")
+        return False
+
+
 def _try_table_query(table: str, cfg: dict, question: str):
     """[dinhtuyen-T1] Đếm / liệt kê / xếp hạng theo cột facet (học hàm, học vị, chức vụ, đơn vị…) bằng CODE trên toàn bảng,
     theo registry. None = không hiểu trọn câu hỏi -> đường cũ (agent). Cờ matcher.enable_table_query."""
@@ -720,7 +762,8 @@ def _try_table_query(table: str, cfg: dict, question: str):
             matcher.dataframe_safe(table), cfg, question, year_col=_year_col(table, cfg),
             abbreviations=get_config().get("abbreviations"),
             extra_stopwords=(get_config().get("matcher") or {}).get("table_ops_stopwords"),
-            max_rows=_cfg_int("table_query_max_rows", table_query.DEFAULT_MAX_ROWS))
+            max_rows=_cfg_int("table_query_max_rows", table_query.DEFAULT_MAX_ROWS),
+            implicit_plural=_cfg_flag("table_query_implicit_plural", True))       # [p1p4]
     except Exception as e:
         print(f"⚠️  [T1] table_query lỗi, dùng đường cũ: {e}")
         return None
@@ -882,7 +925,95 @@ def _section_table_vocab(cfg: dict, df, year_col) -> set:
     return out
 
 
-def _section_described_entity(question: str, known_names: list, table_vocab=frozenset()):
+def _entity_section_nodes(t: str, pk) -> list:
+    """[p1p4] Mục tài liệu của MỘT thực thể bảng (theo khóa chính, không theo chữ người dùng gõ): (1) mục chứa có tiêu đề trùng
+    một TÊN bất kỳ của thực thể qua các năm (EP02: "Định phí Bảo hiểm & QTRR (Actuary)" 2018 / "Khoa học tính toán trong Tài
+    chính và Bảo hiểm" 2026); (2) không có thì mục chứa mà đoạn MỞ ĐẦU nêu đúng mã thực thể ("Mã tuyển sinh: EP15"). Nhiều hơn
+    rag.section_max_nodes mục -> [] (mã/tên quá chung). Cache theo chỉ mục mục."""
+    sec = _sections()
+    if not sec or pk is None or not _rag_flag("enable_section_by_entity", True):
+        return []
+    import doc_sections
+    cache = _doc_order_cache.setdefault("entity_sections", {})
+    key = (t, str(pk))
+    if key in cache:
+        return cache[key]
+    out = []
+    try:
+        cfg, rows = matcher.registry[t], matcher.rows_by_pk(t, pk)
+        names = set()
+        for c in cfg.get("name_columns") or []:
+            if c in rows.columns:
+                names |= {doc_sections.title_key(v, normalize_vn) for v in rows[c].dropna().astype(str).unique()}
+        out = [n for k in names if k for n in sec.match_keys.get(k, [])]
+        code = str(pk).strip()
+        if not out and len(code) >= 3 and (not code.isdigit() or len(code) >= 6):
+            by_source, pos = _doc_order()
+            rx = re.compile(rf"(?<![\w-]){re.escape(code)}(?![\w-])")
+            for nodes in sec.match_keys.values():
+                for n in nodes:
+                    c0 = sec.nodes[n]["chunks"][0] if sec.nodes[n]["chunks"] else None
+                    if c0 in pos and rx.search(by_source[pos[c0][0]][pos[c0][1]].page_content or ""):
+                        out.append(n)
+            # đoạn đầu của mục khoa thường cũng là đoạn đầu chương trình đầu tiên -> giữ mục SÂU nhất (bỏ tổ tiên)
+            out = [n for n in out if not any(m[0] == n[0] and len(m[1]) > len(n[1]) and m[1][:len(n[1])] == n[1]
+                                             for m in out)]
+        out = list(dict.fromkeys(out))
+        if len(out) > _rag_int("section_max_nodes", 3):
+            out = []
+    except Exception as e:
+        print(f"⚠️  [p1p4] mục theo thực thể lỗi: {type(e).__name__}: {e}")
+        out = []
+    cache[key] = out
+    return out
+
+
+def _section_body_words(node) -> set:
+    """[p1p4] Từ (bỏ dấu, thường) trong nội dung các đoạn của một mục (cache theo chỉ mục mục)."""
+    cache = _doc_order_cache.setdefault("section_body_words", {})
+    if node not in cache:
+        sec = _sections()
+        by_source, pos = _doc_order()
+        txt = " ".join(by_source[pos[c][0]][pos[c][1]].page_content or "" for c in (sec.nodes[node]["chunks"] if sec else [])
+                       if c in pos)
+        cache[node] = set(re.sub(r"[^\w\s]", " ", normalize_vn(txt).lower()).split())
+    return cache[node]
+
+
+def _section_table_phrases(cfg: dict, df, year_col) -> set:
+    """[p1p4] CỤM (bỏ dấu) của bảng: nhãn cột (cả tiền tố ≥ 2 từ), column_synonyms, giá trị facet. Từ đơn "môn", "hệ", "chỉ"
+    chỉ là từ của bảng khi cả cụm ("tổ hợp môn", "hệ số", "chỉ tiêu") có trong câu."""
+    meta = table_query.get_meta(df, cfg, year_col)
+    out = {p_ for ph in meta.label_phr.values() for p_ in ph}
+    for syn in (cfg.get("column_synonyms") or {}).values():
+        out |= {table_query._norm_q(s_) for s_ in syn or [] if isinstance(s_, str)}
+    for fc in meta.facets.values():
+        out |= {" ".join(nt) for nt, _v, _d, _a in fc.forms}
+    # bí danh nhóm giá trị ("xét tuyển kết hợp", "thi THPT") — cũng là cụm của bảng
+    out |= {table_query._norm_q(a) for a in ((cfg.get("comparison_defaults") or {}).get("group_aliases") or {})}
+    out = {" ".join(re.sub(r"[^\w\s]", " ", p_).split()) for p_ in out if p_}
+    # n-gram ≥ 2 từ liên tiếp của mỗi cụm ("xét tuyển" trong "phương thức xét tuyển") + cụm 1 từ ("năm")
+    grams = set()
+    for p_ in out:
+        ws = p_.split()
+        if len(ws) == 1:
+            grams.add(p_)
+        grams |= {" ".join(ws[i:j]) for i in range(len(ws)) for j in range(i + 2, len(ws) + 1)}
+    return grams
+
+
+def _table_words_covered(words: list, grams: set) -> set:
+    """[p1p4] Vị trí từ trong `words` được phủ bởi một n-gram cụm của bảng (_section_table_phrases)."""
+    cov = set()
+    for i in range(len(words)):
+        for j in range(i + 1, len(words) + 1):
+            if " ".join(words[i:j]) in grams:
+                cov |= set(range(i, j))
+    return cov
+
+
+def _section_described_entity(question: str, known_names: list, table_vocab=frozenset(), extra_found=(),
+                              table_phrases=None):
     """[cautruc] Tiêu đề mục tài liệu (doc_sections, tên riêng) có trong câu VÀ trùng một tên thực thể đã biết của bảng,
     và phần còn lại của câu (sau khi bỏ tên, danh từ loại theo cụm, từ ngữ pháp/nối) còn từ nội dung mà bảng KHÔNG dùng
     (ngoài nhãn cột/synonym/giá trị facet) -> tiêu đề đó; ngược lại None. Cờ rag.enable_section_route."""
@@ -898,12 +1029,20 @@ def _section_described_entity(question: str, known_names: list, table_vocab=froz
     disc = set(normalize_vn(w).lower() for w in (_rag_cfg().get("section_route_discourse_words")
                                                   or ["còn", "thế", "vậy", "thì", "sao", "nhỉ", "nhé"]))
     names = {doc_sections.title_key(n, normalize_vn) for n in known_names if str(n).strip()}
-    for k, nodes in sec.mentioned(question, single_word_ok=lambda w: w in nouns):
-        if k not in names:
-            continue
+    legacy = not _rag_flag("section_title_variants", True)
+    found = [(k, nodes, [k]) for k, nodes in sec.mentioned(question, single_word_ok=lambda w: w in nouns, legacy=legacy)
+             if k in names]
+    # [p1p4] + mục tìm theo khóa chính của thực thể khớp (câu gõ tên khác / mã: "Actuary", "Khoa học dữ liệu EP15"): phần câu
+    # thay bằng § là CHỮ người dùng gõ (surface) và mã
+    seen = {n for _, nodes, _ in found for n in nodes}
+    found += [(k, nodes, surf) for k, nodes, surf in extra_found if not set(nodes) & seen]
+    for k, nodes, surf in found:
         # nội dung trong ngoặc (viết tắt đã mở rộng "Công nghệ thông tin (CNTT)") không phải vị ngữ
         rest = re.sub(r"[^\w\s]", " ", normalize_vn(re.sub(r"\([^)]*\)", " ", question or "")).lower())
-        rest = (" " + re.sub(r"\s+", " ", rest) + " ").replace(" " + k + " ", " § ")     # giữ chỗ: cụm danh từ không bắc qua tên
+        rest = " " + re.sub(r"\s+", " ", rest) + " "
+        for sk in sorted({k} | set(surf), key=len, reverse=True):
+            if sk:
+                rest = rest.replace(" " + sk + " ", " § ")     # giữ chỗ: cụm danh từ không bắc qua tên
         for ph in phrases:                      # danh từ loại theo CỤM ("ngành học", "chương trình"), không theo từ cuối
             rest = rest.replace(" " + ph + " ", " ")
         pred = [w for w in rest.split() if w != "§" and w not in disc and w not in table_query._GRAMMAR and not w.isdigit() and len(w) >= 2]
@@ -912,10 +1051,24 @@ def _section_described_entity(question: str, known_names: list, table_vocab=froz
             return k
         # từ của bảng rất chung ("môn" trong "Tổ hợp môn xét tuyển") không đủ để giữ câu "học những môn gì": chỉ ≤ 1 từ của bảng
         # VÀ một từ ngoài bảng trùng chủ đề các mục con của chính mục này (học phần, học kỳ, cơ hội nghề nghiệp…) -> câu mô tả
+        covered = set()
+        if pred and table_phrases is not None and _rag_flag("section_route_phrase_vocab", True):
+            # [p1p4] từ của bảng = từ nằm trong một cụm của bảng (n-gram ≥ 2 từ của nhãn cột / synonym / facet / bí danh nhóm,
+            # hoặc cụm 1 từ): "hệ", "môn", "chỉ" lẻ ("hệ chính quy học những môn", "chứng chỉ") không phải "hệ số", "tổ hợp
+            # môn", "chỉ tiêu"; "xét tuyển" (2 từ) vẫn tính như cũ
+            ix = _table_words_covered(pred, table_phrases)
+            hit = [pred[i] for i in sorted(ix)]
+            covered = set(hit)
         if pred and len(hit) <= 1:
             topic = set().union(*(sec.subtree_words(n) for n in nodes))
             if any(w in topic for w in pred if w not in table_vocab):
                 return k
+            # [p1p4] mục không có tiêu đề con về chủ đề được hỏi (vd LUẬT KINH TẾ chỉ có "Giới thiệu", "Cơ hội nghề nghiệp",
+            # học phần nằm trong thân bài): xét từ trong NỘI DUNG chính mục đó
+            if _rag_flag("section_route_content_words", True):
+                body = set().union(*(_section_body_words(n) for n in nodes))
+                if any(w in body for w in pred if w not in table_vocab and w not in covered):
+                    return k
     return None
 
 
@@ -944,10 +1097,17 @@ def _open_question_on_table(t: str, hs: list, question: str) -> bool:
             print(f"[gioithieu2] '{conflict}' đứng trước tên khớp bảng '{t}' là loại thực thể khác -> bỏ hit, đi router/RAG")
             _set_trace(open_question_dropped=[f"type:{conflict}"])
             return True
-        if re.search(r"\d", question or ""):      # năm / con số (điểm, chỉ tiêu…) -> có thể so với cột số: giữ bảng
+        _qd = question or ""
+        if _rag_flag("enable_section_by_entity", True):      # [p1p4] chữ số trong MÃ của chính thực thể khớp ("EP15") không tính
+            for h in hs:
+                if h.pk is not None and len(str(h.pk)) >= 3:
+                    _qd = re.sub(rf"(?<![\w-]){re.escape(str(h.pk))}(?![\w-])", " ", _qd, flags=re.I)
+        if re.search(r"\d", _qd):      # năm / con số (điểm, chỉ tiêu…) -> có thể so với cột số: giữ bảng
             return False
         mcfg = get_config().get("matcher") or {}
-        if direct_answer.has_compute_intent(question, mcfg.get("compute_intent_keywords")):
+        tvocab, tphr = _section_table_vocab(cfg, df, yc), _section_table_phrases(cfg, df, yc)
+        if direct_answer.has_compute_intent(question, mcfg.get("compute_intent_keywords"),
+                                            yesno_vocab=tphr if _cfg_flag("compute_yesno_needs_table_word", True) else None):
             return False
         if asked:
             return False
@@ -962,8 +1122,18 @@ def _open_question_on_table(t: str, hs: list, question: str) -> bool:
         # [cautruc] câu MÔ TẢ về một thực thể có MỤC riêng trong tài liệu (vd "cơ hội nghề nghiệp ngành CNTT", "ngành KHMT
         # học những gì"): bảng không có cột nào được hỏi -> đi RAG (mục tài liệu), không Pandas agent nhiều bước. Câu chỉ nêu
         # tên ("Ngành CNTT") vẫn giữ bảng. Tín hiệu: tiêu đề mục (doc_sections) trùng tên thực thể của bảng.
-        sect = _section_described_entity(question, known, _section_table_vocab(cfg, df, yc))
+        extra = []
+        for h in hs:
+            nodes = _entity_section_nodes(t, h.pk)
+            if nodes:
+                import doc_sections
+                extra.append((doc_sections.title_key(nodes[0][1][-1], normalize_vn), nodes,
+                              [table_query._norm_q(str(h.ten_khop)), table_query._norm_q(str(h.pk))]))
+        sect = _section_described_entity(question, known, tvocab, extra, tphr)
         if sect:
+            _sec = _sections()
+            _warning_ctx.section_route_nodes = (next((ns for k_, ns, _ in extra if k_ == sect), None)
+                                                or (_sec.match_keys.get(sect) if _sec else None))
             print(f"[cautruc] câu mô tả '{sect}' có mục tài liệu, bảng '{t}' không có cột được hỏi -> bỏ hit, đi RAG")
             _set_trace(open_question_dropped=[f"section:{sect}"])
             return True
@@ -2555,7 +2725,16 @@ def _section_scoped_extra(query: str, docs: list) -> list:
     import math
     from langchain_core.documents import Document
     nouns = _section_type_nouns()
-    found = sec.mentioned(query, single_word_ok=lambda w: w in nouns)
+    found = sec.mentioned(query, single_word_ok=lambda w: w in nouns, legacy=not _rag_flag("section_title_variants", True))
+    # [p1p4] + mục mà cổng câu mô tả đã chọn theo khóa chính của thực thể (tên khác qua các năm / mã trong đoạn mở đầu mục:
+    # "Actuary", "Khoa học dữ liệu EP15") — chỉ câu đã được định tuyến là câu mô tả thực thể đó
+    rn = getattr(_warning_ctx, "section_route_nodes", None)
+    if rn and _rag_flag("enable_section_by_entity", True):
+        import doc_sections
+        have = {n for _, nodes in found for n in nodes}
+        nodes = [n for n in rn if n not in have and n in sec.nodes]
+        if nodes:
+            found.append((doc_sections.title_key(nodes[0][1][-1], normalize_vn), nodes))
     if not found:
         return []
     by_source, pos = _doc_order()
@@ -2815,6 +2994,22 @@ def _expand_with_adjacent_chunks(docs: list, expand: int = 1) -> list:
         items = by_source[sf]
         lo = max(0, pos - expand)
         hi = min(len(items), pos + expand + 1)
+        # [p1p4] tài liệu chia mỗi gạch đầu dòng thành 1 đoạn ngắn (vd "Giới thiệu về Trường Công nghệ": mục Văn phòng Trường =
+        # 6 đoạn, địa chỉ 1209B ở đoạn thứ 6): đoạn thuộc một MỤC NHỎ (từ dòng tiêu đề '#' tới trước tiêu đề kế tiếp, tổng
+        # ≤ rag.small_section_max_chars, ≤ rag.small_section_max_chunks đoạn) -> lấy trọn mục đó
+        if _rag_flag("enable_small_section_expand", True) and \
+                len(_content) < _rag_int("small_section_trigger_chars", 300):     # chỉ khi chính đoạn này vụn
+            a = pos
+            while a > 0 and not items[a][1].page_content.lstrip().startswith("#") and pos - a < 8:
+                a -= 1
+            if items[a][1].page_content.lstrip().startswith("#"):
+                b = pos + 1
+                while b < len(items) and not items[b][1].page_content.lstrip().startswith("#") and b - a < 9:
+                    b += 1
+                if (b >= len(items) or items[b][1].page_content.lstrip().startswith("#")) and \
+                        b - a <= _rag_int("small_section_max_chunks", 8) and \
+                        sum(len(x[1].page_content) for x in items[a:b]) <= _rag_int("small_section_max_chars", 1800):
+                    lo, hi = min(lo, a), max(hi, b)
         for _, neighbor in items[lo:hi]:
             ncid = neighbor.metadata.get("chunk_id", "")
             result[ncid] = neighbor
@@ -3041,7 +3236,8 @@ def _doc_order():
                                               x.metadata.get("chunk_id", "")))
         pos = {d.metadata.get("chunk_id", ""): (sf, i)
                for sf, items in by_source.items() for i, d in enumerate(items)}
-        _doc_order_cache.update(vs=vs, by_source=by_source, pos=pos, sections=None)
+        _doc_order_cache.update(vs=vs, by_source=by_source, pos=pos, sections=None,
+                                entity_sections={}, section_body_words={})      # [p1p4] cache theo chỉ mục mục
     return _doc_order_cache["by_source"], _doc_order_cache["pos"]
 
 
@@ -3055,10 +3251,29 @@ def _sections():
         try:
             _doc_order_cache["sections"] = doc_sections.SectionIndex(
                 by_source, normalize_vn, max_title_nodes=_rag_int("section_title_max_nodes", 3))
+            _doc_order_cache["sections_ek"] = None
         except Exception as e:
             print(f"⚠️  [cautruc] dựng chỉ mục mục lỗi: {type(e).__name__}: {e}")
             _doc_order_cache["sections"] = False
-    return _doc_order_cache["sections"] or None
+    sec = _doc_order_cache["sections"] or None
+    if sec is not None and _doc_order_cache.get("sections_ek") != (_mem_env.cache_key(), id(matcher.registry)):
+        # [p1p4] tên thực thể các bảng (không phải bảng người) theo registry HIỆN HÀNH — xem SectionIndex.set_entity_keys
+        import doc_sections
+        ek = set()
+        try:
+            for t, cfg in (matcher.registry or {}).items():
+                if _mem_env.is_person_table(t):
+                    continue
+                df = matcher.dataframe_safe(t)
+                for c in cfg.get("name_columns") or []:
+                    if c in df.columns:
+                        ek |= {doc_sections.title_key(v, normalize_vn) for v in df[c].dropna().astype(str).unique()}
+        except Exception as e:
+            print(f"⚠️  [p1p4] tên thực thể cho chỉ mục mục lỗi: {type(e).__name__}: {e}")
+        sec.set_entity_keys(ek)
+        _doc_order_cache["sections_ek"] = (_mem_env.cache_key(), id(matcher.registry))
+        _doc_order_cache["entity_sections"] = {}
+    return sec
 
 
 def _table_run(d):
@@ -3975,7 +4190,14 @@ _mem_cache = StateCache(ttl_s=SESSION_TTL_SECONDS)
 
 def _mem_cfg() -> dict:
     c = get_config().get("memory")
-    return c if isinstance(c, dict) else {}
+    c = c if isinstance(c, dict) else {}
+    if "p1_followup" in (getattr(_warning_ctx, "ab_off", None) or ()):
+        # [p1p4] A/B (eval): tắt các quy tắc nối tiếp p1p4 trong request này — bản sao, không đổi cấu hình
+        c = json.loads(json.dumps(c))
+        c["rag_turn_focus"] = False
+        c.setdefault("followup", {}).update(ellipsis_surface_name=False, tail_particles=[])
+        c.setdefault("doc_topic", {}).setdefault("untitled", {}).update(unit_topic=False, unit_followup=False)
+    return c
 
 
 def _mem_enabled() -> bool:
@@ -4087,7 +4309,7 @@ class _MemEnv:
         """[gioithieu3] Tên đơn vị (bỏ dấu, ≥ 2 từ) từ cột nhóm (group_columns) của mọi bảng — để biết câu ĐÃ nêu một đơn vị."""
         c = self._c()
         if "units" not in c:
-            out = set()
+            out, disp = set(), {}
             for t, cfg in matcher.registry.items():
                 try:
                     df = matcher.dataframe_safe(t)
@@ -4095,10 +4317,19 @@ class _MemEnv:
                     continue
                 for g in cfg.get("group_columns") or []:
                     if g in df.columns:
-                        out |= {n for n in (table_query._norm_q(v) for v in df[g].dropna().astype(str).unique())
-                                if len(n.split()) >= 2}
+                        for v in df[g].dropna().astype(str).unique():
+                            n = table_query._norm_q(v)
+                            if len(n.split()) >= 2:
+                                out.add(n)
+                                disp.setdefault(n, " ".join(v.split()))
             c["units"] = sorted(out, key=len, reverse=True)
+            c["unit_disp"] = disp
         return c["units"]
+
+    def unit_display(self, n: str) -> str:
+        """[p1p4] Tên đơn vị như trong dữ liệu (có dấu) từ dạng chuẩn hóa của unit_names()."""
+        self.unit_names()
+        return self._c().get("unit_disp", {}).get(n) or n
 
     def doc_other_mentioned(self, question: str, so_hieu: str) -> bool:
         """[mem4] Câu nêu 1 văn bản KHÁC văn bản đang bàn: có số hiệu khác, hoặc có từ chỉ loại văn bản (quy chế, quy
@@ -4253,6 +4484,71 @@ def _mem_topic_from_question(question: str) -> dict:
         return None
     return _best_topic([sf for sf, (_bg, chunks) in _title_index().items()
                         if not (chunks and chunks[0].metadata.get("so_hieu"))], question, ucfg)
+
+
+def _mem_unit_from_question(question: str) -> dict:
+    """[p1p4] Câu nêu ĐÚNG 1 đơn vị có trong dữ liệu (cột nhóm của bảng, vd "Phòng Hợp tác quốc tế") mà không có tài liệu
+    riêng -> chủ đề = đơn vị đó (không có tài liệu nguồn: chỉ viết lại câu nối tiếp, không ưu tiên tài liệu khi truy xuất)."""
+    ucfg = (_mem_cfg().get("doc_topic") or {}).get("untitled") or {}
+    if not ucfg.get("enabled", True) or not ucfg.get("unit_topic"):
+        return None
+    nq = " " + table_query._norm_q(question) + " "
+    found = [u for u in _mem_env.unit_names() if " " + u + " " in nq]
+    found = [u for u in found if not any(u != v and u in v for v in found)]
+    if not found:
+        # tên gọi tắt phần đuôi ("Phòng Khảo thí và Đảm bảo chất lượng" = "… chất lượng Giáo dục"): TIỀN TỐ ≥ 3 từ và ≥ 60%
+        # tên đơn vị, khớp DUY NHẤT một đơn vị
+        pre = []
+        for u in _mem_env.unit_names():
+            w = u.split()
+            for n in range(len(w) - 1, 2, -1):
+                if n >= 0.6 * len(w) and " " + " ".join(w[:n]) + " " in nq:
+                    pre.append(u)
+                    break
+        found = pre
+    if len(found) != 1:
+        return None
+    return {"source": None, "title": _mem_env.unit_display(found[0]), "ts": time.time(), "kind": "unit"}
+
+
+def _bare_unit_question(question: str) -> bool:
+    """[p1p4] Câu CHỈ gồm tên một đơn vị có trong dữ liệu (cột nhóm của bảng, vd "Viện Đào tạo Sau đại học", có thể kèm từ
+    đệm / dấu hỏi) -> RAG thẳng như câu giới thiệu đơn vị (router từng xếp nhầm "catalog" = danh mục kho). Cờ
+    rag.enable_bare_unit_rag."""
+    if not _rag_flag("enable_bare_unit_rag", True):
+        return False
+    nq = " " + table_query._norm_q(question) + " "
+    found = [u for u in _mem_env.unit_names() if " " + u + " " in nq]
+    if not found:
+        return False
+    rest = nq.replace(" " + found[0] + " ", " ")
+    fill = {table_query._norm_q(w) for w in ((_mem_cfg().get("followup") or {}).get("question_fillers") or [])}
+    return not [w for w in rest.split() if w not in fill]
+
+
+def _mem_rag_turn_focus(question: str):
+    """[p1p4] Lượt trả lời bằng RAG (vd "Ngành Marketing học gì?") không ghi thực thể bảng -> lấy thực thể DUY NHẤT câu nêu
+    tên (bỏ khớp qua chức vụ / bí danh; khớp chồng lấn giữ cụm dài hơn: "Toán kinh tế học" -> Toán kinh tế, không phải Kinh tế
+    học; nhiều dòng cùng tên = 1 thực thể) để câu sau "còn ngành X thì sao?" / "ngành đó…" giải được."""
+    nq = mem_resolver.norm_aligned(question)
+    cands = []
+    for h in matcher.match(question) or []:
+        tk = str(getattr(h, "ten_khop", "") or "")
+        if h.pk is None or tk.startswith("["):
+            continue
+        sp = mem_resolver._find_norm(question, tk)
+        if sp:
+            cands.append((sp, h))
+    kept = []
+    for sp, h in sorted(cands, key=lambda x: -(x[0][1] - x[0][0])):
+        if not any(sp[0] < k[1] and k[0] < sp[1] and k != sp for k, _ in kept):
+            kept.append((sp, h))
+    names = {" ".join(mem_resolver.norm_aligned(re.sub(r"\*+", " ", _mem_env.entity_name(h.table, h.pk) or "")).split())
+             for _, h in kept}                    # "Quản trị khách sạn" và "Quản trị khách sạn**" (năm cũ) = 1 thực thể
+    if len(names) != 1 or not nq.strip():
+        return None
+    h = kept[0][1]
+    return h.table, h.pk
 
 
 def _mem_focus_entry(t, pk, resolved_q: str) -> dict:
@@ -4464,9 +4760,17 @@ def _mem_after_answer(status_code: int, citations=None, answer: str = None):
         if m.get("topic_used") and st.get("topic"):
             st["topic_turn"] = m["turn"]
         else:
-            tq = _mem_topic_from_question(st["last_resolved"])
+            tq = _mem_topic_from_question(st["last_resolved"]) or _mem_unit_from_question(st["last_resolved"])
             if tq:
                 st["topic"], st["topic_turn"] = tq, m["turn"]
+    # [p1p4] lượt RAG không ghi thực thể bảng nhưng câu nêu đúng 1 thực thể -> thực thể đang nói (không đổi last_kind)
+    _p = _get_trace().get("path") or ""
+    if (not (f and f[1] is not None) and _mem_cfg().get("rag_turn_focus")
+            and _p.startswith(("rag", "router:", "table→rag", "table+rag"))):
+        _rf = _mem_rag_turn_focus(st["last_resolved"])
+        if _rf:
+            st["focus"] = _mem_focus_entry(_rf[0], _rf[1], st["last_resolved"])
+            _set_trace(memory_rag_focus=_rf[0])
     print(f"[mem] sau lượt: last_kind={st.get('last_kind')} focus={(f[0], _hash_pii(f[1])) if f and f[1] else f}"
           f"{' topic=' + st['topic']['title'] if st.get('last_kind') == 'topic' else ''}")
     if m.get("rich"):
@@ -4623,6 +4927,8 @@ def _no_evidence_gate(strict_doc, router_fallback: bool, question: str = ""):
     đủ căn cứ / không áp. Cờ general_config rag.enable_no_evidence_gate (mặc định bật)."""
     if strict_doc or router_fallback or not _rag_flag("enable_no_evidence_gate") or _has_table_cue(question):
         return None
+    if getattr(_warning_ctx, "section_route_nodes", None) and _rag_flag("enable_section_by_entity", True):
+        return None        # [p1p4] câu mô tả 1 thực thể đã xác định được MỤC tài liệu (vd chỉ gõ mã "EP16") -> có căn cứ
     mc = _get_trace().get("rag_max_cos")
     thr = _no_evidence_threshold()
     if mc is None or mc >= thr:
@@ -5026,6 +5332,7 @@ def ask():
     # [L0b] A/B: chỉ eval nội bộ được tắt cờ theo request
     _ab = body.get("ab_off") if eval_effective else None
     _warning_ctx.ab_off = set(x for x in _ab if isinstance(x, str)) if isinstance(_ab, list) else set()
+    _warning_ctx.section_route_nodes = None          # [p1p4] mục do cổng câu mô tả chọn theo thực thể (theo request)
     _warning_ctx.memory_off = bool(eval_effective and body.get("memory_off") is True)   # [M1] A/B
     _warning_ctx.mem = None
     _warning_ctx.mem_focus = None
@@ -6764,6 +7071,7 @@ def _ask_impl():
             # [mem4] câu nối tiếp kế thừa văn bản đang bàn → RAG trong văn bản đó (không hỏi router)
             route = ({"tool": "rag", "table": None} if getattr(_warning_ctx, "rag_doc_strict", None)
                      else {"tool": "table", "table": _pre_table} if _pre_table
+                     else {"tool": "rag", "table": None} if _bare_unit_question(question)
                      else route_with_agent(question))
             # [L0b-P1] router chọn bảng KHÔNG có cột cho từ khóa của câu (vd hỏi học phí, bảng chỉ có điểm
             # chuẩn) -> RAG, cùng tiêu chí với nhánh matcher ở trên. Cờ rag.enable_router_column_fallback.
@@ -6774,7 +7082,12 @@ def _ask_impl():
                 route, _router_fb = {"tool": "rag", "table": None}, True
             # [gioithieu] router chọn bảng nhiều dòng/thực thể nhưng câu không hỏi cột nào của bảng (cùng tiêu chí tầng 0)
             if (route["tool"] == "table" and not _pre_table and route.get("table") in matcher.registry
-                    and (_open_question_on_table(route["table"], [], question) or _subunit_question(route["table"], question))):
+                    and (_open_question_on_table(route["table"], [], question) or _subunit_question(route["table"], question)
+                         or _unit_question_off_table(route["table"], question)
+                         # [p1p4] tầng 0 đã xác định câu MÔ TẢ một thực thể có mục tài liệu (vd theo mã "EP15") -> router
+                         # chọn lại bảng không được kéo về Pandas agent
+                         or (getattr(_warning_ctx, "section_route_nodes", None)
+                             and _rag_flag("enable_section_by_entity", True)))):
                 route = {"tool": "rag", "table": None}      # giữ cổng "chưa đủ căn cứ" của RAG (không đặt _router_fb)
             if route["tool"] in ("catalog", "capability"):   # [meta2] câu hỏi về chính trợ lý / kho → danh mục (0 LLM)
                 _r = _meta_execute(route, question, session_id, start_time, model_id_req)

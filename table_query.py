@@ -181,6 +181,7 @@ class Spec:
         self.unit_prefix: Optional[tuple] = None
         self.exclude_prefixes: list = []
         self.implicit_list = False       # "những phó giáo sư nào" (không có từ liệt kê rõ)
+        self.plural = False              # [p1p4] câu hỏi dạng số nhiều ("có những / các … nào")
         self.name_words: list = []       # "giảng viên TÊN Huy": từ (không dấu) phải có trong cột tên
         self.name_disp: list = []        # dạng người dùng gõ (để nêu lại)
         self.reason = ""
@@ -196,6 +197,7 @@ class Spec:
 
 
 _COUNT_ACC = ("bao nhiêu", "mấy", "số lượng", "tổng số", "đếm")
+PLURAL_LIST_MARKERS = ("những", "các")        # [p1p4] từ số nhiều của câu liệt kê ngầm
 _LIST_ACC = ("liệt kê", "danh sách", "kể tên", "những ai", "những người", "gồm ai", "có ai", "kể ra")
 _MAX_ADJ = ("nhiều", "đông", "lớn", "cao")
 _MIN_ADJ = ("ít", "thấp", "nhỏ")
@@ -370,6 +372,8 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
         spec.ops.add("count")
     if T.has(_LIST_ACC):
         spec.ops.add("list")
+    if "count" in spec.ops and T.has_one("ai"):
+        spec.ops.add("list")                     # [p1p4] "có mấy giáo sư, là ai" -> đếm + nêu tên
     for k in T.has_one("nhất"):
         if any(T.seq_at(a, j) for j in range(max(0, k - 6), k) for a in _MAX_ADJ):
             spec.ops.add("rank_max")
@@ -378,6 +382,13 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
     if not (spec.ops & {"count", "rank_max", "rank_min"}) and (T.has_one("nào") or T.has_one("ai")):
         spec.ops.add("list")
         spec.implicit_list = True
+        # số nhiều ("có những … nào") hoặc hỏi tồn tại ("có … nào không"): 0–1 người vẫn là câu trả lời đầy đủ
+        spec.plural = bool(T.has(PLURAL_LIST_MARKERS) or (T.has_one("nào") and T.has_one("không")))
+    elif not spec.ops and T.has(PLURAL_LIST_MARKERS):
+        # [p1p4] "Các phó giáo sư của Khoa Du lịch và Khách sạn" (không từ hỏi): liệt kê ngầm số nhiều — chỉ thành câu trả lời
+        # khi mọi từ còn lại đều giải thích được (bước 4) và có điều kiện lọc (try_answer)
+        spec.ops.add("list")
+        spec.implicit_list = spec.plural = True
     # 3b) từ chưa giải thích ghép với giá trị facet đã khớp thành MỘT vai trò cụ thể hơn có trong dữ liệu
     #     ("đại học có mấy giám đốc": "giám đốc" + "đại học" = vai trò "Giám đốc Đại học" trong giá trị
     #     "Bí thư Đảng ủy - Giám đốc Đại học") -> thu hẹp điều kiện, không để từ dừng nuốt mất bổ ngữ.
@@ -614,8 +625,9 @@ def execute(df: pd.DataFrame, meta: Meta, spec: Spec, max_rows: int = DEFAULT_MA
                    if n_total else f"Không có {noun} nào" + (f" với {scope}" if scope else "") + " trong dữ liệu.")
     if "list" in ops:
         dd = d.assign(_k=key.loc[d.index]).drop_duplicates("_k")
-        if spec.implicit_list and len(dd) <= 1:
+        if spec.implicit_list and len(dd) <= 1 and not spec.plural:
             return None                          # "ai là trưởng khoa X": tra 1 người -> đường thẻ người cũ
+        # [p1p4] "Khoa X có những phó giáo sư nào?" ra 0–1 người: vẫn trả lời bằng code (trước: giao agent 15–40 s)
         if "count" not in ops:
             out.append(f"Có **{len(dd)}** {noun}" + (f" với {scope}" if scope else "") + ":" if len(dd) else
                        f"Không có {noun} nào" + (f" với {scope}" if scope else "") + " trong dữ liệu.")
@@ -636,9 +648,10 @@ def execute(df: pd.DataFrame, meta: Meta, spec: Spec, max_rows: int = DEFAULT_MA
 
 def try_answer(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[str] = None,
                abbreviations: Optional[dict] = None, extra_stopwords=None,
-               max_rows: int = DEFAULT_MAX_ROWS) -> Optional[dict]:
+               max_rows: int = DEFAULT_MAX_ROWS, implicit_plural: bool = False) -> Optional[dict]:
     """{"op", "text"} hoặc None (giao đường cũ). Chỉ xử lý bảng KHÔNG phải chuỗi thời gian (bảng chuỗi thời gian đi
-    qua table_ops) và chỉ khi câu hỏi được hiểu trọn."""
+    qua table_ops) và chỉ khi câu hỏi được hiểu trọn. implicit_plural [p1p4]: câu liệt kê ngầm số nhiều ra 0–1 người vẫn
+    trả lời (mặc định False = hành vi cũ)."""
     if df is None or df.empty or cfg.get("table_kind") == "chuoi_thoi_gian":
         return None
     meta = get_meta(df, cfg, year_col)
@@ -647,6 +660,7 @@ def try_answer(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[st
     spec = parse(question, meta, abbreviations, extra_stopwords)
     if spec is None or not spec.ops:
         return None
+    spec.plural = spec.plural and implicit_plural
     # [gioithieu3] "Trường X gồm những khoa nào", "Khoa Y nằm ở phòng nào": vừa LỌC theo một đơn vị vừa hỏi "<loại đơn vị>
     # nào" trên CÙNG cột đơn vị -> hỏi đơn vị CON / vị trí của đơn vị, bảng (mỗi dòng 1 người) không có -> giao đường khác.
     # Vẫn giữ câu xếp hạng theo đơn vị ("khoa nào nhiều phó giáo sư nhất").

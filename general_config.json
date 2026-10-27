@@ -248,6 +248,15 @@
         "năm ấy",
         "cùng năm đó",
         "cùng năm"
+      ],
+      "ellipsis_surface_name": true,
+      "tail_particles": [
+        "ạ",
+        "nhỉ",
+        "nhé",
+        "vậy",
+        "ha",
+        "hả"
       ]
     },
     "enable_auth": true,
@@ -297,10 +306,59 @@
           "ở đấy",
           "tại đấy",
           "nơi đó"
-        ]
+        ],
+        "unit_attribute_phrases": [
+          "văn phòng",
+          "phòng làm việc",
+          "trụ sở",
+          "địa chỉ",
+          "địa điểm",
+          "website",
+          "trang web",
+          "email",
+          "số điện thoại",
+          "điện thoại",
+          "hotline",
+          "fanpage",
+          "thông tin liên hệ"
+        ],
+        "unit_followup": true,
+        "unit_frame_words": [
+          "ở đâu",
+          "nằm ở đâu",
+          "ở chỗ nào",
+          "tại đâu",
+          "chỗ nào",
+          "nằm",
+          "ở",
+          "đâu",
+          "tầng mấy",
+          "phòng nào",
+          "số mấy"
+        ],
+        "unit_noun_next": [
+          "ở",
+          "nằm",
+          "đặt",
+          "tại",
+          "gồm",
+          "phụ trách",
+          "làm",
+          "có"
+        ],
+        "unit_nouns": [
+          "phòng",
+          "viện",
+          "trung tâm"
+        ],
+        "unit_role_suffixes": [
+          "trưởng"
+        ],
+        "unit_topic": true
       }
     },
-    "enable_async_summary": false
+    "enable_async_summary": false,
+    "rag_turn_focus": true
   },
   "single_person": {
     "enable_scoped_llm": true,

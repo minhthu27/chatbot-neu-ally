@@ -122,7 +122,9 @@ def _patterns(cfg: dict, env) -> dict:
         "lead_short": re.compile(r"^\s*(" + "|".join(re.escape(w.strip().lower()) for w in
                                  sorted(fu.get("short_ellipsis_leads") or [], key=len, reverse=True) if w.strip())
                                  + r")(?!\w)") if fu.get("short_ellipsis_leads") else re.compile(r"(?!x)x"),
-        "tail": re.compile(rf"\b({_alt(fu.get('ellipsis_tails') or [])})\s*[?.!]*\s*$"),
+        # [p1p4] hạt cuối câu sau đuôi ("thì sao ạ", "thì sao nhỉ") — cấu hình followup.tail_particles
+        "tail": re.compile(rf"\b({_alt(fu.get('ellipsis_tails') or [])})(?:\s+(?:{_alt(fu.get('tail_particles') or [])}))?"
+                           rf"\s*[?.!]*\s*$"),
         "filler": re.compile(rf"\b({_alt(fu.get('question_fillers') or [])})\b"),
         "attr": re.compile(rf"\b({_alt(list(fu.get('attribute_keywords') or []) + list(fu.get('person_attribute_keywords') or []) + env.all_attribute_labels())})\b"),
         "attr_kw_entity": {norm_aligned(w).strip() for w in fu.get("attribute_keywords") or []},
@@ -270,6 +272,14 @@ def _topic_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p
     nouns = set(p["generic_nouns"])
     for t in env.tables():
         nouns |= {norm_aligned(x).strip() for x in env.entity_nouns(t)}
+    # [p1p4] danh từ đơn vị (phòng / viện / trung tâm) chỉ dùng trong quy tắc chủ đề; cụm thuộc tính đơn vị ("văn phòng",
+    # "phòng làm việc") không phải danh từ đơn vị
+    unit_nouns = {norm_aligned(x).strip() for x in ucfg.get("unit_nouns") or []} if ucfg.get("unit_followup") else set()
+    nouns |= unit_nouns
+    unit_forms = ({unicodedata.normalize("NFC", w.strip().lower()) for w in ucfg.get("unit_nouns") or [] if isinstance(w, str)}
+                  if unit_nouns else set())
+    attr_spans = ([m.span() for m in re.finditer(rf"\b({_alt(ucfg.get('unit_attribute_phrases') or [])})\b", nq)]
+                  if ucfg.get("unit_followup") else [])
     # [gioithieu3] câu ĐÃ nêu một đơn vị (tên đơn vị có trong dữ liệu, hoặc danh từ loại + tên viết hoa: "Còn khoa Thống kê
     # thì…") -> nói về đơn vị đó, KHÔNG kế thừa
     nq_s = " " + re.sub(r"[^\w\s]", " ", nq) + " "
@@ -283,6 +293,10 @@ def _topic_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p
                 return None
     blocked_prev = {norm_aligned(w).strip() for w in ucfg.get("plural_prev") or []} | _PLURAL
     blocked_next = {norm_aligned(w).strip() for w in ucfg.get("blocked_next") or []}
+    # [p1p4] sau danh từ đơn vị chỉ được là từ khung câu ("phòng đó ở đâu", "trưởng phòng là ai"), không phải phần tên viết
+    # thường ("trưởng phòng đào tạo" -> không thay)
+    unit_next = ({norm_aligned(w).strip() for w in ((cfg or {}).get("followup") or {}).get("question_fillers") or []}
+                 | {norm_aligned(w).strip() for w in ucfg.get("unit_noun_next") or []})
     dem = re.compile(rf"\s+({_alt(((cfg or {}).get('followup') or {}).get('demonstratives') or [])})\b")
     # "ở đó / tại đó …" (không có danh từ loại) -> "ở <tên đơn vị trong tên tài liệu>" [gioithieu3]
     place = [unicodedata.normalize("NFC", w).lower() for w in ucfg.get("place_deixis") or [] if isinstance(w, str)]
@@ -301,10 +315,12 @@ def _topic_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p
         if not tm:
             continue
         for m in re.finditer(rf"\b{re.escape(n)}\b", nq):
+            if any(a <= m.start() < b for a, b in attr_spans):
+                continue
             # [dinhtuyen-1] đã gõ dấu thì dấu phải khớp: "hiệu TRƯỞNG" không phải danh từ "trường"
             word_o = unicodedata.normalize("NFC", question[m.start():m.end()].lower())
             if (p["diacritic_guard"] and any(ord(ch) > 127 for ch in word_o)
-                    and word_o not in p["pron_noun_forms"]):
+                    and word_o not in p["pron_noun_forms"] and word_o not in unit_forms):
                 continue
             before = nq[:m.start()].split()
             if before and before[-1] in blocked_prev:
@@ -318,9 +334,42 @@ def _topic_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p
             if rest_n and (re.sub(r"\W", "", rest_n[0]) in blocked_next
                            or (rest_o and rest_o[0][:1].isupper())):
                 continue
+            nxt_w = next((re.sub(r"\W", "", x) for x in rest_n if re.sub(r"\W", "", x)), "")    # bỏ qua dấu câu
+            if n in unit_nouns and nxt_w and nxt_w not in unit_next:
+                # "viện trưởng / phó viện trưởng là ai": chức danh = danh từ đơn vị + hậu tố (cấu hình unit_role_suffixes)
+                # -> giữ chức danh, thêm tên đơn vị sau nó ("viện trưởng Viện X là ai")
+                suf = [unicodedata.normalize("NFC", w).lower() for w in ucfg.get("unit_role_suffixes") or []]
+                if (rest_o and unicodedata.normalize("NFC", rest_o[0]).lower() in suf and len(rest_n) >= 1
+                        and not re.search(rf"\b{re.escape(n)}\b", nq[end + 1:])):   # còn "của viện"/"viện đó" phía sau
+                    k2 = end + len(question[end:]) - len(question[end:].lstrip()) + len(rest_o[0])
+                    rq = question[:k2] + " " + title[tm.start():].strip() + question[k2:]
+                    return Resolution("dependent", rq, "slot", None, "chủ đề tài liệu (không số hiệu)", ["topic"])
+                continue
             rq = question[:m.start()] + title[tm.start():].strip() + question[end:]
             return Resolution("dependent", rq, "slot", None, "chủ đề tài liệu (không số hiệu)", ["topic"])
-    return None
+    return _unit_attribute_followup(question, nq, state, env, ucfg, p, nouns, attr_spans, title, tn)
+
+
+def _unit_attribute_followup(question, nq, state, env, ucfg, p, nouns, attr_spans, title, tn):
+    """[p1p4] Câu CHỈ hỏi thuộc tính của đơn vị, không có danh từ đơn vị ("văn phòng ở đâu", "phòng làm việc ở đâu", "website
+    là gì") khi đang nói về một đơn vị -> chèn "của <đơn vị>" sau cụm thuộc tính. Chỉ khi ngoài cụm thuộc tính / từ khung câu
+    không còn từ nội dung nào ("thư viện ở đâu" vẫn là câu độc lập). Vừa trả lời về 1 NGƯỜI thì thuộc tính kiểu người (email,
+    số điện thoại) để quy tắc người xử lý."""
+    if not attr_spans:
+        return None
+    a, b = attr_spans[0]
+    f = (state or {}).get("focus")
+    if (f and (state or {}).get("last_kind") == "entity" and env.is_person_table(f["table"])
+            and nq[a:b] in p["attr_kw_person"]):
+        return None
+    frame = [m.span() for m in re.finditer(rf"\b({_alt(ucfg.get('unit_frame_words') or [])})\b", nq)]
+    if _content_words(nq, p, attr_spans + frame):
+        return None
+    first = min((mm.start() for n in nouns for mm in [re.search(rf"\b{re.escape(n)}\b", tn)] if mm), default=None)
+    if first is None:
+        return None
+    rq = question[:b] + f" của {title[first:].strip()}" + question[b:]
+    return Resolution("dependent", rq, "slot", None, "thuộc tính đơn vị đang nói", ["topic"])
 
 
 def resolve(question: str, hits: list, state: dict, env, cfg: dict, now: float = None) -> Resolution:
@@ -490,12 +539,28 @@ def _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p, skip_spans=(
         h = ent_hits[0]
         new_name = env.entity_name(h.table, h.pk)
         sp = _find_norm(rq, focus["name"])
+        if not sp and (cfg or {}).get("followup", {}).get("ellipsis_surface_name"):
+            # [p1p4] tên trong dữ liệu kèm dấu "*" / phần trong ngoặc ("An toàn thông tin*") -> so phần tên chính
+            sp = _find_norm(rq, re.sub(r"\*+|\([^)]*\)", " ", focus["name"] or "").strip())
         if not sp or not new_name:
             return Resolution("ambiguous", question, reason="câu trước không chứa tên thực thể")
+        ns = _find_norm(question, new_name)
+        if not ns and (cfg or {}).get("followup", {}).get("ellipsis_surface_name"):
+            # [p1p4] tên trong dữ liệu có phần phụ ("Công nghệ Marketing/ngành Marketing", "… (Actuary)") -> dùng đúng cụm
+            # người dùng gõ (matcher khớp) để thay tên và để không bị coi là "từ không hiểu"
+            ns = _find_norm(question, str(getattr(h, "ten_khop", "") or ""))
+            if ns:
+                # danh từ loại ngay trước cụm ("chương trình Actuary") đi kèm khi câu trước chưa có danh từ loại trước tên cũ
+                # (tên 1 từ cần danh từ loại để matcher nhận)
+                nouns_t = sorted((norm_aligned(w).strip() for w in env.entity_nouns(table)), key=len, reverse=True)
+                pre_q, pre_l = nq[:ns[0]].rstrip(), norm_aligned(rq[:sp[0]]).rstrip()
+                nw = next((w for w in nouns_t if w and re.search(rf"\b{re.escape(w)}$", pre_q)), None)
+                if nw and not any(w and re.search(rf"\b{re.escape(w)}$", pre_l) for w in nouns_t):
+                    ns = (len(pre_q) - len(nw), ns[1])
+                new_name = question[ns[0]:ns[1]]
         rq = rq[:sp[0]] + new_name + rq[sp[1]:]
         new_focus = (h.table, h.pk)
         used.append("focus")
-        ns = _find_norm(question, new_name)
         spans += [ns] if ns else []
         for w in env.entity_nouns(table):
             spans += [m.span() for m in re.finditer(rf"\b{re.escape(norm_aligned(w).strip())}\b", nq)]

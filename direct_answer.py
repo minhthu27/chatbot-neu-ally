@@ -45,7 +45,10 @@ _SUPERLATIVE_RE = re.compile(
 _YESNO_RE = re.compile(r"\bco\b.*\bkhong\b|\bkhong\s*$")
 
 
-def has_compute_intent(question: str, extra=None) -> bool:
+def has_compute_intent(question: str, extra=None, yesno_vocab=None) -> bool:
+    """yesno_vocab [p1p4]: tập CỤM (bỏ dấu, thường: nhãn cột, synonym, giá trị facet) của bảng. Có thì câu "có … không" chỉ
+    tính là lọc/tính toán khi phần giữa "có" và "không" chứa trọn một cụm của bảng ("có chỉ tiêu không", "có XTKH1 không") —
+    "có học về AI không", "có chứng chỉ quốc tế không" là câu mô tả. None = hành vi cũ."""
     q = normalize_vn(question)
     q_clean = re.sub(r"[^\w\s]", " ", q)
     kws = list(COMPUTE_INTENT_DEFAULT)
@@ -53,8 +56,15 @@ def has_compute_intent(question: str, extra=None) -> bool:
         kws += [normalize_vn(k) for k in extra if isinstance(k, str) and k.strip()]
     if any(_contains_word(q, k) for k in kws):
         return True
-    return bool(_COUNT_RE.search(q_clean) or _SUPERLATIVE_RE.search(q_clean)
-                or _YESNO_RE.search(q_clean.strip()))
+    if _COUNT_RE.search(q_clean) or _SUPERLATIVE_RE.search(q_clean):
+        return True
+    m = _YESNO_RE.search(q_clean.strip())
+    if not m or yesno_vocab is None:
+        return bool(m)
+    ql = q_clean.lower()
+    mid = re.search(r"\bco\b(.*)\bkhong\b", ql) or re.search(r"^(.*)\bkhong\s*$", ql.strip())   # "… X không" (không có "có")
+    mid_s = " " + " ".join(mid.group(1).split()) + " " if mid else ""
+    return any(p and " " + p + " " in mid_s for p in yesno_vocab)
 
 
 def _is_empty(v) -> bool:
