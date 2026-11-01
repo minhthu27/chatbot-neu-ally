@@ -90,6 +90,19 @@ class TestUnitQuestion(unittest.TestCase):
                   "học phí Đại học KTQD", "giới thiệu về Đại học KTQD", "Đại học KTQD ở đâu", "có những trường nào"]:
             self.assertIsNone(I.unit_question(q, self.PH), q)
 
+    def test_bare_subject(self):
+        for q, n in [("đại học gồm những trường nào?", "truong"), ("Đại học có mấy trường", "truong"),
+                     ("trường đại học gồm những khoa nào", "khoa"), ("Các trường thành viên của đại học", "truong"),
+                     ("nhà trường có những viện nào", "vien"), ("Đại học này có bao nhiêu trung tâm", "trung tam")]:
+            self.assertEqual(I.unit_question(q, self.PH), n, q)
+
+    def test_bare_subject_not_other_units(self):
+        for q in ["Viện đào tạo sau đại học có những phòng nào", "Đại học Bách Khoa có những trường nào", "đại học là gì",
+                  "học đại học cần những giấy tờ nào", "đại học có những ngành nào", "Điểm chuẩn đại học có mấy khoa",
+                  "Ngành Marketing đại học có những môn nào", "trường có những khoa nào"]:
+            self.assertIsNone(I.unit_question(q, self.PH), q)
+        self.assertEqual(I.unit_question("alpha gồm những ban nào", self.PH, {"institution_bare_subjects": ["alpha"], "institution_unit_nouns": ["ban"]}), "ban")
+
     def test_config_nouns(self):
         self.assertEqual(I.unit_question("NEU có những ban nào", self.PH, {"institution_unit_nouns": ["ban"]}), "ban")
         self.assertIsNone(I.unit_question("NEU có những trường nào", self.PH, {"institution_unit_nouns": ["ban"]}))

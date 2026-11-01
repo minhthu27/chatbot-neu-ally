@@ -100,6 +100,7 @@ def whole_institution(question: str, phrases: list) -> bool:
     return not q.strip()
 
 
+DEFAULT_BARE_SUBJECTS = ("truong dai hoc nay", "truong dai hoc", "dai hoc nay", "dai hoc", "nha truong", "truong minh", "truong ta")
 DEFAULT_UNIT_NOUNS = ("truong", "khoa", "vien", "trung tam", "phong ban", "phong", "bo mon", "don vi")
 _ENUM = (r"(?:(?:co|gom|bao gom|gom co)\s+(?:nhung |cac |may |bao nhieu |tat ca |nhung ngoai )?{n}\b"
          r"|^(?:cac|nhung|danh sach(?: cac)?|ke ten(?: cac)?|liet ke(?: cac)?|tat ca(?: cac)?)\s+{n}\b)")
@@ -118,9 +119,18 @@ def unit_question(question: str, phrases: list, rag_cfg: Optional[dict] = None) 
     for p in sorted(phrases or (), key=len, reverse=True):
         q2 = re.sub(rf"\b{re.escape(p)}\b", " ", q)
         hit, q = hit or q2 != q, q2
-    q = re.sub(r"\s+", " ", re.sub(r"\b(?:cua|dai hoc|dh)\b", " ", q)).strip() if hit else q
     if not hit:
-        return None
+        # [bare] chủ ngữ "đại học"/"trường đại học" TRẦN = chính trường (hệ thống chỉ có dữ liệu của một trường): "đại học gồm những
+        # trường nào", "các trường thành viên của đại học". Chỉ khi nó mở đầu hoặc đóng cuối câu ("Viện đào tạo sau đại học có…" không tính).
+        bs = (rag_cfg or {}).get("institution_bare_subjects")
+        bare = [normalize_vn(x).lower() for x in bs if isinstance(x, str)] if isinstance(bs, list) and bs else list(DEFAULT_BARE_SUBJECTS)
+        alts = "|".join(re.escape(b) for b in sorted(bare, key=len, reverse=True))
+        q2 = re.sub(rf"^(?:{alts})\s+(?=(?:co|gom|bao gom)\b)", "", q)
+        q2 = re.sub(rf"\s+(?:cua|trong)\s+(?:{alts})$", "", q2)
+        if q2 == q:
+            return None
+        hit, q = True, q2
+    q = re.sub(r"\s+", " ", re.sub(r"\b(?:cua|dai hoc|dh)\b", " ", q)).strip()
     for n in sorted(nouns, key=len, reverse=True):
         if re.search(_ENUM.format(n=re.escape(n)), q):
             return n
