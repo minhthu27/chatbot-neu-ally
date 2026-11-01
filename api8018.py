@@ -57,6 +57,7 @@ import direct_answer     # [N1.5] trả lời trực tiếp từ bảng, không 
 import approved_answers as k2   # [K2] câu trả lời đã duyệt
 import table_ops               # [GĐ-B5] đếm/so sánh/cao nhất bằng code trước agent
 import table_query             # [dinhtuyen-T1] đếm/liệt kê/xếp hạng theo facet + thực thể không có, bằng code
+import question_clean          # [qclean] làm sạch câu hỏi ở hai đầu
 import intro_answer            # [phanhoi] câu giới thiệu trường/khoa/ngành: giới hạn độ dài + lọc ngữ cảnh theo thực thể
 import client_ip as client_ip_mod   # [y2030] IP thật sau proxy cục bộ
 import stdout_capture           # [GĐ-B3] bắt stdout theo luồng (thay redirect_stdout)
@@ -6774,6 +6775,13 @@ def _ask_impl():
     body = request.get_json(silent=True) or {}
     question = (body.get("prompt") or "").strip()
     session_id = body.get("session_id") or str(uuid.uuid4())
+    # [qclean] dấu nháy/ngoặc thừa, ký tự vô hình, gạch đầu dòng, emoji ở hai đầu -> bỏ (router LLM nhạy với lệch một ký tự); FAQ log
+    # ghi câu GỐC ở ask(). Cờ general_config rag.enable_question_clean (mặc định bật).
+    if _rag_flag("enable_question_clean", True):
+        _q_clean = question_clean.clean_question(question)
+        if _q_clean and _q_clean != question:
+            _set_trace(question_cleaned=True)
+            question = _q_clean
 
     # --- Các field theo template mới (.docx) - chỉ đọc để log/echo, không ảnh hưởng logic ---
     context = body.get("context") or {}
