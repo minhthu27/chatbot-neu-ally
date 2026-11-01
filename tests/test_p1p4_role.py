@@ -16,8 +16,8 @@ class RoleSuffixTest(unittest.TestCase):
         q = "viện trưởng là ai"
         r = R.resolve(q, A.matcher.match(q), st, A._mem_env, A._mem_cfg())
         self.assertEqual(r.question, "viện trưởng Viện Kế toán - Kiểm toán là ai")
-        self.assertEqual(A._mem_env.entity_name(A.matcher.match(r.question)[0].table, A.matcher.match(r.question)[0].pk),
-                         "Nguyễn Hữu Ánh")
+        # [phanhoi] bỏ so khớp TÊN người (dữ liệu giảng viên đổi theo thời gian: hiện Viện Kế toán - Kiểm toán không có viện
+        # trưởng trong bảng); phần kiểm của đợt p1p4 là cách VIẾT LẠI câu ở trên
         q = "viện nghiên cứu nào lớn nhất"
         self.assertEqual(R.resolve(q, A.matcher.match(q), st, A._mem_env, A._mem_cfg()).question, q)
 

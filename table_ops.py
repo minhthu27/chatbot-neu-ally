@@ -59,10 +59,16 @@ _REL_N_RE = re.compile(r"\b(\d{1,2}|hai|ba|bon|nam|sau|bay|tam|chin|muoi) nam (?
                        r"(?: co du lieu)?\b")
 _REL_ALL_RE = re.compile(r"\b(?:qua cac nam|qua tung nam|(?:nhung|cac|may) nam gan day)(?: co du lieu)?\b")
 _TREND_OK_P1P4 = set("hay hoac doan giai".split())      # "tăng HAY giảm", "GIAI ĐOẠN 2018 đến 2022"
+_TREND_OK_P1P4 |= {"chenh", "nhau"}                     # [adtq] "… thấp nhất, CHÊNH NHAU bao nhiêu"
+
+
+# [adtq] "năm nào (điểm chuẩn) cao nhất / thấp nhất": hỏi theo NĂM của 1 thực thể (cho phép chen ≤ 3 từ, vd nhãn cột)
+_YEAR_EXTREME_RE = re.compile(r"\bnam nao(?: \w+){0,3} (?:cao|thap|lon|nho) nhat\b")
 
 
 def has_trend_intent(question: str) -> bool:
-    return _has_any(_norm_q(question), TREND_KW)
+    q = _norm_q(question)
+    return _has_any(q, TREND_KW) or bool(_YEAR_EXTREME_RE.search(q))
 
 
 def _norm_q(question: str) -> str:
@@ -287,6 +293,18 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
                 years = sorted(ys[:n])
                 q = (q[:(m or m_all).start()] + " " + q[(m or m_all).end():]).strip()
                 rel_trend = True
+        # [adtq] "năm nào (điểm chuẩn) cao nhất, năm nào thấp nhất (, chênh bao nhiêu)" KHÔNG nêu năm = mọi năm có dữ liệu
+        elif (not years and has_year and len(pks1) == 1 and _YEAR_EXTREME_RE.search(q)
+              and _has_any(q, MAX_KW) and _has_any(q, MIN_KW)):
+            d0 = df_full[df_full[pk].astype(str) == pks1[0]]
+            if gcol and comp.get("default_group_value") is not None and not detect_group_values(question, df_full, cfg):
+                d0 = d0[d0[gcol].astype(str) == str(comp["default_group_value"])]
+            mcol = (measures[0] if len(measures) == 1 else _default_measure(comp, numeric))
+            if mcol in d0.columns:
+                d0 = d0[d0[mcol].notna()]
+            ys = sorted({int(y) for y in d0[year_col].dropna()})
+            if len(ys) >= 2:
+                years, rel_trend = ys, True
     is_max = _has_any(q, MAX_KW) or bool(_MAX_SPLIT_RE.search(q))
     is_min = _has_any(q, MIN_KW) or bool(_MIN_SPLIT_RE.search(q))
     is_cmp, is_avg = _has_any(q, CMP_KW), _has_any(q, AVG_KW)
@@ -304,7 +322,7 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
     if gcol:   # tiền tố chung của giá trị nhóm (vd "xtkh" của XTKH1..6)
         gnorm = [normalize_vn(str(v)) for v in df_full[gcol].dropna().unique()]
         alias_tokens |= {w for w in q.split() if len(w) >= 3 and any(g.startswith(w) for g in gnorm)}
-    is_trendw = _has_any(q, TREND_KW) or rel_trend
+    is_trendw = _has_any(q, TREND_KW) or rel_trend or bool(_YEAR_EXTREME_RE.search(q))
     hilo_hint = bool(relative_years and is_max and is_min)       # [p1p4] "năm nào cao nhất … so với năm thấp nhất"
     trend_ok = (_TREND_OK | (_TREND_OK_P1P4 if relative_years else set())) if (is_trendw or hilo_hint) else set()
     if not _leftover_ok(q, cfg, vocab or set(),

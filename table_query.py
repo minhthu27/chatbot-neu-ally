@@ -23,7 +23,7 @@ from typing import Optional
 import pandas as pd
 
 import patterns
-from multi_entity_matcher import normalize_vn, DEFAULT_WEAK_KEY_STOPWORDS
+from multi_entity_matcher import normalize_vn, DEFAULT_WEAK_KEY_STOPWORDS, _institution_phrases, _strip_scope_tail
 from direct_answer import _label_phrases, _fmt, _is_empty
 
 MAX_FACET_VALUES = 150
@@ -77,6 +77,22 @@ class Facet:
             nt = tuple(_norm_q(ab).split())
             if nt and val in values:
                 self.forms.append((nt, val, "", True))
+        # [bgd] Giá trị kết thúc bằng cụm tên trường ("Ban Giám đốc Đại học Kinh tế Quốc dân") cũng được gọi bằng phần tên đơn
+        # vị ("Ban giám đốc") hoặc kèm cách viết khác của tên trường ("… đại học", "… ktqd", "… đại học ktqd"). Cùng quy tắc cho
+        # mọi bảng/giá trị; cụm tên trường lấy từ matcher.institution_phrases (+ mặc định), không hardcode đơn vị.
+        phrases = _institution_phrases()
+        singles = [p for p in phrases if " " not in p]
+        tails = list(dict.fromkeys(["", "dai hoc"] + phrases + ["dai hoc " + s for s in singles]))
+        for v in values:
+            nv = _norm_q(v)
+            base = _strip_scope_tail(nv, phrases=phrases)
+            if base == nv or len(base.split()) < 2:
+                continue
+            for t in tails:
+                nt = tuple((base + " " + t).split())
+                if (nt, v) not in seen:
+                    seen.add((nt, v))
+                    self.forms.append((nt, v, "", True))
 
 
 class Meta:
@@ -182,9 +198,12 @@ class Spec:
         self.exclude_prefixes: list = []
         self.implicit_list = False       # "những phó giáo sư nào" (không có từ liệt kê rõ)
         self.plural = False              # [p1p4] câu hỏi dạng số nhiều ("có những / các … nào")
+        self.noun_seen = False           # [unitq] câu có danh từ thực thể của bảng ("giảng viên", "người")
+        self.stop_used = False           # [unitq] có từ dừng cấu hình ("neu", "trường") bị bỏ qua khi hiểu câu
         self.name_words: list = []       # "giảng viên TÊN Huy": từ (không dấu) phải có trong cột tên
         self.name_disp: list = []        # dạng người dùng gõ (để nêu lại)
         self.reason = ""
+        self.place_desc = False          # [adtq] câu hỏi vị trí / mô tả ("ở đâu", "ở chỗ nào", "như thế nào", "là gì")
 
     def add(self, cols, val):
         key = tuple(sorted(cols))
@@ -198,6 +217,9 @@ class Spec:
 
 _COUNT_ACC = ("bao nhiêu", "mấy", "số lượng", "tổng số", "đếm")
 PLURAL_LIST_MARKERS = ("những", "các")        # [p1p4] từ số nhiều của câu liệt kê ngầm
+# [adtq] "nào" của cụm hỏi nơi chốn / cách thức / thời điểm KHÔNG phải hỏi "những ai/những … nào" -> không bật liệt kê ngầm
+_NON_LIST_WH_ACC = ("chỗ nào", "thế nào", "nơi nào", "lúc nào", "khi nào", "hồi nào")
+_PLACE_DESC_ACC = _NON_LIST_WH_ACC[:3] + ("ở đâu", "là gì")
 _LIST_ACC = ("liệt kê", "danh sách", "kể tên", "những ai", "những người", "gồm ai", "có ai", "kể ra")
 _MAX_ADJ = ("nhiều", "đông", "lớn", "cao")
 _MIN_ADJ = ("ít", "thấp", "nhỏ")
@@ -305,6 +327,8 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
                 facet_items.append((col, val))
             if not facet_items:
                 continue
+            if any(c is None for c, _v in facet_items):
+                spec.noun_seen = True
             cols_vals = [(c, v) for c, v in facet_items if c not in (None, "__label__")]
             for c, v in cols_vals:
                 if _norm_q(v) in meta.aliased.get(c, set()) or nt in {tuple(a.split()) for a in meta.aliased.get(c, set())}:
@@ -379,11 +403,13 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
             spec.ops.add("rank_max")
         if any(T.seq_at(a, j) for j in range(max(0, k - 6), k) for a in _MIN_ADJ):
             spec.ops.add("rank_min")
-    if not (spec.ops & {"count", "rank_max", "rank_min"}) and (T.has_one("nào") or T.has_one("ai")):
+    _nao = [k for k in T.has_one("nào") if not (k > 0 and any(T.seq_at(p, k - 1) for p in _NON_LIST_WH_ACC))]
+    spec.place_desc = bool(T.has(_PLACE_DESC_ACC))
+    if not (spec.ops & {"count", "rank_max", "rank_min"}) and (_nao or T.has_one("ai")):
         spec.ops.add("list")
         spec.implicit_list = True
         # số nhiều ("có những … nào") hoặc hỏi tồn tại ("có … nào không"): 0–1 người vẫn là câu trả lời đầy đủ
-        spec.plural = bool(T.has(PLURAL_LIST_MARKERS) or (T.has_one("nào") and T.has_one("không")))
+        spec.plural = bool(T.has(PLURAL_LIST_MARKERS) or (_nao and T.has_one("không")))
     elif not spec.ops and T.has(PLURAL_LIST_MARKERS):
         # [p1p4] "Các phó giáo sư của Khoa Du lịch và Khách sạn" (không từ hỏi): liệt kê ngầm số nhiều — chỉ thành câu trả lời
         # khi mọi từ còn lại đều giải thích được (bước 4) và có điều kiện lọc (try_answer)
@@ -431,6 +457,8 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
             global_reason(spec.reason)
             return None
         if t in gram or t in extra:
+            if t in extra and t not in gram:
+                spec.stop_used = True
             continue
         spec.reason = f"từ lạ: {t}"
         global_reason(spec.reason)
@@ -658,6 +686,12 @@ def try_answer(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[st
     if not meta.facets or not (meta.name_cols or meta.pk):
         return None
     spec = parse(question, meta, abbreviations, extra_stopwords)
+    if spec is not None and not spec.ops and spec.place_desc and any(
+            c in meta.group_cols for cd in spec.conds for c in cd.cols):
+        # [adtq] "Phòng X ở chỗ nào", "Viện Y là đơn vị như thế nào": hỏi vị trí / mô tả ĐƠN VỊ, bảng (mỗi dòng 1 người)
+        # không có -> cùng đường "đơn vị con / vị trí của đơn vị" (RAG), không liệt kê người
+        global_reason("subunit_of_unit")
+        return None
     if spec is None or not spec.ops:
         return None
     spec.plural = spec.plural and implicit_plural
@@ -670,6 +704,12 @@ def try_answer(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[st
         return None
     if not spec.conds and not spec.name_words and not spec.unit_prefix and not ({"rank_max", "rank_min"} & spec.ops) \
             and "count" not in spec.ops:
+        return None
+    # [unitq] "NEU có mấy trường": đếm KHÔNG điều kiện, không nêu danh từ thực thể, mà từ mang nghĩa ("trường") bị coi là từ dừng
+    # -> không phải "có bao nhiêu giảng viên" (đếm cả bảng) -> giao đường khác
+    if (not spec.conds and not spec.name_words and not spec.unit_prefix and not ({"rank_max", "rank_min"} & spec.ops)
+            and spec.stop_used and not spec.noun_seen):
+        global_reason("count_stopword_only")
         return None
     return execute(df, meta, spec, max_rows)
 
@@ -847,6 +887,128 @@ def unexplained(df: pd.DataFrame, cfg: dict, question: str, known_text: str = ""
         for nt, _v, _d, _a in fc.forms:
             allowed |= set(nt)
     return [t for i, t in enumerate(toks) if not used[i] and t not in allowed and not t.isdigit() and len(t) >= 2]
+
+
+_MEASURE_TAIL = set("a a ha vay the nhi nhe oi la co khong nua ah".split())
+_MEASURE_VERBS = set("lay thu duoc thi bi phai can mat dat tuyen xet hoc nop dong tra bang".split())
+_MEASURE_VERBS |= set("sau truoc nay do kia chac khoang tam le nua toi ngoai".split())    # thời gian / phỏng đoán
+
+
+def _split_camel(c: str) -> str:
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(c))
+
+
+def unknown_measure(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[str] = None,
+                    abbreviations: Optional[dict] = None) -> Optional[str]:
+    """[adtq] Đại lượng được hỏi ngay sau "bao nhiêu" / "mấy" (1–2 từ) mà KHÔNG là cụm nào của bảng (nhãn cột, tên cột,
+    đồng nghĩa cột, danh từ thực thể) -> trả cụm đó (vd "tin chi" trên bảng ngành chỉ có điểm chuẩn/chỉ tiêu); ngược lại
+    None. So theo CỤM liền nhau, không theo từng từ rời ("tín" của "Công nghệ thông tin" + "chỉ" của "Chỉ tiêu" không
+    giải thích "tín chỉ"). Giá trị facet không tính: đại lượng là thuộc tính, không phải giá trị."""
+    words = _words(question, abbreviations)
+    if not words:
+        return None
+    T = _Toks(words)
+    q_at = [(i, 2) for i in T.has(("bao nhiêu",))] + [(i, 1) for i in T.has_one("mấy")]
+    starts = [i + n for i, n in q_at]
+    obj_at = [i for i in T.has(PLURAL_LIST_MARKERS)]
+    if not starts and not obj_at:
+        return None
+    meta = get_meta(df, cfg, year_col)
+    # "học mấy năm" / "học bao nhiêu năm": THỜI GIAN học, không phải cột Năm của bảng
+    for i, n in q_at:
+        if i > 0 and T.n[i - 1] == "hoc" and T.n[i + n:i + n + 1] == ["nam"]:
+            return "nam hoc"
+    phrases = []
+    for c in df.columns:
+        phrases.append(_norm_q(_split_camel(c)).split())
+        phrases.append(_norm_q(c).split())
+        phrases += [ph.split() for ph in meta.label_phr.get(c, [])]
+    for _c, syn in (cfg.get("column_synonyms") or {}).items():
+        phrases += [_norm_q(x).split() for x in (syn or []) if isinstance(x, str)]
+    phrases += [_norm_q(n).split() for n in meta.nouns]
+    phrases = [p for p in phrases if p]
+
+    def in_table(seq):
+        n = len(seq)
+        return any(p[k:k + n] == seq for p in phrases for k in range(len(p) - n + 1))
+
+    def named_with_table_phrase(w, at):
+        # từ đo lường đã được người hỏi gắn với một cụm của bảng ở CHỖ KHÁC trong câu ("nhiều NHÓM xét tuyển XTKH nhất và có
+        # bao nhiêu nhóm": "nhóm" = nhóm xét tuyển) -> thuộc bảng
+        return any(k != at and T.n[k] == w and (in_table(T.n[k + 1:k + 3]) or in_table(T.n[k + 1:k + 2]))
+                   for k in range(len(T.n) - 1))
+
+    for st in sorted(set(starts)):
+        m = [t for t in T.n[st:st + 2]]
+        while m and m[-1] in _MEASURE_TAIL:
+            m.pop()
+        if not m or m[0] in _MEASURE_TAIL or m[0].isdigit() or (meta.year_col and m[0] == "nam"):
+            continue
+        if in_table(m) or in_table(m[:1]) or named_with_table_phrase(m[0], st):
+            continue
+        return " ".join(m)
+    # đại lượng ĐỨNG TRƯỚC "(là / có / được) bao nhiêu" ở cuối câu ("ngành X tổng số tín chỉ bao nhiêu"): 2 từ ngay trước,
+    # không phải phần của tên thực thể / giá trị facet (vd "điểm chuẩn ngành kế toán là bao nhiêu": "kế toán" là tên -> bỏ qua)
+    names = [_norm_q(str(v)).split() for c in meta.name_cols for v in df[c].dropna().astype(str).unique()]
+    names += [list(nt) for fc in meta.facets.values() for nt, _v, _d, _a in fc.forms]
+
+    def in_names(seq):
+        n = len(seq)
+        return any(p[k:k + n] == seq for p in names for k in range(len(p) - n + 1))
+
+    for i, n in q_at:
+        if any(t not in _MEASURE_TAIL for t in T.n[i + n:]):
+            continue                                            # sau từ hỏi còn nội dung -> đã xét ở trên
+        j = i
+        while j > 0 and T.n[j - 1] in ("la", "co", "duoc", "khoang", "tong", "so"):
+            j -= 1
+        m = [t for t in T.n[max(0, j - 2):j]]
+        if len(m) < 2 or any(t.isdigit() for t in m) or (meta.year_col and "nam" in m):
+            continue
+        if any(t in _MEASURE_TAIL or t in _MEASURE_VERBS for t in m):
+            continue                         # "… lấy bao nhiêu", "… thì được bao nhiêu": động từ / hư từ, không phải đại lượng
+        if in_table(m) or in_names(m):
+            continue
+        return " ".join(m)
+    # ĐỐI TƯỢNG được hỏi "(những / các) X gì / nào" ("IHME học những MÔN gì"): X phải là ĐẦU một cụm của bảng ("phương thức",
+    # "điểm", "tổ hợp"); X chỉ là từ giữa/cuối của nhãn ("môn" trong "Tổ hợp môn xét tuyển") thì chỉ thuộc bảng khi câu có phần
+    # còn lại của cụm ("tổ hợp", "xét tuyển") hoặc động từ tuyển sinh ngay trước ("thi / xét những môn gì")
+    def head_of_table(seq):
+        return any(p[:len(seq)] == seq for p in phrases)
+
+    def rest_of_phrase_in_q(seq, at):
+        for p in phrases:
+            for k in range(len(p) - len(seq) + 1):
+                if p[k:k + len(seq)] == seq:
+                    others = [w for w in p[:k] + p[k + len(seq):] if w not in _MEASURE_TAIL]
+                    if others and any(w in T.n[:at] + T.n[at + len(seq):] for w in others):
+                        return True
+        return False
+
+    ent_names = [_norm_q(str(v)).split() for c in meta.name_cols for v in df[c].dropna().astype(str).unique()]
+    facet_vals = [list(nt) for fc in meta.facets.values() for nt, _v, _d, _a in fc.forms]
+
+    def facet_named(seq, at):            # giá trị facet ("Môn Toán hệ số 2") chỉ tính khi câu nêu tiếp phần sau LIỀN SAU ("môn toán")
+        n = len(seq)
+        return any(len(p) > n and p[:n] == seq and T.n[at:at + n + 1] == p[:n + 1] for p in facet_vals)
+
+    for i in obj_at:
+        j = i + 1
+        k = j
+        while k < len(T.n) and k - j < 2 and T.n[k] not in ("gi", "nao"):
+            k += 1
+        if k >= len(T.n) or T.n[k] not in ("gi", "nao") or k == j:
+            continue
+        x = T.n[j:k]
+        if (any(t.isdigit() for t in x) or any(p[:len(x)] == x for p in ent_names) or head_of_table(x)
+                or head_of_table(x[:1]) or facet_named(x, j)):
+            continue
+        if i > 0 and T.n[i - 1] in ("thi", "xet", "tuyen", "khoi"):
+            continue
+        if not in_table(x) or rest_of_phrase_in_q(x, j):
+            continue                                  # X không phải từ của bảng -> các cổng khác xét; hoặc đã nêu đủ cụm
+        return " ".join(x)
+    return None
 
 
 def asked_columns(df: pd.DataFrame, cfg: dict, question: str, year_col: Optional[str] = None,

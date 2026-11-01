@@ -407,6 +407,116 @@ def _fill_year_deixis(question: str, state: dict, cfg: dict) -> str:
     return pat.sub(f"năm {years[0]}", q)
 
 
+_UNIT_DEICTIC_RE = re.compile(r"\b(?:phong|khoa|vien|trung tam|truong|ban|bo mon|don vi)\s+(?:do|nay|ay|kia)\b")
+
+
+def _role_unit_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p: dict):
+    """[adtq] Câu nối tiếp sau lượt trả lời MỘT NGƯỜI tìm qua CHỨC VỤ (câu trước có chức vụ, vd "ai là giám đốc trung tâm X"):
+    - đổi chức vụ, giữ đơn vị: "còn phó giám đốc thì sao", "phó trưởng phòng đó là ai" -> "<chức vụ mới> <đơn vị của người
+      vừa trả lời> là ai" (đơn vị lấy từ DỮ LIỆU của người đó, không từ cụm rút gọn người dùng gõ);
+    - đổi đơn vị, giữ chức vụ: "còn Luật", "còn khoa Luật" -> "<chức vụ cũ> <loại đơn vị cũ + X> là ai" — chỉ khi cụm đó là
+      TÊN ĐƠN VỊ có trong dữ liệu.
+    Câu nêu tên người / không có dạng nối tiếp -> None (các quy tắc khác xét). Cờ memory.followup.role_unit_followup."""
+    if ((cfg or {}).get("followup") or {}).get("role_unit_followup", True) is False:
+        return None
+    focus, last = (state or {}).get("focus"), (state or {}).get("last_resolved") or ""
+    if not focus or not last or not env.is_person_table(focus["table"]):
+        return None
+    if not hasattr(env, "role_names") or not hasattr(env, "person_unit"):
+        return None
+    if any(env.is_person_table(h.table) and not str(getattr(h, "ten_khop", "")).startswith("[") for h in hits or []):
+        return None                                   # câu nêu tên người -> không phải đổi chức vụ / đơn vị
+    roles = env.role_names()
+
+    def find_role(s):
+        for r in roles:
+            m = re.search(rf"(?<!\w){re.escape(r)}(?!\w)", s)
+            if m:
+                return r, m.span()
+        return None, None
+
+    nl = norm_aligned(last)
+    old_role, old_sp = find_role(nl)
+    unit = env.person_unit(focus["table"], focus["pk"])
+    if not old_role or not unit:
+        return None
+    lead = p["lead"].search(nq)
+    units = env.unit_names()
+    if any(re.search(rf"(?<!\w){re.escape(u)}(?!\w)", nq) for u in units):
+        return None                                   # câu đã nêu trọn tên đơn vị -> matcher tự xử lý
+    new_role, nsp = find_role(nq)
+    if new_role and new_role != old_role and (lead or _UNIT_DEICTIC_RE.search(nq)):
+        rq = f"{_join_role_unit(question[nsp[0]:nsp[1]], unit)} là ai"
+        return Resolution("dependent", rq, "slot", None, "đổi chức vụ, giữ đơn vị", ["focus"])
+    if lead and not new_role:
+        rest = nq[lead.end():]
+        tm = p["tail"].search(rest)
+        if tm:
+            rest = rest[:tm.start()]
+        x = " ".join(w for w in re.sub(r"[^\w\s]", " ", rest).split()
+                     if w not in {"a", "nhi", "nhe", "the", "vay", "thi", "sao", "nua"})
+        if not x or len(x.split()) > 6:
+            return None
+        uw = table_norm_words(unit)
+        for cand in (x, " ".join(uw[:1] + [x]), " ".join(uw[:2] + [x])):
+            if cand in units and cand != " ".join(uw):
+                rq = (f"{_join_role_unit(last[old_sp[0]:old_sp[1]], env.unit_display(cand) if hasattr(env, 'unit_display') else cand)}"
+                      " là ai")
+                return Resolution("dependent", rq, "slot", None, "đổi đơn vị, giữ chức vụ", ["focus"])
+    return None
+
+
+def _unit_swap_followup(question: str, nq: str, hits, state: dict, env, cfg: dict, p: dict):
+    """[adtq] "còn <đơn vị khác>" sau câu hỏi về MỘT đơn vị ("khoa toán kinh tế ở phòng nào" -> "còn khoa công nghệ thông
+    tin"): thay tên đơn vị trong câu trước (giữ ý hỏi). Chỉ khi cả hai là TÊN ĐƠN VỊ có trong dữ liệu (cột nhóm). Cờ
+    memory.followup.unit_swap_followup."""
+    if ((cfg or {}).get("followup") or {}).get("unit_swap_followup", True) is False:
+        return None
+    last = (state or {}).get("last_resolved") or ""
+    lead = p["lead"].search(nq)
+    if not last or not lead or not hasattr(env, "unit_names"):
+        return None
+    units = env.unit_names()
+    nl = " ".join(table_norm_words(last))
+    old = next((u for u in units if re.search(rf"(?<!\w){re.escape(u)}(?!\w)", nl)), None)
+    if not old:
+        return None
+    rest = nq[lead.end():]
+    tm = p["tail"].search(rest)
+    if tm:
+        rest = rest[:tm.start()]
+    x = " ".join(w for w in re.sub(r"[^\w\s]", " ", rest).split()
+                 if w not in {"a", "nhi", "nhe", "the", "vay", "thi", "sao", "nua"})
+    if not x or len(x.split()) > 8:
+        return None
+    ow = old.split()
+    new = next((c for c in (x, " ".join(ow[:1] + [x]), " ".join(ow[:2] + [x])) if c in units and c != old), None)
+    if not new:
+        return None
+    # vị trí tên đơn vị cũ trong câu gốc (norm_aligned giữ độ dài -> cắt đúng trên câu có dấu)
+    nla = norm_aligned(last)
+    m = re.search(r"\s+".join(re.escape(w) for w in ow), nla)
+    if not m:
+        return None
+    disp = env.unit_display(new) if hasattr(env, "unit_display") else new
+    rq = last[:m.start()] + disp + last[m.end():]
+    return Resolution("dependent", rq, "slot", None, "đổi đơn vị, giữ ý hỏi", ["topic"])
+
+
+def _join_role_unit(role: str, unit: str) -> str:
+    """"trưởng khoa" + "Khoa Luật" -> "trưởng khoa Luật" (chức vụ đã kết thúc bằng loại đơn vị thì không lặp)."""
+    rw, uw = table_norm_words(role), unit.split()
+    if rw and uw and table_norm_words(uw[0]) == rw[-1:]:
+        return f"{role} {' '.join(uw[1:])}"
+    if rw and len(uw) > 1 and table_norm_words(" ".join(uw[:2])) == rw[-2:]:
+        return f"{role} {' '.join(uw[2:])}"
+    return f"{role} {unit}"
+
+
+def table_norm_words(s: str) -> list:
+    return re.sub(r"[^\w\s]", " ", norm_aligned(s)).split()
+
+
 def _resolve_core(question: str, hits: list, state: dict, env, cfg: dict, now: float = None) -> Resolution:
     now = time.time() if now is None else now
     p = _patterns(cfg, env)
@@ -417,6 +527,10 @@ def _resolve_core(question: str, hits: list, state: dict, env, cfg: dict, now: f
 
     # 0) [mem4] câu nối tiếp sau lượt RAG có văn bản chủ đạo → kế thừa văn bản
     r = _doc_followup(question, nq, hits, state, env, cfg, p) or _topic_followup(question, nq, hits, state, env, cfg, p)
+    if r:
+        return r
+    r = (_role_unit_followup(question, nq, hits, state, env, cfg, p)      # [adtq] đổi chức vụ / đơn vị sau câu về 1 người
+         or _unit_swap_followup(question, nq, hits, state, env, cfg, p))  # [adtq] "còn <đơn vị khác>" giữ ý hỏi
     if r:
         return r
 
@@ -534,7 +648,11 @@ def _resolve_ellipsis(question, nq, hits, focus, last, env, cfg, p, skip_spans=(
     if hits and not ent_hits:
         return Resolution("ambiguous", question, reason="thực thể khác loại với câu trước")
     if ent_hits:
-        if len({h.pk for h in ent_hits}) != 1 or not focus:
+        # [adtq] nhiều mã cùng MỘT tên ("Kế toán" 7340301 và TT1) = 1 thực thể đang hỏi (thay tên trong câu trước là đủ)
+        same_name = ((cfg or {}).get("followup") or {}).get("same_name_one_entity", True) is not False and len(
+            {re.sub(r"\*+|\([^)]*\)", " ", norm_aligned(env.entity_name(h.table, h.pk) or "")).split().__str__()
+             for h in ent_hits}) == 1
+        if (len({h.pk for h in ent_hits}) != 1 and not same_name) or not focus:
             return Resolution("ambiguous", question, reason="nhiều thực thể")
         h = ent_hits[0]
         new_name = env.entity_name(h.table, h.pk)

@@ -199,6 +199,49 @@ def _q_words(q_norm: str) -> list:
     return [w for w in (x.strip(_EDGE_PUNCT) for x in q_norm.split()) if w]
 
 
+def _word_span(words: list, cand: str):
+    """[adtq] (i, j) của lần xuất hiện đầu tiên của cụm `cand` trong danh sách từ; None nếu không có."""
+    cw = cand.split()
+    for i in range(len(words) - len(cw) + 1):
+        if words[i:i + len(cw)] == cw:
+            return (i, i + len(cw))
+    return None
+
+
+def _expand_span(words: list, span, keys) -> tuple:
+    """[adtq] Nới span cụm đơn vị sang hai bên theo các từ của khóa đơn vị đã khớp (cụm ứng viên giới hạn 6 từ nên "trung
+    tâm ứng dụng công nghệ thông tin" chỉ khớp phần "ung dung … thong tin")."""
+    best = span
+    for k in keys:
+        kw = k.split()
+        n = span[1] - span[0]
+        for o in range(len(kw) - n + 1):
+            if kw[o:o + n] != words[span[0]:span[1]]:
+                continue
+            i, j, a, b = span[0], span[1], o, o + n
+            while i > 0 and a > 0 and words[i - 1] == kw[a - 1]:
+                i, a = i - 1, a - 1
+            while j < len(words) and b < len(kw) and words[j] == kw[b]:
+                j, b = j + 1, b + 1
+            if j - i > best[1] - best[0]:
+                best = (i, j)
+    return best
+
+
+def _spans_overlap(a, b) -> bool:
+    return bool(a and b and a[0] < b[1] and b[0] < a[1])
+
+
+def _role_complete(role_key: str, cand: str) -> bool:
+    """[adtq] `cand` là TRỌN một chức vụ trong role_key (cả khóa / một vế quanh '-' / bỏ phần ngoặc, có thể kèm 'pho'),
+    không phải mảnh đầu của chức vụ dài hơn ("giam doc trung tam" ⊂ "giam doc trung tam thu vien" là mảnh dở)."""
+    for seg in re.split(r"\s+[-–]\s+", re.sub(r"\([^)]*\)", " ", role_key)):
+        seg = " ".join(seg.split())
+        if seg == cand or seg == "pho " + cand:
+            return True
+    return False
+
+
 def _contains_word(s: str, sub: str) -> bool:
     """[GĐ2-B1] True nếu 'sub' xuất hiện trong 's' như 1 CỤM TỪ nguyên vẹn
     (ranh giới từ bằng \b). Cả 's' và 'sub' PHẢI đã normalize (bỏ dấu,
@@ -211,6 +254,38 @@ def _contains_word(s: str, sub: str) -> bool:
     if not s or not sub:
         return False
     return re.search(r"\b" + re.escape(sub) + r"\b", s) is not None
+
+
+# [bgd] CỤM TÊN TRƯỜNG (phạm vi): "Đại học Kinh tế Quốc dân / KTQD / NEU" nêu trước hay sau tên đơn vị chỉ cho biết đơn vị
+# thuộc trường, KHÔNG phân biệt đơn vị nào. Khớp đơn vị theo chuỗi con làm "…Đại học Kinh tế Quốc dân" khớp nhầm "Nhà xuất
+# bản Trường Đại học Kinh tế quốc dân" thay vì "Ban Giám đốc [Đại học KTQD]". Mặc định dưới đây; thêm bằng
+# general_config.json -> matcher.institution_phrases.
+_DEFAULT_INSTITUTION_PHRASES = ("truong dai hoc kinh te quoc dan", "dai hoc kinh te quoc dan", "dhktqd", "ktqd", "neu")
+_BARE_SCOPE_TAIL = ("dai hoc", "truong")      # chỉ là phương án SAU CÙNG khi cụm đầy đủ không khớp khóa nào
+
+
+def _institution_phrases() -> list:
+    extra = _matcher_cfg().get("institution_phrases") or []
+    ph = {normalize_vn(x) for x in extra if isinstance(x, str)} | set(_DEFAULT_INSTITUTION_PHRASES)
+    return sorted((p for p in ph if p), key=len, reverse=True)
+
+
+def _is_pure_scope(cand: str, phrases=None) -> bool:
+    """[bgd] `cand` (>= 2 từ) chỉ là (một đoạn của) cụm tên trường -> không phân biệt đơn vị, không dùng để khớp."""
+    return len(cand.split()) >= 2 and any(_contains_word(p, cand) for p in (phrases or _institution_phrases()))
+
+
+def _strip_scope_tail(cand: str, bare: bool = False, phrases=None) -> str:
+    """[bgd] Bỏ cụm tên trường ở ĐUÔI `cand` ("ban giam doc dai hoc ktqd" -> "ban giam doc"); bare=True bỏ thêm "đại học"/"trường"."""
+    tails = list(phrases or _institution_phrases()) + (list(_BARE_SCOPE_TAIL) if bare else [])
+    cur = cand
+    while True:
+        for t in tails:
+            if cur.endswith(" " + t) and len(cur) > len(t) + 1:
+                cur = cur[:-(len(t) + 1)].strip()
+                break
+        else:
+            return cur
 
 
 # [dinhtuyen-1] CHỐNG VA CHẠM BỎ DẤU ở khớp CHỨC VỤ / ĐƠN VỊ: khớp theo dạng bỏ dấu làm "công nhận" ≡ "công nhân" (ngạch
@@ -340,6 +415,11 @@ class MultiEntityMatcher:
             path = self.base_dir / cfg["path"]
             df = read_csv_with_dtypes(path, cfg)
             df.columns = df.columns.str.strip()
+            # [bgd] "Ban Giám đốc\xa0" ≠ "Ban Giám đốc" với group-by/so sánh chuỗi của pandas (dữ liệu dán từ Excel/Word):
+            # đổi khoảng trắng lạ -> khoảng trắng thường, cắt hai đầu. Chỉ bản trong bộ nhớ; CSV gốc và checksum không đổi.
+            for _c in df.columns[df.dtypes.map(lambda t: t == object or str(t) == "string")]:
+                df[_c] = df[_c].map(lambda v: re.sub(r"[  ​  ]+", " ", v).strip()
+                                    if isinstance(v, str) else v)
             self._tables[table_name] = df
 
             pk_col = cfg["primary_key"]
@@ -429,6 +509,7 @@ class MultiEntityMatcher:
         self._lookup = {k: list(dict.fromkeys(v)) for k, v in self._lookup.items()}
         self._keys_sorted = sorted(self._lookup.keys(), key=len, reverse=True)
         self._build_weak_keys()
+        self._build_head_keys()
         # role keys giữ nguyên thứ tự - ở đây ta kiểm tra "candidate NGẮN từ
         # câu hỏi có nằm TRONG value DÀI hay không", không phụ thuộc thứ tự.
         self._role_keys = list(self._role_lookup.keys())
@@ -442,6 +523,24 @@ class MultiEntityMatcher:
         for i in range(len(ow)):
             for j in range(i + 1, min(i + 7, len(ow) + 1)):
                 self._diac_forms.setdefault(" ".join(nw[i:j]), set()).add(" ".join(ow[i:j]))
+
+    def _group_keys_for(self, cand: str):
+        """[bgd] (các khóa đơn vị khớp `cand`, cụm thực sự đã khớp). Khớp nguyên cụm trước; không khớp mới bỏ cụm tên trường
+        ở đuôi (câu "Ban giám đốc Đại học KTQD" với dữ liệu "Ban Giám đốc"); cụm CHỈ là tên trường thì không khớp gì."""
+        phrases = _institution_phrases()
+        if _is_pure_scope(cand, phrases):
+            return [], cand
+        found = [k for k in self._group_keys if _contains_word(k, cand)]
+        if found:
+            return found, cand
+        for bare in (False, True):
+            t = _strip_scope_tail(cand, bare, phrases)
+            if t == cand or len(t) < 6 or len(t.split()) < 2 or _is_pure_scope(t, phrases):
+                continue
+            found = [k for k in self._group_keys if _contains_word(k, t)]
+            if found:
+                return found, t
+        return [], cand
 
     def _diac_ok(self, cand: str, dmap: dict) -> bool:
         """Cụm bỏ dấu `cand` (từ câu hỏi) có được chấp nhận không: không dấu → có; có dấu → phải là cách viết có thật."""
@@ -486,6 +585,30 @@ class MultiEntityMatcher:
         return spans
 
     # ------------------------------------------------------------------
+    def _build_head_keys(self):
+        """[adtq] Từ đầu tên dùng chung của 2–3 thực thể trong một bảng không phải bảng người: từ vay mượn KHÔNG dấu, ≥ 6 chữ
+        cái, chưa là khóa nào, không phải từ dừng -> {khóa: [(bảng, khóa chính)]}."""
+        self._head_keys = {}
+        stop = set(DEFAULT_WEAK_KEY_STOPWORDS)
+        for table_name, cfg in self.registry.items():
+            df = self._tables.get(table_name)
+            ncols = [c for c in (cfg.get("name_columns") or [])[:1] if df is not None and c in df.columns]
+            pk = cfg.get("primary_key")
+            if not ncols or pk not in df.columns or cfg.get("table_kind") == "nguoi":
+                continue
+            heads: dict = {}
+            for name, pk_val in df[[ncols[0], pk]].dropna().astype(str).drop_duplicates().itertuples(index=False):
+                w = unicodedata.normalize("NFC", str(name).strip().split()[0]) if str(name).strip() else ""
+                if not (w.isascii() and w.isalpha() and len(w) >= 6):
+                    continue
+                k = match_norm(w)
+                if k in stop or k in self._lookup:
+                    continue
+                heads.setdefault(k, set()).add(str(pk_val))
+            for k, pks in heads.items():
+                if 2 <= len(pks) <= 3:
+                    self._head_keys[k] = [(table_name, p) for p in sorted(pks)]
+
     def _build_weak_keys(self):
         """[GĐ-B4] Khóa yếu = khóa từ name_columns, 1 từ thuần chữ, không đồng thời là
         khóa chính (mã ngành/email luôn là khóa mạnh). Kèm neo theo từng bảng."""
@@ -514,6 +637,8 @@ class MultiEntityMatcher:
     def _weak_key_anchored(self, q_norm: str, span: tuple, tables: set, taken: list = ()) -> bool:
         if not _matcher_cfg().get("weak_key_anchor", True):
             return True
+        if q_norm[span[0]:span[1]].strip() in (getattr(self, "_upper_keys", None) or ()):
+            return True                                   # [adtq] người dùng gõ VIẾT HOA tên viết tắt
         # [G2b] (4) phần tiếp của DANH SÁCH: "các ngành Kinh tế quốc tế và Marketing" — ngay trước là "và/hoặc/," nối
         # với 1 tên ĐÃ khớp của cùng bảng
         before_raw = q_norm[:span[0]].rstrip()
@@ -530,6 +655,13 @@ class MultiEntityMatcher:
         for p in phrases:
             if before_s == p or before_s.endswith(" " + p):
                 return True
+        # [adtq] (5) mẫu tương phản ĐẦU CÂU "còn X …" / "thế còn X …": X là chủ thể mới của câu nối tiếp (vd "còn marketing năm
+        # đó chỉ tiêu bao nhiêu") — trước đây bị bỏ vì còn từ nội dung, resolver giữ ngành cũ
+        _cm = [normalize_vn(str(w)) for w in (_matcher_cfg().get("weak_key_contrast_markers") or ["còn"])]
+        _lead = {normalize_vn(str(w)) for w in (_matcher_cfg().get("weak_key_contrast_lead") or ["thế", "vậy", "thì"])}
+        if (_matcher_cfg().get("weak_key_contrast_anchor", True) is not False
+                and before and before[-1] in _cm and all(w in _lead for w in before[:-1])):
+            return True
         # (3) toàn bộ phần nội dung
         rest = " " + q_norm[:span[0]] + " " + q_norm[span[1]:] + " "
         for p in phrases:
@@ -573,6 +705,9 @@ class MultiEntityMatcher:
         taken_spans: list = []   # [GĐ-B4] vùng đã khớp bởi khóa DÀI hơn
         taken_tabled: list = []  # [G2b] (đầu, cuối, bảng) — neo danh sách cho khóa yếu
         weak_retry: list = []    # [G2b] khóa yếu chưa có neo -> xét lại sau khi đã biết mọi tên khác trong câu
+        # [adtq] từ người dùng gõ VIẾT HOA (≥ 3 ký tự, vd "LSIC", "IHME") là tên viết tắt có chủ ý -> điểm neo của khóa yếu
+        self._upper_keys = ({match_norm(w) for w in re.findall(r"(?<!\w)[A-Z][A-Z0-9]{2,}(?!\w)", question or "")}
+                            if _matcher_cfg().get("weak_key_upper_anchor", True) is not False else set())
         for key in self._keys_sorted:
             if len(key) < 4 or key not in q_key:
                 continue
@@ -618,6 +753,21 @@ class MultiEntityMatcher:
                         hits.append(TableMatch(table=table, pk=pk_val, rows=self.rows_by_pk(table, pk_val), ten_khop=key))
         for key in weak_retry:
             print(f"[matcher] khóa yếu '{key}' không có điểm neo -> bỏ")
+
+        # [adtq] Câu chỉ gõ TỪ ĐẦU TÊN dùng chung của 2–3 thực thể ("điểm chuẩn logistics 2025": Logistics và QLCCU / … LSIC /
+        # Công nghệ Logistics …), không khớp tên đầy đủ nào: trả CẢ các thực thể đó (bảng nêu từng thực thể) — không đoán 1.
+        # Chỉ từ vay mượn không dấu ≥ 6 ký tự (từ tiếng Việt đơn âm như "thương" không tính), cần điểm neo như khóa yếu.
+        if not hits and getattr(self, "_head_keys", None) and _matcher_cfg().get("enable_head_word_keys", True) is not False:
+            for key, sigs in self._head_keys.items():
+                spans = _key_spans(q_key, key)
+                tables = {t for t, _ in sigs}
+                spans = [sp for sp in spans if self._weak_key_anchored(q_key, sp, tables, taken_tabled)]
+                if not spans:
+                    continue
+                for table, pk_val in sigs:
+                    if (table, pk_val) not in seen:
+                        seen.add((table, pk_val))
+                        hits.append(TableMatch(table=table, pk=pk_val, rows=self.rows_by_pk(table, pk_val), ten_khop=key))
 
         # Cơ chế A: thu hẹp danh sách trùng tên bằng ngữ cảnh đơn vị đã nêu
         # trong câu hỏi - vd "Nguyễn Quang Huy Hiệu trưởng trường Công nghệ"
@@ -673,13 +823,13 @@ class MultiEntityMatcher:
             for cand in group_candidates:
                 if len(cand) < 6 or not self._diac_ok(cand, dmap):
                     continue
-                for group_key in self._group_keys:
-                    if _contains_word(group_key, cand):
-                        for table, pk_val in self._group_lookup[group_key]:
-                            hits.append(TableMatch(table=table, pk=pk_val,
-                                                    rows=self.rows_by_pk(table, pk_val),
-                                                    ten_khop=f"[đơn vị] {cand}"))
-                        matched_group_cand = cand
+                gkeys, gcand = self._group_keys_for(cand)
+                for group_key in gkeys:
+                    for table, pk_val in self._group_lookup[group_key]:
+                        hits.append(TableMatch(table=table, pk=pk_val,
+                                                rows=self.rows_by_pk(table, pk_val),
+                                                ten_khop=f"[đơn vị] {gcand}"))
+                    matched_group_cand = cand      # [bgd] độ dài theo cụm HỎI (kể cả đuôi tên trường) -> "giám đốc đại học" không thu hẹp nhóm
                 if hits:
                     break
 
@@ -741,6 +891,8 @@ class MultiEntityMatcher:
                     return True
             return False
 
+        dept_pks, dept_span = set(), None
+        _overlap_fix = _matcher_cfg().get("enable_role_unit_overlap", True) is not False
         if not hits and self._group_keys and self._role_keys:
             words = _q_words(q_norm)
             all_candidates = sorted(
@@ -748,40 +900,52 @@ class MultiEntityMatcher:
                  for j in range(i + 2, min(i + 7, len(words) + 1))},
                 key=len, reverse=True,
             )
-            dept_pks = set()
             for cand in all_candidates:  # đã sắp XẾP GIẢM DẦN theo độ dài
                 if len(cand) < 6 or _la_tu_dau_chung_khong_phan_biet(cand.split()) or not self._diac_ok(cand, dmap):
                     continue
-                found = False
-                for group_key in self._group_keys:
-                    if _contains_word(group_key, cand):
-                        dept_pks.update(self._group_lookup[group_key])
-                        found = True
+                found, cand = self._group_keys_for(cand)
+                for group_key in found:
+                    dept_pks.update(self._group_lookup[group_key])
                 if found:
+                    dept_span = _word_span(words, cand)
+                    dept_span = dept_span and _expand_span(words, dept_span, found)
                     break  # chỉ lấy cụm DÀI NHẤT khớp được - tránh cụm ngắn
                             # kiểu "thông tin" khớp nhầm nhiều đơn vị khác nhau
 
-            role_pks = set()
             _mcfg = _matcher_cfg()
             _extra_generic = {normalize_vn(x) for x in (_mcfg.get("generic_roles") or []) if isinstance(x, str)}
-            for cand in all_candidates:
-                if len(cand) < 8 or _la_tu_dau_chung_khong_phan_biet(cand.split()) or not self._diac_ok(cand, dmap):
-                    continue
-                # [s1fix 16/10] Cụm chức vụ QUÁ CHUNG ("giảng viên", "giảng viên chính" — ngạch của ~700 người) không phải bằng
-                # chứng chức vụ: trước đây "Giảng viên nào nghiên cứu về X" giao "giảng viên" với đơn vị "Trung tâm Nghiên cứu…"
-                # (khớp chữ "nghiên cứu") -> trả 2 lãnh đạo trung tâm. Cùng bộ cụm chung với nhánh chức vụ đơn lẻ (FIX-1b).
-                if _is_generic_role_phrase(cand, _extra_generic):
-                    continue
-                found = False
-                for role_key in self._role_keys:
-                    if not _contains_word(role_key, cand):
+
+            def _role_pks_longest(skip_span=None):
+                for cand in all_candidates:
+                    if len(cand) < 8 or _la_tu_dau_chung_khong_phan_biet(cand.split()) or not self._diac_ok(cand, dmap):
                         continue
-                    if not _candidate_o_vi_tri_chinh(role_key, cand, _q_words(q_norm)):
+                    # [s1fix 16/10] Cụm chức vụ QUÁ CHUNG ("giảng viên", "giảng viên chính" — ngạch của ~700 người) không phải
+                    # bằng chứng chức vụ: trước đây "Giảng viên nào nghiên cứu về X" giao "giảng viên" với đơn vị "Trung tâm
+                    # Nghiên cứu…" (khớp chữ "nghiên cứu") -> trả 2 lãnh đạo trung tâm. Cùng bộ cụm chung với nhánh đơn lẻ (FIX-1b).
+                    if _is_generic_role_phrase(cand, _extra_generic):
                         continue
-                    role_pks.update(self._role_lookup[role_key])
-                    found = True
-                if found:
-                    break
+                    if skip_span and _spans_overlap(_word_span(words, cand), skip_span):
+                        continue
+                    pks, complete = set(), False
+                    for role_key in self._role_keys:
+                        if not _contains_word(role_key, cand):
+                            continue
+                        if not _candidate_o_vi_tri_chinh(role_key, cand, words):
+                            continue
+                        pks.update(self._role_lookup[role_key])
+                        complete = complete or _role_complete(role_key, cand)
+                    if pks:
+                        return pks, _word_span(words, cand), complete
+                return set(), None, True
+
+            role_pks, role_span, role_complete = _role_pks_longest()
+            # [adtq] Cụm chức vụ DÀI NHẤT có thể lấn sang tên đơn vị ("giám đốc | trung tâm ứng dụng CNTT" -> "giam doc trung
+            # tam" khớp chuỗi con của "Giám đốc Trung tâm thư viện") -> giao rỗng. Chỉ khi cụm đó là MẢNH DỞ của chức vụ (không
+            # phải trọn "Giám đốc Đại học") và chồng lên cụm đơn vị: thử MỘT lần với cụm chức vụ dài nhất KHÔNG chồng lên cụm
+            # đơn vị (không lùi tiếp: "phó giám đốc" không được rơi về "giám đốc").
+            if (not (dept_pks & role_pks) and dept_span and _overlap_fix and not role_complete
+                    and _spans_overlap(role_span, dept_span)):
+                role_pks = _role_pks_longest(skip_span=dept_span)[0]
 
             combined_pks = dept_pks & role_pks
             for table, pk_val in combined_pks:
@@ -806,6 +970,14 @@ class MultiEntityMatcher:
             for cand in role_candidates:
                 if len(cand) < 8 or not self._diac_ok(cand, dmap):
                     continue
+                # [adtq] Câu đã nêu một đơn vị có thật: cụm chức vụ chồng lên tên đơn vị mà không ai TRONG đơn vị đó giữ là
+                # mảnh dở trùng tình cờ ("giam doc trung tam" ⊂ "Giám đốc Trung tâm thư viện") -> bỏ, thử cụm ngắn hơn.
+                if _overlap_fix and dept_span and _spans_overlap(_word_span(words, cand), dept_span):
+                    _rks = [rk for rk in self._role_keys
+                            if _contains_word(rk, cand) and _candidate_o_vi_tri_chinh(rk, cand, words)]
+                    if _rks and not any(_role_complete(rk, cand) for rk in _rks) and not any(
+                            sig in dept_pks for rk in _rks for sig in self._role_lookup[rk]):
+                        continue
                 for role_key in self._role_keys:
                     if not _contains_word(role_key, cand):
                         continue
