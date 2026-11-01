@@ -43,3 +43,9 @@ Kết quả 8923 (3 trường = Công nghệ, Kinh tế và Quản lý công, Ki
 - Không đổi: "Trường Công nghệ có những khoa nào", "Đại học Bách Khoa có những trường nào" (từ chối), "Đại học KTQD có bao nhiêu trung tâm", giới thiệu trường/khoa/ngành; bộ 30 câu: 2 câu khác (đều nhiễu LLM); 187 câu nhanh: khác biệt chỉ do dữ liệu Ban Giám đốc/diễn đạt; 753 test, chỉ `test_vien_truong` (test gắn dữ liệu cũ).
 - ~110 lời gọi chat/completions cho đợt bổ sung này.
 - Chưa deploy. Gồm cả bgd + phanhoi.
+
+---
+# Bổ sung 01/11 (tối): qclean + noinfo
+- **qclean** (đã deploy+commit): `question_clean.py` làm sạch nháy/ngoặc thừa, ký tự vô hình, gạch đầu dòng, emoji ở hai đầu; FAQ log ghi câu gốc.
+- **noinfo** (release_noinfo, chờ deploy): lỗi gốc của "Đại học KTQD có những trường nào" là router LLM đôi khi chọn nhầm bảng `nganh` (với/không có dấu `?` đều xảy ra, ~1/6 lần); bảng trả "Không tìm thấy thông tin… dữ liệu chỉ chứa thông tin về các ngành". Thêm lý do `table_no_info` vào fallback bảng→RAG (dinhtuyen-2): `answer_signals.says_no_info` chỉ xét câu mở đầu, bỏ qua câu có bảng/danh sách/số trước chỗ phủ định; RAG chỉ được dùng nếu có căn cứ (cosine ≥ ngưỡng hoặc `inst_evidence`). Cờ `rag.enable_table_noinfo_fallback`, mẫu thêm `rag.table_noinfo_patterns`.
+  Kết quả 8923: câu mẫu 12/12 đúng (tắt cờ 10/12); 16 câu "không có thông tin" thật trong eval: 0 đổi nội dung, 2 đổi lý do/đường nội bộ, tổng 62 s → 52 s; 30 câu: không đổi (B14 dao động cả khi tắt cờ); 187 câu nhanh: khác biệt chỉ do dữ liệu/diễn đạt; 761 test OK. ~290 lời gọi chat/completions cho cả hai đợt.

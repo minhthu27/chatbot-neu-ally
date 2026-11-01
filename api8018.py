@@ -57,6 +57,7 @@ import direct_answer     # [N1.5] trả lời trực tiếp từ bảng, không 
 import approved_answers as k2   # [K2] câu trả lời đã duyệt
 import table_ops               # [GĐ-B5] đếm/so sánh/cao nhất bằng code trước agent
 import table_query             # [dinhtuyen-T1] đếm/liệt kê/xếp hạng theo facet + thực thể không có, bằng code
+import answer_signals          # [noinfo] bảng tự nhận không có thông tin -> thử RAG
 import question_clean          # [qclean] làm sạch câu hỏi ở hai đầu
 import intro_answer            # [phanhoi] câu giới thiệu trường/khoa/ngành: giới hạn độ dài + lọc ngữ cảnh theo thực thể
 import client_ip as client_ip_mod   # [y2030] IP thật sau proxy cục bộ
@@ -4404,6 +4405,10 @@ def _table_attempt_failed(structured_answer: str):
     body = (structured_answer or "").split("\n", 1)[-1].strip()
     if not body or body in _EMPTY_ANSWER_TEXTS:
         return "empty"
+    # [noinfo] bảng tự nhận "dữ liệu không chứa thông tin này" (router chọn nhầm bảng cho câu hỏi mà thông tin nằm trong văn bản)
+    if _rag_flag("enable_table_noinfo_fallback", True) and answer_signals.says_no_info(
+            body, _rag_cfg().get("table_noinfo_patterns")):
+        return "table_no_info"
     return None
 
 
@@ -7487,7 +7492,8 @@ def _ask_impl():
                             print(f"⚠️  [dinhtuyen-2] rag_retrieve lỗi: {e}")
                             _h = []
                         _mc = _get_trace().get("rag_max_cos")
-                        if _h and (_mc is None or _mc >= _no_evidence_threshold()):
+                        if _h and (_mc is None or _mc >= _no_evidence_threshold()
+                                   or getattr(_warning_ctx, "inst_evidence", False)):     # [noinfo] đã chèn mục đầu tài liệu giới thiệu trường
                             _tbl_fb_hits = _h
                         else:
                             _set_trace(table_failed=_tbl_fb_why, table_fallback="no_evidence")
