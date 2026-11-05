@@ -103,10 +103,28 @@
       </button>
     </div>
   </div>
+  <details id="snap-log" class="adm-card" style="margin-bottom:16px">
+    <summary style="cursor:pointer;font-weight:600">Nhật ký Snapshot / Reset test</summary>
+  <div class="card">
+    <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>Log tiến trình (streaming)</h2>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+      <span id="test-log-status" style="font-size:13px;color:var(--muted)">chưa chạy</span>
+      <button onclick="clearTestLog()" style="margin-left:auto;font-size:12px;padding:4px 10px">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        Clear log
+      </button>
+    </div>
+    <pre id="test-log" class="output-block" style="max-height:400px">(chưa có log)</pre>
+  </div>
+
+  <div class="card">
+    <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>Output (kết quả tổng hợp)</h2>
+    <pre id="conflict-output" class="output-block">(chưa có output)</pre>
+  </div>
+  </details>
   <div class="adm-subnav">
     <button class="active" data-subtab="upload"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>Tài liệu (RAG)</button>
     <button data-subtab="tables"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Dữ liệu bảng</button>
-    <button data-subtab="test"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6L4 20a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2L15 8V2"/><line x1="9" y1="2" x2="15" y2="2"/><line x1="7" y1="15" x2="17" y2="15"/></svg>Test cases</button>
   </div>
 
 <div id="tab-upload" class="adm-subpane active">
@@ -267,46 +285,6 @@
   </div>
 </div>
 
-<div id="tab-test" class="adm-subpane">
-  <div class="card">
-    <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6L4 20a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2L15 8V2"/><line x1="9" y1="2" x2="15" y2="2"/><line x1="7" y1="15" x2="17" y2="15"/></svg>Chạy test case tự động</h2>
-    <div class="banner banner-warn">Nên bấm <b>Snapshot</b> trước khi test. Sau khi xong → <b>Reset test</b>.</div>
-    <div class="toolbar">
-      <button onclick="loadTestCases()">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-        Load test cases
-      </button>
-      <button onclick="loadPending()">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-        Refresh pending
-      </button>
-      <button onclick="loadConflictStatus()">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-        Status
-      </button>
-      <span class="hint" id="test-case-count"></span>
-    </div>
-    <div id="test-cases-list"><p class="hint">Bấm "Load test cases" để tải.</p></div>
-    <div id="pending-list" class="files-list" style="margin-top:14px"></div>
-  </div>
-
-  <div class="card">
-    <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>Log tiến trình (streaming)</h2>
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-      <span id="test-log-status" style="font-size:13px;color:var(--muted)">chưa chạy</span>
-      <button onclick="clearTestLog()" style="margin-left:auto;font-size:12px;padding:4px 10px">
-        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-        Clear log
-      </button>
-    </div>
-    <pre id="test-log" class="output-block" style="max-height:400px">(chưa có log)</pre>
-  </div>
-
-  <div class="card">
-    <h2><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>Output (kết quả tổng hợp)</h2>
-    <pre id="conflict-output" class="output-block">(chưa có output)</pre>
-  </div>
-</div>
 </section>
 
 <section id="tab-feedback" class="tab-pane">
@@ -740,7 +718,6 @@ document.querySelectorAll('.adm-subnav button').forEach(btn => {
     btn.classList.add('active');
     document.getElementById('tab-' + btn.dataset.subtab).classList.add('active');
     if(btn.dataset.subtab === 'upload') loadFiles();
-    if(btn.dataset.subtab === 'test')   { loadTestCases(); loadPending(); }
     if(btn.dataset.subtab === 'tables') { loadTables(); loadCrossReminders(); if(typeof refreshTblJobs === 'function') refreshTblJobs(); }
   };
 });
@@ -781,8 +758,6 @@ document.addEventListener('click', async (e) => {
     else if(act === 'approve-no-conflict') await doApproveNoConflict(bn, ft, parseInt(btn.value || '0', 10));
     else if(act === 'rag-in')       await doRagIn(bn, ft);
     else if(act === 'delete-file')  await doDeleteFile(bn, ft);
-    else if(act === 'run-test-case') await runTestCase(btn.dataset.id);
-    else if(act === 'verify-test-case') verifyTestCase(btn.dataset.id);
   } catch(err){ console.error(err); }
 });
 
@@ -1959,7 +1934,7 @@ async function openFileDetail(baseName, fileType, opts = {}){
     bodyHtml: `
       <div class="modal-tabs">
         <button class="modal-tab active" data-ftab="overview">Tổng quan</button>
-        <button class="modal-tab" data-ftab="txt" ${!txtResp?'disabled':''}>${ICON.file} OCR .txt</button>
+        <button class="modal-tab" data-ftab="txt" ${!txtResp?'disabled':''}>${ICON.file} Extract</button>
         <button class="modal-tab" data-ftab="review" ${!reviewResp?'disabled':''}>${ICON.settings} Metadata</button>
         <button class="modal-tab" data-ftab="markdown" ${!mdResp?'disabled':''}>${ICON.markdown} Markdown</button>
         <button class="modal-tab" data-ftab="chunks" ${!chunkResp?'disabled':''}>${ICON.puzzle} Chunks (${chunkResp?chunkResp.n:0})</button>
@@ -2380,13 +2355,19 @@ async function saveChunks(bd, baseName, originalRows){
     const dd = await rr.json();
     if(rr.ok){
       st.textContent = `Đã lưu ${dd.updated.length} chunk.` +
-        (dd.was_in_production ? ` Đã rebuild-index: ${dd.rebuild && dd.rebuild.ok ? 'OK' : 'LỖI (xem log server)'}` : ' (chưa production - không cần rebuild)');
-      st.style.color = 'var(--adm-ok)';
+        (dd.was_in_production ? ` Đã rebuild-index: ${dd.rebuild && dd.rebuild.ok ? 'OK' : '⚠ LỖI — chatbot vẫn dùng chỉ mục CŨ. ' + _rebuildErr(dd.rebuild)}` : ' (chưa production - không cần rebuild)');
+      st.style.color = (!dd.was_in_production || (dd.rebuild && dd.rebuild.ok)) ? 'var(--adm-ok)' : 'var(--adm-danger)';
     } else {
       st.textContent = 'Lỗi: ' + (dd.error||rr.status);
       st.style.color = 'var(--adm-danger)';
     }
   }catch(e){ st.textContent = 'Lỗi: ' + e.message; st.style.color = 'var(--adm-danger)'; }
+}
+
+// [cautruc/R1] dòng lỗi cuối của rebuild-index (stderr) để quản trị viên biết vì sao chỉ mục không được cập nhật
+function _rebuildErr(rb){
+  const t = String((rb && (rb.stderr || rb.stdout)) || '').trim().split('\n').filter(Boolean).pop() || 'xem log server';
+  return t.slice(0, 240) + ' — bấm “Rebuild FAISS thủ công” để thử lại.';
 }
 
 async function bulkUpdateChunkStatus(bd, baseName, originalRows, ids, target){
@@ -2407,9 +2388,9 @@ async function bulkUpdateChunkStatus(bd, baseName, originalRows, ids, target){
     if(rr.ok){
       st.textContent = `Đã đổi ${dd.updated.length} chunk.` +
         (dd.was_in_production
-          ? ` Rebuild-index: ${dd.rebuild && dd.rebuild.ok ? 'OK' : 'LỖI — xem log server'}`
+          ? ` Rebuild-index: ${dd.rebuild && dd.rebuild.ok ? 'OK' : '⚠ LỖI — chatbot vẫn dùng chỉ mục CŨ. ' + _rebuildErr(dd.rebuild)}`
           : ' (chưa production, không cần rebuild)');
-      st.style.color = 'var(--adm-ok)';
+      st.style.color = (!dd.was_in_production || (dd.rebuild && dd.rebuild.ok)) ? 'var(--adm-ok)' : 'var(--adm-danger)';
       if(dd.was_in_production){
         showToast(`"${baseName}": ${st.textContent}`, {kind: 'ok'});
         setTimeout(() => reloadCurrentModal(baseName), 1200);
@@ -4033,90 +4014,13 @@ async function openTblJob(jobId){
 document.addEventListener('DOMContentLoaded', () => { refreshTblJobs(); });
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') refreshTblJobs(); });
 
-// ============ TEST CASES ============
-function setConflictOutput(txt){ document.getElementById('conflict-output').textContent = txt; }
-let allTestCases = [];
-
-async function loadTestCases(){
-  const c = getCfg(); const box = document.getElementById('test-cases-list');
-  box.innerHTML = '<p class="hint"><span class="spinner"></span>Đang tải...</p>';
-  try{
-    const r = await fetch(c.adminUrl + '/admin/test-cases', {headers:{'X-API-Key': c.apiKey}});
-    const data = await r.json();
-    if(!r.ok){ box.innerHTML = '<p class="hint">Lỗi: ' + escHtml(data.error||r.status) + '</p>'; return; }
-    allTestCases = data.cases || [];
-    document.getElementById('test-case-count').textContent = `(${allTestCases.length} case)`;
-    if(!allTestCases.length){ box.innerHTML = '<p class="hint">' + escHtml(data.note||'Chưa có test case nào') + '</p>'; return; }
-    box.innerHTML = allTestCases.map(tc => `
-      <div class="test-case-card">
-        <div class="tc-name">${ICON.flask} ${escHtml(tc.name)}</div>
-        <div class="tc-desc">${escHtml(tc.description||'')}</div>
-        <div class="tc-steps">${tc.steps.length} bước: ${tc.steps.map(s => escHtml(s.base_name)).join(' → ')}</div>
-
-        <details class="tc-step-block" style="margin-top:10px">
-          <summary>${ICON.fileText} Xem nội dung Markdown của ${tc.steps.length} bước test</summary>
-          ${tc.steps.map((s, i) => `
-            <div style="padding:8px 14px;background:#f1f5f9;font-size:12px;font-weight:600;border-top:1px solid var(--adm-border)">
-              ${i+1}. <code>${escHtml(s.base_name)}</code>
-            </div>
-            <div class="tc-step-body">${escHtml(s.md || '(không có nội dung)')}</div>
-            ${s.stdin ? `<div class="tc-stdin">stdin (auto trả lời prompt): ${escHtml(JSON.stringify(s.stdin))}</div>` : ''}
-          `).join('')}
-        </details>
-
-        <div class="tc-actions">
-          <button class="btn-primary" data-act="run-test-case" data-id="${escHtml(tc.id)}">${ICON.play} Chạy</button>
-          <button data-act="verify-test-case" data-id="${escHtml(tc.id)}">${ICON.message} Verify chatbot</button>
-        </div>
-      </div>`).join('');
-  }catch(e){ box.innerHTML = '<p class="hint">Lỗi: ' + escHtml(e.message) + '</p>'; }
-}
-
-function verifyTestCase(id){
-  const tc = allTestCases.find(x => x.id === id);
-  if(!tc || !tc.verify_question) return;
-  window.open('chat.html?verify=' + encodeURIComponent(tc.verify_question), '_blank');
-}
-
-async function loadPending(){
-  const c = getCfg(); const box = document.getElementById('pending-list');
-  box.innerHTML = '<p class="hint"><span class="spinner"></span>Đang tải pending...</p>';
-  try{
-    const r = await fetch(c.adminUrl + '/admin/pending', {headers:{'X-API-Key': c.apiKey}});
-    const data = await r.json();
-    const out = (data.stdout||'').trim();
-    const m = out.match(/^\s*-\s+(.+)$/gm);
-    if(!m || !m.length){ box.innerHTML = '<p class="hint">Không có tài liệu chờ xung đột.</p>'; return; }
-    const items = m.map(l => {
-      const raw = l.replace(/^\s*-\s+/,'').trim();
-      const mm = raw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
-      return mm ? {name: mm[1], label: mm[2]} : {name: raw, label: ''};
-    });
-    box.innerHTML = items.map(({name:n, label}) => `
-      <div class="file-row">
-        <span class="name" data-act="open-detail" data-bn="${escHtml(n)}" data-ft="md">${escHtml(n)}</span>
-        ${label ? `<span class="badge${label.startsWith('đã sửa')?' prod':' step'}">${escHtml(label)}</span>` : ''}
-        <div class="actions">
-          <button data-act="open-detail" data-bn="${escHtml(n)}" data-ft="md">${ICON.edit} Chi tiết</button>
-          <button class="btn-warn" data-act="check-conflict" data-bn="${escHtml(n)}">${ICON.alert} Check</button>
-        </div>
-      </div>`).join('');
-  }catch(e){ box.innerHTML = '<p class="hint">Lỗi: ' + escHtml(e.message) + '</p>'; }
-}
-
-async function loadConflictStatus(){
-  setConflictOutput('Đang tải status...');
-  const c = getCfg();
-  try{
-    const r = await fetch(c.adminUrl + '/admin/status', {headers:{'X-API-Key': c.apiKey}});
-    const data = await r.json();
-    setConflictOutput((data.stdout||'') + (data.stderr ? '\n--- STDERR ---\n'+data.stderr : ''));
-  }catch(e){ setConflictOutput('Lỗi: ' + e.message); }
-}
+// ============ SNAPSHOT / RESET TEST (nhật ký) ============
+function _openSnapLog(){ const d=document.getElementById('snap-log'); if(d) d.open=true; }
+function setConflictOutput(txt){ _openSnapLog(); const el=document.getElementById('conflict-output'); if(el) el.textContent = txt; }
 
 function setTestLog(txt){
   const el = document.getElementById('test-log');
-  if(el){ el.textContent = txt; el.scrollTop = el.scrollHeight; }
+  if(el){ _openSnapLog(); el.textContent = txt; el.scrollTop = el.scrollHeight; }
 }
 function getTestLog(){ return document.getElementById('test-log')?.textContent || ''; }
 function clearTestLog(){
@@ -4224,55 +4128,7 @@ async function resetAllTest(){
       }
       setTestLog(getTestLog() + extra);
     }
-    loadPending();
     loadFiles();
-  });
-}
-
-async function runTestCase(id){
-  const tc = allTestCases.find(x => x.id === id);
-  if(!tc) return;
-  if(!confirm(`Chạy test case "${tc.name}"?\n\nLog sẽ chạy real-time bên dưới.`)) return;
-
-  const c = getCfg();
-  setTestLog(`Đang khởi động job cho [${id}] ${tc.name}...`);
-  setTestLogStatus('queued', null, 'test-case');
-  document.getElementById('test-log')?.scrollIntoView({behavior:'smooth', block:'nearest'});
-
-  let jobId;
-  try{
-    const r = await fetch(c.adminUrl + '/admin/run-test-case', {
-      method:'POST',
-      headers:{'Content-Type':'application/json', 'X-API-Key': c.apiKey},
-      body: JSON.stringify({id})
-    });
-    const data = await r.json();
-    if(!r.ok || !data.job_id){
-      setTestLog('Lỗi: ' + (data.error || ('HTTP ' + r.status)));
-      setTestLogStatus('done', false, 'test-case');
-      return;
-    }
-    jobId = data.job_id;
-  }catch(e){
-    setTestLog('Lỗi: ' + e.message);
-    setTestLogStatus('done', false, 'test-case');
-    return;
-  }
-
-  pollJobAndStream(jobId, `test-case ${id}`, (result, ok) => {
-    if(!result){ return; }
-
-    let out = `=== TEST ${id} — ${result.case_name} ===\n\n`;
-    for(const l of (result.logs || [])){
-      out += `▶ [${l.base_name}] rc=${l.returncode}\n${l.stdout || ''}\n`;
-      if(l.stderr) out += 'STDERR:\n' + l.stderr + '\n';
-      out += '─'.repeat(50) + '\n\n';
-    }
-    out += `\nVerify: ${result.verify_question || '-'}\n`;
-    out += `Kỳ vọng: ${result.expected_answer || '-'}\n`;
-    setConflictOutput(out);
-
-    loadPending();
   });
 }
 

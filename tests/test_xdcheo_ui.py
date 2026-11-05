@@ -6,19 +6,16 @@ import unittest
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
-PAGES = [BASE / "frontend_dev" / "admin.html", BASE / "frontend" / "admin.html"]
+PAGES = [BASE / "frontend" / "admin.html"]
 
 
 class TestHopDongHtml(unittest.TestCase):
-    def test_hai_ban_frontend_giong_nhau(self):
-        self.assertEqual(PAGES[0].read_bytes(), PAGES[1].read_bytes(), "frontend/ và frontend_dev/ phải đồng bộ")
-
     def test_moi_trang(self):
         for p in PAGES:
             h = p.read_text(encoding="utf-8")
             with self.subTest(page=str(p.relative_to(BASE))):
                 # card lời nhắc nằm trong tab Bảng, chip ở tab RAG
-                tab_bang = h[h.index('id="tab-tables"'):h.index('id="tab-test"')]
+                tab_bang = h[h.index('id="tab-tables"'):h.index('</section>', h.index('id="tab-tables"'))]
                 tab_rag = h[h.index('id="tab-upload"'):h.index('id="tab-tables"')]
                 self.assertIn('id="cross-reminder-card"', tab_bang)
                 self.assertIn('id="cross-reminder-list"', tab_bang)

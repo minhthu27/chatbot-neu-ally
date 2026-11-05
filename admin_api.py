@@ -41,7 +41,6 @@ MD_FOLDER         = PROCESSED / "markdown"
 CHUNK_FOLDER      = PROCESSED / "chunks"
 MANIFEST_PATH     = PROCESSED / "conflict" / "manifest.json"
 STRUCT_UPLOAD_DIR = BASE / "data" / "raw" / "structured_upload"
-TEST_CASES_PATH   = BASE / "test_cases.json"
 
 for f in list(RAW_FOLDERS.values()) + [STRUCT_UPLOAD_DIR]:
     f.mkdir(parents=True, exist_ok=True)
@@ -3439,136 +3438,8 @@ def apply_structured_decisions():
 
 
 # ============================================================
-# TEST CASES
+# RESET TEST (Snapshot / Reset ở tab Quản lý tài liệu)
 # ============================================================
-@app.route("/admin/test-cases", methods=["GET"])
-def list_test_cases():
-    err = _check_auth()
-    if err: return err
-    if not TEST_CASES_PATH.exists(): return jsonify({"cases": [], "note": "Chưa có test_cases.json"})
-    try: return jsonify({"cases": json.loads(TEST_CASES_PATH.read_text(encoding="utf-8"))})
-    except Exception as e: return jsonify({"error": str(e)}), 500
-
-
-@app.route("/admin/run-test-case", methods=["POST"])
-def run_test_case():
-    """Trả job_id NGAY, chạy nền từng bước, stream log qua /admin/job/<id>."""
-    err = _check_auth()
-    if err: return err
-    _cleanup_old_jobs()
-    body = request.get_json(silent=True) or {}
-    case_id = body.get("id")
-    if not case_id:
-        return jsonify({"error": "Thiếu id"}), 400
-    try:
-        cases = json.loads(TEST_CASES_PATH.read_text(encoding="utf-8"))
-    except Exception as e:
-        return jsonify({"error": f"Không load test_cases.json: {e}"}), 500
-    case = next((c for c in cases if c["id"] == case_id), None)
-    if not case:
-        return jsonify({"error": f"Test case '{case_id}' không tồn tại"}), 404
-
-    job_id = str(uuid.uuid4())
-    with _jobs_lock:
-        _jobs[job_id] = {
-            "status": "queued", "log": [], "ok": None, "returncode": None,
-            "step": "run-test-case", "case_id": case_id,
-            "case_name": case.get("name"), "started_at": time.time(), "result": None,
-        }
-    threading.Thread(target=_run_test_case_job, args=(job_id, case), daemon=True).start()
-    return jsonify({"ok": True, "job_id": job_id, "case_id": case_id,
-                    "case_name": case.get("name")})
-
-
-def _run_test_case_job(job_id, case):
-    with _jobs_lock:
-        _jobs[job_id]["status"] = "running"
-
-    def _log(msg):
-        with _jobs_lock:
-            _jobs[job_id]["log"].append(msg)
-
-    steps = case.get("steps", [])
-    _log(f"▶ Test case {case.get('id')}: {case.get('name')}")
-    _log(f"   {len(steps)} bước — KHÔNG tự rebuild giữa các bước, dồn 1 lần cuối.")
-    _log("")
-
-    tmp_dir = RAW_FOLDERS["md"] / "_test_tmp"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-
-    env = os.environ.copy()
-    env["PYTHONUNBUFFERED"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["CONFLICT_SKIP_AUTO_REBUILD"] = "1"
-
-    step_logs = []
-    for i, step in enumerate(steps, 1):
-        base_name = step["base_name"]
-        _log("")
-        _log("=" * 60)
-        _log(f"▶ [Bước {i}/{len(steps)}] base_name = {base_name}")
-        _log("=" * 60)
-
-        tmp_md = tmp_dir / f"{base_name}.md"
-        tmp_md.write_text(step.get("md", ""), encoding="utf-8")
-        cmd = [sys.executable, "conflict_detection.py",
-               "check-file", str(tmp_md), base_name]
-
-        proc = None
-        step_lines = []
-        try:
-            proc = subprocess.Popen(
-                cmd, cwd=str(BASE),
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
-            )
-            if step.get("stdin"):
-                try:
-                    proc.stdin.write(step["stdin"])
-                    proc.stdin.flush()
-                    proc.stdin.close()
-                except Exception:
-                    pass
-
-            for line in iter(proc.stdout.readline, ""):
-                line = line.rstrip("\n")
-                _log("   " + line)
-                step_lines.append(line)
-
-            proc.wait(timeout=1800)
-            step_logs.append({
-                "base_name": base_name,
-                "returncode": proc.returncode,
-                "stdout": "\n".join(step_lines),
-                "stderr": "",
-            })
-        except Exception as e:
-            _log(f"[LỖI] {type(e).__name__}: {e}")
-            step_logs.append({"base_name": base_name, "returncode": -1,
-                              "stdout": "\n".join(step_lines), "stderr": str(e)})
-            if proc: proc.kill()
-
-    _log("")
-    _log("=" * 60)
-    _log("▶ Rebuild FAISS 1 lần duy nhất ở cuối (dồn mọi thay đổi)...")
-    _log("=" * 60)
-    r = run_cmd([sys.executable, "conflict_detection.py", "rebuild-index"], timeout=1800)
-    for ln in (r.get("stdout") or "").splitlines(): _log("   " + ln)
-    for ln in (r.get("stderr") or "").splitlines(): _log("   [STDERR] " + ln)
-
-    with _jobs_lock:
-        _jobs[job_id]["result"] = {
-            "case_id": case.get("id"),
-            "case_name": case.get("name"),
-            "logs": step_logs,
-            "verify_question": case.get("verify_question"),
-            "expected_answer": case.get("expected_answer"),
-            "rebuild_ok": r["ok"],
-        }
-        _jobs[job_id]["ok"] = r["ok"] and all(l["returncode"] == 0 for l in step_logs)
-        _jobs[job_id]["status"] = "done"
-
-
 @app.route("/admin/reset-test", methods=["POST"])
 def reset_test():
     """Trả job_id NGAY, chạy nền, frontend poll /admin/job/<id> để xem log."""

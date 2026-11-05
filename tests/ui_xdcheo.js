@@ -1,5 +1,5 @@
 // Kiểm thử khối JS "LỜI NHẮC XUNG ĐỘT CHÉO" của admin.html bằng Node + DOM giả (không cần trình duyệt).
-// Chạy: node tests/ui_xdcheo.js frontend_dev/admin.html   (thoát != 0 nếu có lỗi)
+// Chạy: node tests/ui_xdcheo.js frontend/admin.html   (thoát != 0 nếu có lỗi)
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
