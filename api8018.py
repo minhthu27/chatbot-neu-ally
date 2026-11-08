@@ -5212,6 +5212,9 @@ def _pz_meta() -> dict:
 auth_api.init(get_config, _mem_forget)
 auth_api.set_programs_fn(_pz_programs)
 app.register_blueprint(auth_api.bp)
+import partner_md
+partner_md.init(get_config)
+app.register_blueprint(partner_md.bp)
 _mem_guest_cache = StateCache(ttl_s=float(_mem_cfg().get("guest_state_ttl_s") or 900))
 
 CLARIFY_PERSON_TEMPLATE = (
