@@ -34,3 +34,27 @@ release_g/
 _archive/
 # [Sắp xếp 13/10] bản chốt release, mốc deploy, bản chụp quay lui, log deploy (không commit)
 deploy/
+
+# Môi trường riêng để vẽ hình khóa luận (cairosvg)
+.venv_ve_hinh/
+# [s1fix 16/10] bản staging để sửa/kiểm, không commit
+staging/
+docs/khoa_luan/hinh/ui/chup_ch4/.pw
+
+# [dọn dẹp 05/11] kho lưu trữ ẩn (không commit)
+.luu_tru/
+
+# [github 08/11] chỉ đưa mã nguồn API; ẩn test, deploy, tài liệu, thử nghiệm
+tests/
+scripts/
+thu_nghiem/
+frontend_dev/
+integration/
+HANDOFF_*.md
+PROMPT_TIEP_THEO_*.md
+docs/*
+!docs/API_PARTNER_MARKDOWN.md
+
+# [github] chỉ giữ README.md ở gốc, không đưa file .md nào khác
+*.md
+!/README.md

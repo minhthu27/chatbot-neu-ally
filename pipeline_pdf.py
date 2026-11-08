@@ -708,6 +708,13 @@ def _ocr_and_log(image, page_num: int, total: int) -> str:
     return text
 
 
+def _ocr_model_label() -> str:
+    """Nhãn log đúng theo backend thật (trước đây in cứng 'Qwen3.5:4b' cả khi chạy qwen35_vllm)."""
+    if OCR_BACKEND == "qwen35_vllm":
+        return f"{VLLM_OCR_MODEL} self-host qua vLLM ({VLLM_OCR_BASE_URL})"
+    return f"{OLLAMA_VISION_MODEL} self-host qua Ollama vision ({OLLAMA_VISION_SERVER})"
+
+
 def ocr_single_file(pdf_input_path: str):
     txt_filename = Path(pdf_input_path).stem + ".txt"
     text_output_path = os.path.join(output_txt_folder, txt_filename)
@@ -716,8 +723,7 @@ def ocr_single_file(pdf_input_path: str):
     print(f"  Backend: {OCR_BACKEND}" + (
         " — ⚠️ Tesseract KHÔNG dùng LLM: kiểm tra kỹ số hiệu/ngày viết tay và bảng dữ liệu "
         "sau khi OCR xong, trước khi duyệt sang bước 'prepare'." if OCR_BACKEND == "tesseract"
-        else f" — Qwen3.5:4b self-host qua Ollama vision ({OLLAMA_VISION_SERVER}), miễn phí, "
-             f"không gửi dữ liệu ra ngoài."))
+        else f" — {_ocr_model_label()}, miễn phí, không gửi dữ liệu ra ngoài."))
     t_start = time.time()
     full_text = ocr_one_pdf(pdf_input_path)
 
@@ -734,7 +740,7 @@ def ocr_batch_folder():
     print(f"Backend: {OCR_BACKEND}" + (
         " — ⚠️ Tesseract KHÔNG dùng LLM: kiểm tra kỹ số hiệu/ngày viết tay và bảng dữ liệu cho "
         "TỪNG văn bản sau khi OCR xong, trước khi duyệt sang bước 'prepare'." if OCR_BACKEND == "tesseract"
-        else f" — Qwen3.5:4b self-host qua Ollama vision ({OLLAMA_VISION_SERVER})."))
+        else f" — {_ocr_model_label()}."))
     print("=" * 40)
 
     t_batch_start = time.time()
@@ -1090,14 +1096,56 @@ def split_preserving_tables(text: str, chunk_size: int, chunk_overlap: int, curr
 EMAIL_PATTERN = re.compile(r"[\w.\-]+@[\w.\-]+\.\w+")
 
 
+# [cautruc/R3] Tiêu đề markdown H1–H6 -> metadata. Trước chỉ tách H1–H3 nên tiêu đề cấp 4–6 (ngành, mục con của chương
+# trình/khoa…) không vào metadata, nhiều đoạn không bắt đầu ở tiêu đề và có đoạn vắt qua 2 ngành. Tách tới H6 rồi gộp lại
+# các khối cấp ≥ 4 NHỎ liền nhau (cùng phạm vi H1–H3) cho tới CHUNK_SIZE để không sinh mảnh vụn. Khối cấp ≤ 3 không bao giờ
+# bị gộp (văn bản pháp quy: Chương/Điều/Khoản giữ nguyên). CHUNK_HEADER_DEPTH=3 trả về hành vi cũ.
+_HEADER_KEYS = ("chuong_hoac_muc", "dieu", "muc_con", "muc_4", "muc_5", "muc_6")
+_HEADER_LINE = re.compile(r"^(#{1,6})\s+\S")
+
+
+def _header_depth() -> int:
+    try:
+        return max(3, min(6, int(os.getenv("CHUNK_HEADER_DEPTH", "6"))))
+    except ValueError:
+        return 6
+
+
+def _block_level(doc) -> int:
+    """Cấp tiêu đề của dòng đầu khối (0 nếu khối không mở đầu bằng tiêu đề)."""
+    for line in (doc.page_content or "").splitlines():
+        if line.strip():
+            m = _HEADER_LINE.match(line.strip())
+            return len(m.group(1)) if m else 0
+    return 0
+
+
+def _merge_small_deep_blocks(blocks: list) -> list:
+    """Gộp khối con (tiêu đề cấp ≥ 4) vào khối đứng trước CHỈ KHI nó nằm trong mục của khối đó (cấp sâu hơn gốc nhóm, cùng
+    đường dẫn tổ tiên) và tổng ≤ CHUNK_SIZE: "Cơ hội nghề nghiệp" gộp vào mục ngành của nó, KHÔNG gộp hai ngành anh em."""
+    out, roots = [], []                    # roots[i] = cấp tiêu đề gốc của nhóm out[i] (0 = không có tiêu đề)
+    for b in blocks:
+        lvl = _block_level(b)
+        if out and lvl >= 4 and roots[-1] >= 1 and lvl > roots[-1]:
+            a, r = out[-1], roots[-1]
+            in_scope = all((a.metadata.get(k) or None) == (b.metadata.get(k) or None) for k in _HEADER_KEYS[:r])
+            if in_scope and len(a.page_content) + 2 + len(b.page_content) <= CHUNK_SIZE:
+                out[-1] = type(a)(page_content=a.page_content.rstrip() + "\n\n" + b.page_content.lstrip(),
+                                  metadata=dict(a.metadata))
+                continue
+        out.append(b)
+        roots.append(lvl)
+    return out
+
+
 def chunk_markdown(markdown_text: str, doc_metadata: dict) -> list:
     from langchain_text_splitters import MarkdownHeaderTextSplitter
 
     header_splitter = MarkdownHeaderTextSplitter(
-        headers_to_split_on=[("#", "chuong_hoac_muc"), ("##", "dieu"), ("###", "muc_con")],
+        headers_to_split_on=[(("#" * (i + 1)), k) for i, k in enumerate(_HEADER_KEYS[:_header_depth()])],
         strip_headers=False,
     )
-    header_chunks = header_splitter.split_text(markdown_text)
+    header_chunks = _merge_small_deep_blocks(header_splitter.split_text(markdown_text))
 
     # CHỈ tìm email theo header khi:
     #   (a) loai_van_ban == "Khác"  (các file gộp nhiều thực thể, vd lecturer.txt), HOẶC
@@ -1135,6 +1183,9 @@ def chunk_markdown(markdown_text: str, doc_metadata: dict) -> list:
                 "content_type": "table" if piece["is_table"] else "text",
                 "trang": piece["trang"],
             }
+            _path = " › ".join(str(chunk.metadata[k]) for k in _HEADER_KEYS if chunk.metadata.get(k))
+            if _path and any(chunk.metadata.get(k) for k in _HEADER_KEYS[3:]):
+                chunk_meta["duong_dan_muc"] = _path      # [cautruc/R3] đường dẫn mục đầy đủ khi tài liệu có tiêu đề cấp 4–6
             if entity_email:
                 chunk_meta["entity_email"] = entity_email
             final_chunks.append({

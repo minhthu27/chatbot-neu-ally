@@ -107,14 +107,20 @@ def representative_chunks(cat, sf: str, max_n: int = 8) -> list:
     d = cat.docs[sf]
     picked, seen = [], set()
     if d["chat_luong"]["tot"]:
-        firsts = []                                  # đoạn đầu của MỖI mục cấp 1, theo thứ tự văn bản
-        for c in d["chunks"]:
-            m = c.metadata or {}
-            top = strip_vn(str(m.get("chuong_hoac_muc") or ""))
-            if not top or (_BOILER.match(top) and len(top.split()) <= 9) or top in seen:
-                continue
-            seen.add(top)
-            firsts.append(c)
+        # đoạn đầu của MỖI mục cấp cao nhất có ≥ 3 mục, theo thứ tự văn bản. [cautruc] văn bản chỉ có 1 tiêu đề H1 (vd GT Ngành:
+        # "ĐẠI HỌC KINH TẾ QUỐC DÂN" › các Trường ở H2) -> xuống H2, rồi H3; văn bản có ≥ 3 mục H1 giữ nguyên như trước
+        firsts = []
+        for key in ("chuong_hoac_muc", "dieu", "muc_con"):
+            firsts, seen = [], set()
+            for c in d["chunks"]:
+                m = c.metadata or {}
+                top = strip_vn(str(m.get(key) or ""))
+                if not top or (_BOILER.match(top) and len(top.split()) <= 9) or top in seen:
+                    continue
+                seen.add(top)
+                firsts.append(c)
+            if len(firsts) >= 3:
+                break
         if len(firsts) > max_n:                      # văn bản dài (vd 271 mục) → lấy đều trên toàn văn bản
             step = (len(firsts) - 1) / (max_n - 1)
             firsts = [firsts[round(i * step)] for i in range(max_n)]

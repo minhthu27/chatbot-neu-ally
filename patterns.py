@@ -7,12 +7,19 @@ loại dữ liệu mới cần nhận diện dạng mã/số.
 
 import re
 
-# Năm tuyển sinh / năm học - 2015 đến 2029 (chỉnh lại khi cần)
+# Năm tuyển sinh / năm học - 2010 đến 2029 (năm ngoài khoảng này: YEAR_WIDE bên dưới)
 YEAR = re.compile(r"\b(20[12]\d)\b")
+
+# [s1fix 16/10] Năm NGOÀI 2010–2029 (2000–2009, 2030–2099): trước đây không nhận -> "CNTT 2030" không lọc năm. Nhận thêm nhưng
+# chặt hơn YEAR (giữ nguyên hành vi cũ cho 2010–2029): không dính "/", "-", "." hay chữ số (số hiệu "2045/QĐ", "20.35"),
+# không đứng sau từ so sánh/số lượng ("trên 2050", "khoảng 2000 chỉ tiêu") — cùng chốt với _FUTURE_YEAR_RE của y2030.
+YEAR_WIDE = re.compile(r"(?<![\w/.,\-])(?<!trên )(?<!dưới )(?<!hơn )(?<!khoảng )(?<!tren )(?<!duoi )(?<!hon )(?<!khoang )"
+                       r"(?<![<>] )(?<![<>])(20(?:0\d|[3-9]\d))(?![\w/\-]|[.,]\d)", re.IGNORECASE)
 
 # Khoảng năm dạng "2018-2022", "2018 - 2022", "2018 đến 2022", "giai đoạn 2018 tới 2022"
 # [G2b] thêm "từ năm 2021 đến năm 2024", "2021 đến hết năm 2024", "2021 - 2024"
-YEAR_RANGE = re.compile(r"\b(20[12]\d)\s*(?:-|–|—|đến|tới|den|toi)\s*(?:(?:hết\s+)?năm\s+)?(20[12]\d)\b", re.IGNORECASE)
+# [s1fix] mốc 20xx bất kỳ ("2025-2030"); khoảng dài hơn 30 năm coi như không phải khoảng năm
+YEAR_RANGE = re.compile(r"\b(20\d\d)\s*(?:-|–|—|đến|tới|den|toi)\s*(?:(?:hết\s+)?năm\s+)?(20\d\d)\b", re.IGNORECASE)
 
 # Mã ngành kiểu NEU: 7 chữ số, có thể kèm hậu tố "_1","_2" (nhóm xét tuyển)
 MANGANH_CODE = re.compile(r"\b7\d{6}(_\d+)?\b")
@@ -32,8 +39,11 @@ def extract_years(text: str) -> list[str]:
         start, end = int(range_match.group(1)), int(range_match.group(2))
         if start > end:
             start, end = end, start
-        return [str(y) for y in range(start, end + 1)]
-    return YEAR.findall(text)
+        if end - start <= 30:
+            return [str(y) for y in range(start, end + 1)]
+    # [s1fix] năm 2010–2029 như cũ + năm ngoài khoảng đó (YEAR_WIDE), giữ thứ tự xuất hiện, bỏ trùng
+    found = [(m.start(), m.group(1)) for m in YEAR.finditer(text)] + [(m.start(), m.group(1)) for m in YEAR_WIDE.finditer(text)]
+    return list(dict.fromkeys(y for _, y in sorted(found)))
 
 
 def extract_manganh_codes(text: str) -> list[str]:

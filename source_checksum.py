@@ -155,10 +155,9 @@ def _rows_matrix(df: pd.DataFrame, cols: list) -> list:
 
 def select_pk_rows(df_raw: pd.DataFrame, cfg: dict, pk_value) -> pd.DataFrame:
     """Mọi dòng của pk — so khớp giống matcher.rows_by_pk (astype(str).strip())."""
-    pk_col = cfg["primary_key"]
-    if df_raw is None or pk_col not in df_raw.columns:
-        return df_raw.iloc[0:0] if df_raw is not None else pd.DataFrame()
-    return df_raw[df_raw[pk_col].astype(str).str.strip() == str(pk_value).strip()]
+    # [s1fix 16/10] dùng chung bộ chọn của matcher (gồm khóa suy ra "~ten:" cho dòng thiếu khóa chính)
+    from multi_entity_matcher import select_rows_by_pk
+    return select_rows_by_pk(df_raw, cfg, pk_value)
 
 
 def rows_checksum(table: str, cfg: dict, df_raw: pd.DataFrame, pk_value) -> dict:

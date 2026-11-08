@@ -103,6 +103,8 @@ def warnings(meta: dict, registry: dict, table_name: str, df=None, primary_key=N
         n = int(df[pk].isna().any(axis=1).sum()) if pk else 0
         if n:
             out.append(f"{n} dòng để trống khóa chính ({', '.join(pk)}) — vẫn tra theo tên được, nhưng không cập nhật theo khóa")
+    if df is not None:
+        out += categorical_filter_warnings(meta, df)
     labels = {k: str(v).strip().lower() for k, v in (meta.get("column_labels") or {}).items() if str(v).strip()}
     seen = {}
     for c, l in labels.items():
@@ -116,6 +118,28 @@ def warnings(meta: dict, registry: dict, table_name: str, df=None, primary_key=N
         both = mine & {str(x).strip().lower() for x in cfg.get("entity_nouns") or []}
         if both:
             out.append(f"Danh từ thực thể {sorted(both)} trùng với bảng '{t}'")
+    return out
+
+
+def _fold(s) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(s).lower().replace("đ", "d"))
+    return re.sub(r"\s+", " ", "".join(ch for ch in s if unicodedata.category(ch) != "Mn")).strip()
+
+
+def categorical_filter_warnings(meta: dict, df) -> list:
+    """[s1fix 16/10] categorical_filters phải trỏ tới giá trị CÓ THẬT trong cột (so không dấu; hoặc là tiền tố của giá trị
+    thật, vd 'XTKH' -> XTKH1..6). Trước đây 'thpt' -> 'THPT' (không tồn tại) làm bộ lọc rỗng và bị bỏ qua lặng lẽ."""
+    out = []
+    for col, kw_map in (meta.get("categorical_filters") or {}).items():
+        if col not in getattr(df, "columns", []):
+            out.append(f"categorical_filters: cột '{col}' không có trong bảng")
+            continue
+        vals = {_fold(v) for v in df[col].dropna().astype(str)}
+        for kw, v in (kw_map or {}).items():
+            fv = _fold(v)
+            if fv and fv not in vals and not any(x.startswith(fv) for x in vals):
+                out.append(f"categorical_filters: '{kw}' -> '{v}' không có giá trị nào ở cột '{col}' (bộ lọc sẽ bị bỏ qua)")
     return out
 
 

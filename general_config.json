@@ -446,7 +446,9 @@
     "max_workers": 2,
     "job_ttl_s": 3600,
     "ocr_backend": "qwen35_vllm",
-    "allowed_url_hosts": ["10.2.13.54:9000"],
+    "allowed_url_hosts": [
+      "10.2.13.54:9000"
+    ],
     "max_urls": 5,
     "download_timeout_s": 120,
     "default_wait_s": 1800,

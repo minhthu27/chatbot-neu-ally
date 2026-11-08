@@ -194,7 +194,9 @@ OLLAMA_SERVER = os.getenv("OLLAMA_SERVER", "http://10.2.13.58:8037/ollama")
 OLLAMA_SECKEY = os.getenv("OLLAMA_SECKEY", "research")
 OLLAMA_CLIENT_KWARGS = {"headers": {"x-ollama-seckey": OLLAMA_SECKEY}}
 # [L0-MODEL-SWITCH 07/10] khóa embedding riêng (OLLAMA_EMBED_SECKEY), thiếu thì dùng OLLAMA_SECKEY như cũ.
-OLLAMA_EMBED_CLIENT_KWARGS = {"headers": {"x-ollama-seckey": os.getenv("OLLAMA_EMBED_SECKEY") or OLLAMA_SECKEY}}
+OLLAMA_EMBED_CLIENT_KWARGS = {"headers": {"x-ollama-seckey": os.getenv("OLLAMA_EMBED_SECKEY") or OLLAMA_SECKEY},
+                              # [cautruc/R1] mỗi request có hạn (trước không giới hạn -> treo vô thời hạn khi gateway không trả lời)
+                              "timeout": float(os.getenv("EMBED_TIMEOUT", "120"))}
 EMBED_MODEL = os.getenv("EMBED_MODEL", "qwen3-embedding:8b-ctx16k")   # PHẢI khớp build_vectorstore.py/api8018.py
 VECTOR_DB_PATH = str(BASE / "data" / "processed" / "vectorstore")
 
@@ -630,7 +632,9 @@ def _save_embedding_cache(cache: dict):
         pickle.dump(payload, f)
         f.flush()
         os.fsync(f.fileno())
+    sig = _cache_sig(os.stat(tmp))              # os.replace giữ nguyên inode/mtime: để biết có tiến trình khác ghi chen không
     os.replace(tmp, EMBEDDING_CACHE_PATH)
+    return sig
 
 
 def reset_embedding_cache():
@@ -648,6 +652,15 @@ def reset_embedding_cache():
     EMBEDDING_CACHE_PATH.unlink()
     print(f"✅ Đã xóa {EMBEDDING_CACHE_PATH}. Lần 'check'/'rebuild-index' kế tiếp sẽ embed lại "
           f"từ đầu bằng model hiện tại '{EMBED_MODEL}'.")
+
+
+def _cache_sig(st=None):
+    """Chữ ký file cache (inode, mtime, kích thước): mỗi lần ghi nguyên tử tạo inode mới nên ghi chen được nhận ra dù mtime thô."""
+    try:
+        st = st or EMBEDDING_CACHE_PATH.stat()
+        return (st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
 
 
 def embed_chunks(chunks: list) -> dict:
@@ -671,12 +684,38 @@ def embed_chunks(chunks: list) -> dict:
             to_embed_texts.append(c["content"])
 
     if to_embed_texts:
+        # [cautruc/R1] embed THEO LÔ + thử lại + lưu cache sau MỖI lô: văn bản lớn (vd 505 đoạn ~65 s) gửi 1 request bị
+        # gateway cắt 504 -> rebuild-index hỏng, FAISS giữ bản cũ thiếu đoạn; lô lỗi giữa chừng không mất phần đã embed.
         embeddings = get_embeddings_client()
-        vectors = embeddings.embed_documents(to_embed_texts)
-        for (cid, content_hash), vec in zip(to_embed_keys, vectors):
-            cache[cid] = (content_hash, vec)
-            result[cid] = np.array(vec, dtype=np.float32)
-        _save_embedding_cache(cache)
+        batch = max(1, int(os.getenv("EMBED_BATCH_SIZE", "32")))
+        retries = max(1, int(os.getenv("EMBED_RETRIES", "3")))
+        total, done, seen_sig = len(to_embed_texts), 0, _cache_sig()
+        for i in range(0, total, batch):
+            keys, texts = to_embed_keys[i:i + batch], to_embed_texts[i:i + batch]
+            for k in range(retries):
+                try:
+                    vectors = embeddings.embed_documents(texts)
+                    break
+                except Exception as e:
+                    if k == retries - 1:
+                        raise RuntimeError(
+                            f"Embedding lỗi ở lô {i // batch + 1}/{(total + batch - 1) // batch} sau {retries} lần "
+                            f"({type(e).__name__}: {str(e)[:200]}); đã lưu {done}/{total} đoạn vào cache, chạy lại để tiếp tục."
+                        ) from e
+                    time.sleep(5 * (k + 1))
+            # tiến trình khác (prewarm/kiểm tra xung đột) vừa ghi file cache -> đọc lại rồi gộp phần của mình; còn không giữ
+            # NGUYÊN 1 bản trong bộ nhớ (mỗi lần nạp cache ~6000 vector ≈ 1 GB RAM: nạp lại mỗi lô làm tiến trình bị OOM-kill)
+            if _cache_sig() != seen_sig:
+                mine = {cid: cache[cid] for cid, _ in to_embed_keys[:i] if cid in cache}
+                cache = _load_embedding_cache()
+                cache.update(mine)
+            for (cid, content_hash), vec in zip(keys, vectors):
+                cache[cid] = (content_hash, vec)
+                result[cid] = np.array(vec, dtype=np.float32)
+            seen_sig = _save_embedding_cache(cache)
+            done += len(keys)
+            if total > batch:
+                print(f"  embed {done}/{total} đoạn", flush=True)
 
     return result
 

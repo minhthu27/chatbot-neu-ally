@@ -1755,3 +1755,21 @@ button.um-page .ico { margin: 0; }
 .ms-chip-warn { border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.08); }
 .ms-chip-bad { border-color: rgba(239,68,68,.5); background: rgba(239,68,68,.08); }
 .ms-section { margin-top: 28px; }
+
+/* ============================================================
+ * [light] Tương phản cho giao diện sáng — chỉ áp khi data-theme="light"
+ * (các màu pastel dành cho nền tối được thay bằng tông đậm hơn, >= 4.5:1)
+ * ============================================================ */
+html[data-theme="light"] .badge.col-pii-legend    { color: #7f1d1d !important; background: #fee2e2 !important; border-color: #dc2626 !important; font-weight: 600; }
+html[data-theme="light"] .badge.col-hidden-legend { color: #1f2937 !important; background: #e5e7eb !important; border-color: #6b7280 !important; font-weight: 600; }
+/* dark: chữ đậm hơn, nền đặc hơn để nhãn nổi trên banner xanh */
+html:not([data-theme="light"]) .badge.col-pii-legend    { color: #fecaca !important; background: rgba(239,68,68,.30) !important; border-color: rgba(248,113,113,.7) !important; font-weight: 600; }
+html:not([data-theme="light"]) .badge.col-hidden-legend { color: #e2e8f0 !important; background: rgba(100,116,139,.32) !important; border-color: rgba(148,163,184,.7) !important; font-weight: 600; }
+html[data-theme="light"] .col-editor tr.is-pii .col-name { color: #b91c1c; }
+html[data-theme="light"] .um-tone-blue   .um-card-ico { color: #1d4ed8; }
+html[data-theme="light"] .um-tone-green  .um-card-ico { color: #15803d; }
+html[data-theme="light"] .um-tone-red    .um-card-ico { color: #b91c1c; }
+html[data-theme="light"] .um-tone-amber  .um-card-ico { color: #b45309; }
+html[data-theme="light"] .um-tone-purple .um-card-ico { color: #7e22ce; }
+html[data-theme="light"] .um-avatar { color: #1d4ed8; background: rgba(37,99,235,.12); }
+
