@@ -1,5 +1,5 @@
 """
-TẦNG 0 tổng quát — thay cho entity_matcher.py (bản cũ hardcode 2 bảng).
+TẦNG 0 tổng quát 
 Đọc registry.json, tự build dictionary tra cứu cho MỌI bảng đã đăng ký.
 Thêm bảng mới (phòng ban, chương trình đào tạo...) = thêm 1 mục JSON,
 KHÔNG sửa file này.
@@ -29,7 +29,8 @@ from pathlib import Path
 
 import pandas as pd
 
-
+# chuẩn hóa dữ liệu
+# Đưa chữ về cùng dạng để so sánh, ví dụ "Kế Toán" -> "ke toan".
 def normalize_vn(text: str) -> str:
     if not isinstance(text, str):
         return ""
@@ -45,6 +46,7 @@ def normalize_vn(text: str) -> str:
 _MATCH_PUNCT_RE = re.compile(r"[()\[\]{}&/,;:+|\"“”‘’–—…?!]")
 
 
+# Khi khớp tên, bỏ thêm dấu câu: "Marketing (MKT)" -> "marketing mkt".
 def match_norm(text: str) -> str:
     s = _MATCH_PUNCT_RE.sub(" ", normalize_vn(text))
     s = re.sub(r"(?:^|\s)-+(?=\s|$)", " ", s)
@@ -52,9 +54,7 @@ def match_norm(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-# [s1fix 16/10] Dòng KHÔNG có khóa chính (48 giảng viên thiếu email) trước đây bị bỏ khỏi chỉ mục -> không tra được tên.
 # Gán khóa chính SUY RA từ tên (tất định, ổn định qua các lần nạp lại): "~ten:<match_norm(tên ở cột name_columns[0])>".
-# Cột khóa chính trong dữ liệu giữ nguyên (trống) -> không hiển thị email giả. Tắt theo bảng: registry "index_rows_without_pk": false.
 SYNTH_PK_PREFIX = "~ten:"
 
 
@@ -63,10 +63,11 @@ def is_synth_pk(pk_val) -> bool:
 
 
 def _blank_pk_mask(df: "pd.DataFrame", pk_col: str) -> "pd.Series":
+    """Mask các dòng có pk trống/rỗng/NaN."""
     s = df[pk_col]
     return s.isna() | (s.astype(str).str.strip().isin(["", "nan", "None"]))
 
-
+# lấy khóa từ bảng
 def row_pk(row, cfg: dict) -> str:
     """Khóa chính của 1 dòng: giá trị thật, hoặc khóa suy ra từ tên khi trống (xem SYNTH_PK_PREFIX)."""
     pk_val = clean_cell(row.get(cfg["primary_key"]))
@@ -96,7 +97,7 @@ def select_rows_by_pk(df: "pd.DataFrame", cfg: dict, pk_val) -> "pd.DataFrame":
         return df[m]
     return df[df[pk_col].astype(str).str.strip() == pk_val]
 
-
+# SINH BIẾN THỂ TÊN (để khớp linh hoạt)
 def name_key_variants(raw: str) -> set:
     """Các dạng khóa của 1 tên: chuẩn khớp; "&" -> "và"; "e-som" -> "e som" / "esom"."""
     base = match_norm(raw)
@@ -114,8 +115,11 @@ def _key_spans(q: str, key: str) -> list:
 
 
 def auto_alias_candidates(raw: str) -> set:
-    """[G2b] Bí danh sinh từ CẤU TRÚC tên (không liệt kê tên nào): nội dung trong ngoặc ("E-SOM", "BBAE"),
-    tên bỏ phần ngoặc ("Quản trị điều hành thông minh"), tên bỏ đuôi "/…" ("…(BBAE)/ngành QTKD")."""
+    """Sinh bí danh từ CẤU TRÚC tên:
+    - Lấy nội dung trong ngoặc: "QTKD (BBAE)" -> "BBAE"
+    - Bỏ phần ngoặc: "Quản trị (BBAE)" -> "Quản trị"
+    - Bỏ đuôi sau "/": "A/B" -> "A"
+    """    
     raw = str(raw or "")
     cands = set(re.findall(r"\(([^()]+)\)", raw))
     no_suffix = re.sub(r"\s*/[^/()]*$", "", raw).strip()
@@ -171,11 +175,8 @@ def clean_cell(v) -> str:
 
 
 def _candidate_o_vi_tri_chinh(role_key: str, cand: str, q_words: list) -> bool:
-    """[GĐ2-B1-v4] True nếu 'cand' xuất hiện trong 'role_key' ở VỊ TRÍ CHÍNH
-    (đầu chuỗi / sau dấu '-' / sau 'pho' nếu câu hỏi có 'pho').
-
-    Ngăn candidate vị trí-only (vd 'truong thanh vien') match role_key mà
-    cand KHÔNG phải chức danh chính (vd 'chanh van phong (truong thanh vien)')."""
+    """True nếu 'cand' ở VỊ TRÍ CHÍNH trong role_key (đầu / sau '-' / sau 'pho' nếu câu có 'pho').
+    Ngăn candidate vị trí-only (vd 'truong thanh vien') match nhầm role phụ."""    
     idx = role_key.find(cand)
     if idx < 0:
         return False
@@ -378,6 +379,7 @@ class TableMatch:
 
 
 class MultiEntityMatcher:
+    # CÁCH ĐỌC NHANH: __init__ -> _load_all (nạp bảng) -> match (tìm) -> rows_by_pk (lấy dòng).
     def __init__(self, registry_path: str, base_dir: str = ".", fuzzy_cutoff: float = 0.88):
         self.fuzzy_cutoff = fuzzy_cutoff
         self.base_dir = Path(base_dir)
@@ -410,6 +412,7 @@ class MultiEntityMatcher:
         return False
 
     # ------------------------------------------------------------------
+    # QUAN TRỌNG: đọc các CSV trong registry, lập từ điển tra theo tên, chức vụ và đơn vị.
     def _load_all(self):
         for table_name, cfg in self.registry.items():
             path = self.base_dir / cfg["path"]
@@ -634,6 +637,7 @@ class MultiEntityMatcher:
                       f"registry thiếu 'entity_nouns' -> câu 'ngành X' chỉ khớp nhờ nhãn cột",
                       file=sys.stderr)
 
+    # Tên ngắn cần ngữ cảnh: tránh hiểu "luật" trong "kỷ luật" là ngành Luật.
     def _weak_key_anchored(self, q_norm: str, span: tuple, tables: set, taken: list = ()) -> bool:
         if not _matcher_cfg().get("weak_key_anchor", True):
             return True
@@ -672,6 +676,7 @@ class MultiEntityMatcher:
         return not content
 
     # ------------------------------------------------------------------
+    # QUAN TRỌNG: lấy mọi dòng của một thực thể, bỏ cột cá nhân/cột ẩn đã khai báo.
     def rows_by_pk(self, table: str, pk_val: str) -> pd.DataFrame:
         """Trả về TOÀN BỘ các dòng khớp khóa chính - có thể là 1 dòng (bảng
         kiểu 'entity', vd giảng viên) hoặc NHIỀU dòng (bảng kiểu 'time-series/
@@ -695,6 +700,8 @@ class MultiEntityMatcher:
         vd nhiều năm/nhiều phương thức xét tuyển cho cùng 1 ngành)."""
         return len(self.rows_by_pk(table, pk_val)) == 1
 
+    # HÀM CHÍNH: câu hỏi -> danh sách thực thể tìm được; [] là chưa nhận diện được.
+    # Thử tên/mã, nhóm, chức vụ + đơn vị, rồi chức vụ đơn lẻ; cuối cùng lọc kết quả.
     def match(self, question: str) -> list[TableMatch]:
         q_norm = normalize_vn(question)
         q_key = match_norm(question)                 # [G2b] khớp tên trên dạng bỏ dấu câu
@@ -947,6 +954,7 @@ class MultiEntityMatcher:
                     and _spans_overlap(role_span, dept_span)):
                 role_pks = _role_pks_longest(skip_span=dept_span)[0]
 
+            # Dấu & lấy phần giao: người vừa thuộc đúng đơn vị, vừa có đúng chức vụ.
             combined_pks = dept_pks & role_pks
             for table, pk_val in combined_pks:
                 hits.append(TableMatch(table=table, pk=pk_val,
@@ -1089,6 +1097,7 @@ class MultiEntityMatcher:
         kỳ chỗ nào output có thể hiển thị ra người dùng cuối."""
         return self._tables[table]
 
+    # Khi đưa cả bảng cho agent, dùng hàm này để bỏ cột cá nhân/cột ẩn đã khai báo.
     def dataframe_safe(self, table: str) -> pd.DataFrame:
         """Trả về df đã lọc bỏ pii_columns/hidden_columns - PHẢI dùng hàm này
         (không phải dataframe()) mỗi khi đưa dữ liệu cho pandas agent hoặc
