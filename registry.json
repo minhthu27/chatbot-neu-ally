@@ -82,6 +82,48 @@
         "mã tuyển sinh",
         "mã chương trình"
       ]
+    },
+    "total_defaults": {
+      "_mo_ta": "[faq70-d4] câu hỏi TỔNG của cả bảng theo năm, tính bằng code (table_ops.try_total). columns: cột được phép cộng; phrases: cụm hỏi -> cột; allowed_words: từ đệm được phép còn lại trong câu; note: ghi chú ý nghĩa theo cột.",
+      "columns": [
+        "Chitieu"
+      ],
+      "phrases": {
+        "tuyển bao nhiêu sinh viên": "Chitieu",
+        "tuyển sinh bao nhiêu sinh viên": "Chitieu",
+        "tuyển bao nhiêu": "Chitieu",
+        "tuyển sinh bao nhiêu": "Chitieu",
+        "tuyển mới bao nhiêu": "Chitieu",
+        "số tân sinh viên": "Chitieu",
+        "how many students": "Chitieu",
+        "admit": "Chitieu",
+        "enroll": "Chitieu",
+        "admission quota": "Chitieu",
+        "enrollment quota": "Chitieu",
+        "quota": "Chitieu"
+      },
+      "allowed_words": [
+        "trường",
+        "nhà trường",
+        "toàn trường",
+        "neu",
+        "đhktqd",
+        "ktqd",
+        "sinh viên",
+        "tuyển sinh",
+        "tuyển",
+        "did",
+        "does",
+        "the",
+        "in",
+        "university",
+        "admission",
+        "what",
+        "is"
+      ],
+      "note": {
+        "Chitieu": "Lưu ý: đây là chỉ tiêu (kế hoạch tuyển sinh) của các mã ngành/chương trình có trong bảng dữ liệu, không phải số sinh viên thực tế nhập học."
+      }
     }
   },
   "giangvien": {

@@ -948,21 +948,27 @@ def list_files():
     files.sort(key=lambda x: x.get("mtime_ts", 0), reverse=True)
     return jsonify({"files": files})
 
-
+# Tiền xử lý dữ liệu phi cấu trúc (Quản trị tri thức)
+# Bước 1: Upload tài liệu PDF, DOCX, TXT/MD
 @app.route("/admin/upload", methods=["POST"])
 def upload():
+    # kiểm tra key có khớp không
     err = _check_auth()
     if err: return err
+    # ktra request có thiếu field
     if "file" not in request.files: return jsonify({"error": "Thiếu file"}), 400
     f = request.files["file"]
     if not f.filename: return jsonify({"error": "Tên file rỗng"}), 400
+    # chuẩn hóa tên văn bản
     ext = f.filename.rsplit(".", 1)[-1].lower() if "." in f.filename else ""
+
     if ext not in ("pdf", "docx", "doc", "txt", "md"):
         return jsonify({"error": f".{ext} không được hỗ trợ"}), 400
     target_dir = (RAW_FOLDERS["pdf"] if ext == "pdf" else
                   RAW_FOLDERS["docx"] if ext in ("docx", "doc") else
                   RAW_FOLDERS["txt"] if ext == "txt" else RAW_FOLDERS["md"])
     target = target_dir / f.filename
+    # nếu tên file trùng thì thêm đuôi thời gian
     if target.exists():
         target = target_dir / f"{target.stem}_{datetime.now().strftime('%Y%m%d_%H%M%S')}{target.suffix}"
     f.save(str(target))
@@ -970,9 +976,8 @@ def upload():
                     "saved_to": str(target.relative_to(BASE))})
 
 
-# ============================================================
 # DELETE FILE — xóa hẳn file + chunks + manifest, rebuild FAISS
-# ============================================================
+
 @app.route("/admin/delete-file", methods=["POST"])
 def delete_file():
     err = _check_auth()
@@ -1031,21 +1036,23 @@ def delete_file():
         "rebuild": rebuild_result,
     })
 
-
-# ============================================================
+# Tiền xử lý dữ liệu phi cấu trúc (Quản trị tri thức)
 # PREPARE-MD — OCR → Prepare → Generate
-# ============================================================
+
 @app.route("/admin/prepare-md", methods=["POST"])
 def prepare_md():
     """Chạy tuần tự OCR → Prepare → Generate (dừng TRƯỚC finalize).
     Các bước đã có output sẽ bị bỏ qua. Mỗi bước chạy xong mới check bước sau.
-
-    [FIX TESSERACT] Nhận thêm field 'ocr_backend' (tuỳ chọn) - chỉ có tác
-    dụng cho bước OCR, forward qua biến môi trường con."""
+    """
+    # xác thực
     err = _check_auth()
     if err: return err
     body = request.get_json(silent=True) or {}
     print(f"[prepare-md] body={body!r}")
+    # Lấy 3 tham số chính từ body:
+    # - base_name   : tên văn bản (không có đuôi file), vd "hopdong_2024"
+    # - file_type   : "pdf" | "docx" | "doc" | "txt" | "md"
+    # - include_ocr : có cho phép chạy OCR không (mặc định True nếu không truyền)
     base_name = body.get("base_name")
     file_type = body.get("file_type", "")
     include_ocr = bool(body.get("include_ocr", True))
@@ -1070,25 +1077,27 @@ def prepare_md():
                      "stderr": (r["stderr"] or "")[-4000:]})
         return r["ok"]
 
-    # ---------------- PDF ----------------
+    # ---------------- Tiền xử lý phi cấu trúc file PDF ----------------
     if file_type == "pdf":
-        # Bước 1: OCR (nếu chưa có .txt)
+        # Bước 2: OCR (nếu chưa có .txt)
         if not (TXT_FOLDER / f"{base_name}.txt").exists():
             if not include_ocr:
                 return jsonify({"ok": False,
                                 "error": "Chưa có .txt và include_ocr=False. Bật OCR để chạy.",
                                 "steps_run": steps_run, "logs": logs}), 400
+            # Tìm file PDF gốc trong data/raw/pdf/
             pdf = _find_raw_file(base_name, "pdf")
             if not pdf:
                 return jsonify({"ok": False, "error": "Không tìm thấy PDF gốc",
                                 "steps_run": steps_run, "logs": logs}), 404
             steps_run.append("ocr")
-            # [FIX TESSERACT] Truyền ocr_env vào bước OCR.
+            # Chạy pipeline OCR. QUAN TRỌNG: truyền env_overrides=ocr_env để
+            # forward OCR_BACKEND xuống subprocess pipeline_pdf.py hàm ocr_one_pdf
             if not _run("ocr", [sys.executable, "pipeline_pdf.py", "ocr", str(pdf)],
                         env_overrides=ocr_env):
                 return jsonify({"ok": False, "steps_run": steps_run, "logs": logs})
 
-        # Bước 2: Prepare (nếu chưa có _review.json)
+        # Bước 3: Prepare (nếu chưa có _review.json)
         if not (MD_FOLDER / f"{base_name}_review.json").exists():
             txt = TXT_FOLDER / f"{base_name}.txt"
             if not txt.exists():
@@ -1096,18 +1105,20 @@ def prepare_md():
                                 "error": "OCR không tạo được .txt (xem log bước OCR để biết nguyên nhân)",
                                 "steps_run": steps_run, "logs": logs}), 500
             steps_run.append("prepare")
+            # Gọi subprocess: python pipeline_pdf.py prepare <đường_dẫn_txt>
             if not _run("prepare", [sys.executable, "pipeline_pdf.py", "prepare", str(txt)]):
                 return jsonify({"ok": False, "steps_run": steps_run, "logs": logs})
 
-        # Bước 3: Generate (nếu chưa có .md)
+        # Bước 4: Generate sinh Mardown (nếu chưa có .md)
         if (not (MD_FOLDER / f"{base_name}.md").exists()
                 and (MD_FOLDER / f"{base_name}_review.json").exists()):
             steps_run.append("generate")
+            # Gọi subprocess: python pipeline_pdf.py generate <đường_dẫn>
             if not _run("generate", [sys.executable, "pipeline_pdf.py", "generate",
                                       str(MD_FOLDER / f"{base_name}_review.json")]):
                 return jsonify({"ok": False, "steps_run": steps_run, "logs": logs})
 
-    # ---------------- DOCX / TXT / MD ----------------
+    # ---------------- Tiền xử lý phi cấu trúc file DOCX / TXT / MD ----------------
     else:
         if not (MD_FOLDER / f"{base_name}_review.json").exists():
             src = _find_raw_file(base_name, file_type)
@@ -1115,14 +1126,16 @@ def prepare_md():
                 return jsonify({"ok": False, "error": "Không tìm thấy file gốc",
                                 "steps_run": steps_run, "logs": logs}), 404
             sub = "docx" if src.suffix.lower() in (".docx", ".doc") else file_type
+            # Bước 3: Prepare Metadata pipeline_docx_txt.py
             steps_run.append("prepare")
             if not _run("prepare", [sys.executable, "pipeline_docx_txt.py", sub, str(src)]):
                 return jsonify({"ok": False, "steps_run": steps_run, "logs": logs})
-
+        # Bước 4: Generate Markdown
         if (file_type in ("txt", "md")
                 and (MD_FOLDER / f"{base_name}_review.json").exists()
                 and not (MD_FOLDER / f"{base_name}.md").exists()):
             steps_run.append("generate")
+            # Gọi subprocess: python pipeline_pdf.py generate (dùng chung các bước với pdf)
             if not _run("generate", [sys.executable, "pipeline_pdf.py", "generate",
                                       str(MD_FOLDER / f"{base_name}_review.json")]):
                 return jsonify({"ok": False, "steps_run": steps_run, "logs": logs})
@@ -1136,6 +1149,7 @@ def prepare_md():
 # ============================================================
 @app.route("/admin/check-conflict", methods=["POST"])
 def check_conflict():
+    # xác thực
     err = _check_auth()
     if err: return err
     body = request.get_json(silent=True) or {}
@@ -1145,7 +1159,10 @@ def check_conflict():
     rv = MD_FOLDER / f"{base_name}_review.json"
     if not rv.exists(): return jsonify({"error": "Chưa có _review.json — chạy Prepare trước"}), 400
 
+    # Tiền xử lý dữ liệu phi cấu trúc (Quản trị tri thức)
+    # Bước 5: Finalize Chunking 
     logs = []
+    # Gọi subprocess: python pipeline_pdf.py finalize_after_review 
     r_fin = run_cmd([sys.executable, "pipeline_pdf.py", "finalize", str(rv)], timeout=300)
     logs.append({"step": "finalize", "ok": r_fin["ok"],
                  "stdout": (r_fin["stdout"] or "")[-8000:],
@@ -1154,6 +1171,9 @@ def check_conflict():
         return jsonify({"ok": False, "base_name": base_name, "mode": mode, "logs": logs})
 
     yn = "y" if mode == "replace" else "n"
+    # Tiền xử lý dữ liệu phi cấu trúc (Quản trị tri thức)
+    # Bước 6: Conflict kiểm tra xung đột 
+    # Gọi subprocess: python conflict_detection.py process_new_document  
     r_check = run_cmd_auto([sys.executable, "conflict_detection.py", "check", base_name, f"--auto={mode}"],
                            yn_default=yn, choice_default="1", timeout=3600)
     logs.append({"step": "check", "ok": r_check["ok"],

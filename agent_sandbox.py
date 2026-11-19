@@ -1,5 +1,14 @@
 """[s1fix 16/10] Sandbox cho pandas agent: code do LLM viết chạy trong TIẾN TRÌNH CON thay vì exec() trong tiến trình 8018.
 
+tách sandbox làm hai phần, chạy ở hai tiến trình. 
+- Phần quản lý nằm trong máy chủ (file này): nó khởi tạo tiến trình con, đặt giới hạn và canh thời gian. 
+- Phần thi hành: tiến trình con riêng (worker), nơi code của LLM thực sự chạy, 
+và tiến trình này bị tước quyền mở tệp, mở mạng, tạo tiến trình. 
+
+=> Nhờ tách như vậy, nếu code của LLM sai, lặp vô hạn hoặc cố làm điều nguy hiểm, chỉ tiến trình con bị hủy, 
+còn máy chủ chatbot vẫn hoạt động bình thường
+
+
 Trước đây: create_pandas_dataframe_agent(allow_dangerous_code=True) -> PythonAstREPLTool exec() code của LLM ngay trong
 tiến trình API (đọc được os.environ có khóa LLM/JWT, đọc/ghi mọi file, mở mạng). Prompt injection qua câu hỏi hoặc dữ liệu
 bảng có thể khiến LLM viết code như vậy.
@@ -44,7 +53,7 @@ def cfg() -> dict:
     out.update({k: v for k, v in c.items() if k in DEFAULTS})
     return out
 
-
+# Giới hạn tài nguyên
 def _limits(mem_mb: int, cpu_s: int):
     def f():
         os.setsid()                                   # nhóm tiến trình riêng: kill cả nhóm khi timeout
@@ -169,7 +178,7 @@ class _Pool:
 POOL = _Pool()
 STATS = {"workers": 0, "steps": 0, "timeouts": 0, "violations": 0, "start_fail": 0}
 
-
+# Bước 3: Sanbox       Thay công cụ chạy code bằng bản cô lập
 class SandboxedPythonAstREPLTool(PythonAstREPLTool):
     """Cùng tên/mô tả/đầu vào với python_repl_ast; code chạy trong tiến trình con. Observation giống công cụ gốc;
     print() của các câu lệnh trước câu cuối được in lại ra stdout của luồng (run_agent_captured bắt như cũ)."""

@@ -519,7 +519,7 @@ def try_answer(df_full: pd.DataFrame, cfg: dict, question: str, entity_pks=(),
         return finish("avg", text)
     return None
 
-
+# format kết quả trả về 1 dòng so sánh 2 năm khác nhau
 def _compare_years(df_full, cfg, q, pk_val, measures, numeric, years, group_vals, comp, name_col, pk, gcol, year_col,
                    labels, notes, finish, extra_stopwords=None):
     """[cq1] 1 thực thể × 2 năm: giá trị từng năm + chênh lệch + tăng/giảm (0 LLM). Mỗi năm phải còn ĐÚNG 1 dòng sau khi lọc
@@ -641,7 +641,8 @@ def _trend_years(df_full, cfg, q, pk_val, measures, numeric, years, group_vals, 
             parts.append(f"Chênh lệch giữa năm cao nhất và năm thấp nhất: **{_fmt(round(hi[1] - lo[1], 4))}**.")
     return finish("trend_years", "\n\n".join(parts))
 
-
+# format kết quả trả về 1 dòng cho tính trung bình/max/min
+# Ví dụ: "X trung bình của ... là ..."
 def _extreme(d, cfg, meas, target, is_max, years, gcol, group_vals, name_col, year_col,
              labels, entity_pks, finish, value_mode):
     """Cao nhất/thấp nhất theo `target` (vd ngành / năm), TÁCH theo nhóm (phương thức)
@@ -980,3 +981,113 @@ def missing_years_answer(question: str, df: pd.DataFrame, cfg: dict, asked_years
     head = f"Hiện chưa có dữ liệu {what + ' ' if what else ''}của {who} năm {asked}."
     return (f"{head} Dữ liệu hiện có các năm {_year_span_text(have)} (gần nhất: **{have[-1]}**) — "
             f"bạn có thể hỏi một trong các năm này.")
+
+
+# ------------------------------------------------------------------ [faq70-d4] TỔNG một cột số trên cả bảng theo năm
+# "Tổng chỉ tiêu năm 2025", "Năm 2025 trường tuyển bao nhiêu sinh viên" (không nêu thực thể): trước đây giao Pandas agent ->
+# cộng thẳng theo dòng (cột lặp ở mỗi phương thức xét tuyển => gấp 3–7 lần ở các năm có nhiều phương thức), chậm, và gọi
+# tổng chỉ tiêu là "số sinh viên tuyển". Ở đây tính bằng code, nêu đúng phạm vi dữ liệu.
+# Khai báo theo BẢNG trong registry (không có tên bảng/cột/số nào trong code):
+#   "total_defaults": {"columns": [cột được phép cộng], "phrases": {cụm hỏi: cột}, "allowed_words": [từ đệm được phép],
+#                      "note": {cột: câu ghi chú ý nghĩa}}
+_ORG_PHRASES = ("truong dai hoc kinh te quoc dan", "dai hoc kinh te quoc dan", "truong dai hoc", "dai hoc",
+                "kinh te quoc dan")
+_TOTAL_KW = ("tong", "tong cong", "tong so", "bao nhieu", "how many", "total")
+_TOTAL_BLOCK_KW = (MAX_KW + MIN_KW + CMP_KW + AVG_KW + TREND_KW
+                   + ("tang", "giam", "nao", "xep hang", "top", "moi", "tung", "ti le", "ty le", "phan tram"))
+
+
+def try_total(df_full: pd.DataFrame, cfg: dict, question: str, year_col: str = YEAR_COL_DEFAULT,
+              extra_stopwords=None) -> Optional[dict]:
+    """{"op": "total", "text": …} hoặc None (không chắc -> caller làm như cũ). Chỉ khi: bảng có khai total_defaults; câu KHÔNG
+    nêu thực thể/phương thức/so sánh; nêu ≥ 1 năm có trong bảng; mọi từ còn lại là từ hỏi/nhãn cột/từ đệm đã khai."""
+    td = cfg.get("total_defaults") or {}
+    pk = cfg.get("primary_key")
+    if not td or df_full is None or df_full.empty or pk not in df_full.columns or year_col not in df_full.columns:
+        return None
+    labels = cfg.get("column_labels") or {}
+    cols = [c for c in (td.get("columns") or []) if c in df_full.columns and pd.api.types.is_numeric_dtype(df_full[c])]
+    if not cols:
+        return None
+    if re.findall(r"\b(?:19|20)\d{2}\b", question) and not patterns.extract_years(question):
+        return None
+    years = sorted({int(y) for y in patterns.extract_years(question)})
+    have_years = {int(y) for y in df_full[year_col].dropna()}
+    if not years or not set(years) <= have_years:
+        return None                               # không nêu năm / năm ngoài bảng -> nhánh sẵn có (agent, "chưa có dữ liệu năm …")
+    q = _norm_q(question)
+    if _has_any(q, _TOTAL_BLOCK_KW):
+        return None
+    # Câu nêu một phương thức/nhóm ("tổng chỉ tiêu XTKH năm 2024"): chỉ trả lời khi DỮ LIỆU cho thấy cột này không tách theo
+    # nhóm (cùng một mã, mọi nhóm cùng giá trị) -> nêu tổng chung + nói rõ bảng không ghi riêng theo nhóm; ngược lại -> None.
+    comp = cfg.get("comparison_defaults") or {}
+    gcol = comp.get("group_column") if comp.get("group_column") in df_full.columns else None
+    group_vals = detect_group_values(question, df_full, cfg)
+    # cột đích: cụm hỏi đã khai (dài trước) rồi tới nhãn/đồng nghĩa cột
+    col, rest = None, q
+    for ph, c in sorted(((_norm_q(str(k)), v) for k, v in (td.get("phrases") or {}).items()), key=lambda x: -len(x[0])):
+        if ph and c in cols and _contains_word(rest, ph):
+            col = col or c
+            if c != col:
+                return None
+            rest = _strip_phrases(rest, [ph])
+    asked = requested_columns(question, cols, labels, cfg.get("column_synonyms"))
+    if len(asked) > 1 or (asked and col and asked[0] != col):
+        return None
+    if asked:
+        col = asked[0]
+        if not _has_any(q, _TOTAL_KW):
+            return None                           # nhắc cột nhưng không hỏi tổng/bao nhiêu
+    if not col:
+        return None
+    other_num = [c for c in df_full.columns if c not in (year_col, pk, col) and pd.api.types.is_numeric_dtype(df_full[c])]
+    if requested_columns(question, other_num, labels, cfg.get("column_synonyms")):
+        return None                               # còn hỏi thêm cột số khác
+    # mọi từ còn lại phải là từ hỏi / nhãn cột đích / danh từ thực thể / từ đệm đã khai — KHÔNG dùng từ vựng giá trị của bảng
+    # (tên ngành nằm trong đó: "chỉ tiêu ngành Kế toán 2025" phải rơi ra ngoài)
+    if group_vals:
+        gnorm = [normalize_vn(str(v)) for v in df_full[gcol].dropna().unique()]
+        galias = [_norm_q(a) for a in (comp.get("group_aliases") or {})] + [_norm_q(labels.get(gcol, gcol))] + gnorm
+        rest = _strip_phrases(rest, galias)
+        rest = " ".join(w for w in rest.split() if not (len(w) >= 3 and any(g.startswith(w) for g in gnorm)))
+    # Bỏ theo CỤM nguyên vẹn (không tách từ: "kế hoạch" không được làm "kế" của "Kế toán" thành từ đệm).
+    rest = _strip_phrases(rest, _ORG_PHRASES + _TOTAL_KW)
+    rest = _strip_phrases(rest, [_norm_q(str(x)) for x in
+                                 [labels.get(col, col), labels.get(year_col, year_col)]
+                                 + list((cfg.get("column_synonyms") or {}).get(col, []))
+                                 + list(cfg.get("entity_nouns") or []) + list(td.get("allowed_words") or [])])
+    if not _leftover_ok(rest, cfg, set(), set(), None):
+        return None
+
+    noun = _label(labels, pk).lower()
+    name = _label(labels, col).lower()
+    lines, any_data = [], False
+    for y in years:
+        d = df_full[(df_full[year_col].astype("Int64") == y) & df_full[col].notna()]
+        if d.empty:
+            lines.append(f"- Năm {y}: bảng chưa có dữ liệu {name}.")
+            continue
+        per = d.groupby(d[pk].astype(str))[col].nunique()
+        if (per > 1).any():
+            return None                           # cùng một mã có nhiều giá trị khác nhau -> không tự cộng
+        if group_vals and not (d.groupby(d[pk].astype(str))[gcol].nunique() > 1).any():
+            return None                           # mỗi mã chỉ có 1 nhóm -> không kết luận được cột có tách theo nhóm hay không
+        total = float(d.drop_duplicates(subset=[pk])[col].sum())
+        any_data = True
+        lines.append(f"- Năm {y}: tổng {name} của **{len(per)}** {noun} có trong bảng là **{_fmt(total)}**.")
+    if not any_data:
+        ys = sorted({int(v) for v in df_full.loc[df_full[col].notna(), year_col].dropna()})
+        text = (f"Bảng dữ liệu hiện chưa có {name} của năm {_fmt_list(years)}"
+                + (f" (đang có các năm {_fmt_list(ys)})." if ys else "."))
+        return {"op": "total_no_data", "text": text}
+    if len(lines) == 1:
+        text = "Theo bảng dữ liệu hiện có, " + lines[0][2:].replace("Năm", "năm", 1).replace(": tổng", ", tổng", 1)
+    else:
+        text = "Theo bảng dữ liệu hiện có:\n\n" + "\n".join(lines)
+    if group_vals:
+        text += (f"\n\nBảng không ghi {name} riêng cho từng {_label(labels, gcol).lower()}: mỗi mã có một {name} chung cho mọi "
+                 f"{_label(labels, gcol).lower()}, nên không tách được con số theo {_label(labels, gcol).lower()} đã hỏi.")
+    note = (td.get("note") or {}).get(col)
+    if note:
+        text += "\n\n" + str(note).strip()
+    return {"op": "total", "text": text}

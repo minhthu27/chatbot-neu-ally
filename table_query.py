@@ -1,5 +1,9 @@
 """[dinhtuyen-T1] Truy vấn bảng TẤT ĐỊNH theo registry (không LLM): đếm / liệt kê / xếp hạng theo nhóm.
 
+
+hỏi một con số hoặc một đáp án thì trả 1 dòng. Hỏi danh sách hoặc so sánh thì trả nhiều dòng. Mọi chữ và số đều do code ghép từ bảng.
+
+
 Vì sao có module này: agent pandas (LLM tự viết code) trả "không chắc" / sai cho câu lọc-đếm-liệt kê theo
 học hàm, học vị, chức vụ, đơn vị… ("Khoa Marketing có bao nhiêu phó giáo sư", "khoa nào có nhiều PGS nhất").
 Ở đây CODE làm phép lọc/đếm/xếp hạng; mọi số và tên trong câu trả lời lấy từ kết quả code; LLM không tham gia.
@@ -43,6 +47,9 @@ _GRAMMAR = set(DEFAULT_WEAK_KEY_STOPWORDS) | set(
     "toan truong tat ca moi theo trong cac nhung mot tung moi cung deu nguoi ban minh cho biet "
     "nhieu it dong thuoc ve duoc dang hien dau tien thay co giup oi a ha nhe voi cua tu den "
     "va hoac nhu the nao sao vi sao nua thi ma chi chinh thuc giu chuc mang".split())
+
+# [faq70] Từ ngữ pháp không dấu -> các dạng CÓ DẤU thật sự là ngữ pháp (khi người dùng gõ dấu; gõ không dấu giữ như cũ).
+_GRAMMAR_DIACRITIC = {"co": {"có", "cô", "co"}, "so": {"số", "so"}}
 
 
 def _norm_q(text: str) -> str:
@@ -457,6 +464,13 @@ def parse(question: str, meta: Meta, abbreviations: Optional[dict] = None,
             global_reason(spec.reason)
             return None
         if t in gram or t in extra:
+            # [faq70] từ ngữ pháp trùng chữ không dấu với từ nội dung: người dùng đã gõ dấu thì so dạng có dấu
+            # ("Trường có mấy cơ sở": "cơ sở" -> "co so" trùng "có"/"số" -> trước đây đếm cả bảng = "1057 giảng viên").
+            if (T.typed and t in _GRAMMAR_DIACRITIC and t not in extra
+                    and T.d[i] not in _GRAMMAR_DIACRITIC[t]):
+                spec.reason = f"từ lạ: {T.d[i]}"
+                global_reason(spec.reason)
+                return None
             if t in extra and t not in gram:
                 spec.stop_used = True
             continue

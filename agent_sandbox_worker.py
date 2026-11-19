@@ -10,6 +10,15 @@ run_agent_captured bắt như cũ); câu cuối eval() trong redirect_stdout —
 
 Giao thức (stdin/stdout nhị phân): khung = 4 byte độ dài (big-endian) + dữ liệu. Khung đầu: pickle {"df": DataFrame, "opts": {...}}
 (tiến trình cha tin cậy -> con). Các khung sau: JSON {"code": str} -> JSON {"escaped": str, "result": str}.
+
+
+
+
+Sandbox là phòng kín cho LLM viết code. LLM chỉ được cầm bảng dữ liệu và máy tính, 
+không được mở tệp, không ra mạng, không gọi lệnh hệ thống.
+Hai lớp khóa: lớp một kiểm tra code trước khi chạy (cấm lệnh nguy hiểm). 
+Lớp hai là hệ điều hành giới hạn khi chạy (bộ nhớ, thời gian, tệp). 
+Một lớp hỏng thì lớp kia vẫn chặn.
 """
 import ast
 import builtins
@@ -21,9 +30,10 @@ import pickle
 import resource
 import struct
 import sys
-
+# chỉ dùng thư viên tính toán
 ALLOWED_MODULES = ("pandas", "numpy", "re", "math", "statistics", "datetime", "collections", "itertools", "functools",
                    "decimal", "fractions", "string", "unicodedata", "operator", "json", "difflib")
+# Cấm đọc/ghi tệp của pandas, cấm thuộc tính _x 
 _BLOCKED_BUILTINS = {"open", "exec", "eval", "compile", "input", "breakpoint", "help", "exit", "quit", "globals", "locals",
                      "vars", "setattr", "delattr", "memoryview", "__import__", "__build_class__", "__loader__", "__spec__"}
 # thuộc tính pandas đọc/ghi file hoặc chạy chuỗi biểu thức (đọc file đã bị chặn ở tầng hệ điều hành; đây là lớp thứ hai)

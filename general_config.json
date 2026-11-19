@@ -93,7 +93,9 @@
     "table_expansion_max_tables": 2,
     "table_expansion_trailing_chunks": 2,
     "table_expansion_trailing_chars": 1000,
-    "enable_row_guard": true
+    "enable_row_guard": true,
+    "enable_obs_drop_empty_columns": true,
+    "_mo_ta_enable_obs_drop_empty_columns": "[faq70-d3] bảng Observation của agent có cột rỗng ở MỌI dòng (vd GhiChuHeSo toàn NaN) -> bỏ cột đó trước bộ lọc đầu ra debug; bộ lọc debug không đổi. false = hành vi cũ."
   },
   "memory": {
     "enable_memory": true,
@@ -403,7 +405,17 @@
     ],
     "enable_open_question_guard": true,
     "enable_type_noun_conflict": true,
-    "open_question_min_unexplained": 2
+    "open_question_min_unexplained": 2,
+    "enable_table_total": true,
+    "_mo_ta_enable_table_total": "[faq70-d4] câu hỏi TỔNG một cột số của cả bảng theo năm (bảng khai total_defaults trong registry) tính bằng code: mỗi mã tính một lần, nêu rõ phạm vi dữ liệu và ý nghĩa cột. false = giao Pandas agent như cũ.",
+    "generic_roles": [
+      "thư viện"
+    ],
+    "role_qualifier_check": true,
+    "role_inside_unit_as_group": true,
+    "_mo_ta_role_inside_unit_as_group": "[danhba 20/11] cụm chức vụ nằm TRỌN trong cụm đơn vị dài hơn người dùng gõ (\"Ban giám đốc đại học (KTQD)\") và ngoài cụm đơn vị không còn chức vụ nào -> câu gọi tên đơn vị -> trả cả đơn vị (trước: chỉ người có chức vụ đó). false = như cũ.",
+    "enable_person_doc_override": true,
+    "_mo_ta_enable_person_doc_override": "[danhba 20/11] câu về đúng 1 người: trùng nguyên văn câu hỏi FAQ nói về người này, hoặc cột được hỏi trống mà văn bản nêu tên người này có cosine >= rag.table_admit_fallback_cos -> trả lời từ văn bản (1 lời gọi LLM). false = như cũ (thẻ dữ liệu / \"chưa có thông tin\")."
   },
   "auth": {
     "allowed_email_domains": [
@@ -472,10 +484,15 @@
       "QĐ 830 gồm những nội dung gì",
       "Điều kiện xét học bổng khuyến khích học tập",
       "Giới thiệu Khoa Thống kê"
-    ]
+    ],
+    "catalog_requires_self_ref": true,
+    "_mo_ta_catalog_requires_self_ref": "[faq70-d3] nhãn catalog của router chỉ dùng khi câu tự chỉ trợ lý/kho (bạn, trợ lý, hệ thống, kho, trong này…) hoặc chỉ hỏi tập tài liệu không nêu chủ đề; không đạt -> RAG. false = hành vi cũ. Thêm từ tự chỉ: self_ref_terms (danh sách).",
+    "self_ref_terms": []
   },
   "agent": {
     "max_iterations": 6,
-    "max_execution_time": 60
+    "max_execution_time": 60,
+    "enable_llm_error_fallback": true,
+    "_mo_ta_enable_llm_error_fallback": "[agenterr] lời gọi LLM của Pandas agent lỗi (vượt ngữ cảnh 32.768 token, quá hạn, mất kết nối, 5xx) -> coi như agent không chắc (trace agent_answer=agent_error); nhánh router->bảng lùi RAG như agent_unsure. Lỗi lập trình vẫn ném. false = hành vi cũ (HTTP 500)."
   }
 }

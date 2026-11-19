@@ -78,20 +78,6 @@ from PIL import Image
 
 load_dotenv()
 
-# ============================================================
-# [FIX C1] ATOMIC WRITE — ghi file an toàn, không bao giờ để
-# file production ở trạng thái nửa vời khi process crash giữa chừng.
-#
-# VẤN ĐỀ TRƯỚC ĐÂY: open(path, "w").write(content) ghi TRỰC TIẾP vào file
-# đích. Nếu process bị kill giữa chừng (OOM, disk full, admin Ctrl+C,
-# Ollama crash) → file .md / chunks.json bị ghi dở dang, content mất một
-# phần, production dùng bản hỏng mà không ai biết.
-#
-# CÁCH LÀM MỚI: ghi vào file .tmp cùng thư mục → fsync → validate đọc lại
-# được và có nội dung → os.replace() atomic (POSIX rename guarantee). Nếu
-# bất kỳ bước nào fail → xóa .tmp, file gốc KHÔNG bị đụng.
-# ============================================================
-
 def _atomic_write_text(path: str, content: str):
     """Ghi text ATOMICALLY. File production KHÔNG bị đụng nếu crash giữa chừng."""
     path = str(path)
@@ -638,17 +624,14 @@ def _log_suspicious_summary(full_text: str):
               f"hoặc số cột bảng không nhất quán): {suspicious}")
         print(f"     → soát tay trong .txt trước khi sang bước 'prepare'.")
 
+# Tiền xử lý phi cấu trúc (Quản trị tri thức)
+# Bước 2: OCR PDF 
 def ocr_one_pdf(pdf_path: str) -> str:
     """OCR 1 file PDF. Xử lý theo BATCH để giới hạn peak RAM.
-
-    [FIX OOM] Với PDF 191 trang @ 300 DPI, cách load hết mọi trang cùng lúc
-    cần ~5GB RAM → OOM killer kill giữa chừng, không có traceback. Batch 5
-    trang giới hạn peak RAM còn ~130MB + buffer base64, đủ an toàn cho VM
-    nhỏ. Đổi lại: mỗi batch mở lại file PDF (chậm hơn ~2-3% tổng thời gian,
-    không đáng kể so với thời gian OCR của Ollama)."""
+    """
     from pdf2image import pdfinfo_from_path
 
-    # Đọc số trang TRƯỚC khi convert (pdfinfo rất nhẹ, không load ảnh)
+    # 1. Đọc số trang TRƯỚC khi convert (pdfinfo rất nhẹ, không load ảnh)
     try:
         info = pdfinfo_from_path(pdf_path, poppler_path=POPPLER_PATH)
         total_pages = int(info.get("Pages", 0))
@@ -656,9 +639,9 @@ def ocr_one_pdf(pdf_path: str) -> str:
         print(f"  [!] Không đọc được pdfinfo ({e}) — fallback convert 1 lần.")
         total_pages = 0
 
-    full_text = ""
+    full_text = "" # tích lũy toàn bộ text OCR
 
-    # Fallback: hành vi cũ (chỉ an toàn với PDF ít trang)
+    # Fallback: nếu không đọc dc số trang bằng pdfinfo
     if total_pages == 0:
         images = convert_from_path(pdf_path, dpi=DPI, poppler_path=POPPLER_PATH)
         for i, image in enumerate(images):
@@ -668,7 +651,7 @@ def ocr_one_pdf(pdf_path: str) -> str:
         _log_suspicious_summary(full_text)      
         return full_text
 
-    # Xử lý theo batch
+    # Xử lý theo batch để tránh tình trạng tràn RAM (chậm hơn nhưng an toàn hơn)
     BATCH = 5
     for start in range(1, total_pages + 1, BATCH):
         end = min(start + BATCH - 1, total_pages)
@@ -677,20 +660,21 @@ def ocr_one_pdf(pdf_path: str) -> str:
                 pdf_path, dpi=DPI, poppler_path=POPPLER_PATH,
                 first_page=start, last_page=end,
             )
+        # nếu batch convert lỗi, đánh dấu báo lại cho admin
         except Exception as e:
             print(f"  ✗ Lỗi convert batch {start}-{end}: {e}")
             full_text += (f"\n\n===== TRANG {start}-{end} =====\n\n"
                           f"[CẢNH BÁO TỰ ĐỘNG: convert_from_path lỗi cho batch này "
                           f"({type(e).__name__}: {e}). CẦN SOÁT TAY.]")
             continue
-
+        # duyệt từng ảnh trong batch hiện tại
         for j, image in enumerate(images):
             page_num = start + j
             text = _ocr_and_log(image, page_num, total_pages)
             full_text += f"\n\n===== TRANG {page_num} =====\n\n" + text
 
-        del images   # giải phóng trước khi load batch tiếp theo
-
+        del images   # giải phóng ảnh trước khi load batch tiếp theo
+    # tổng hợp cảnh báo cho toàn bộ văn bản
     _log_suspicious_summary(full_text)          
     return full_text
 
@@ -836,8 +820,7 @@ def normalize_metadata(metadata: dict) -> dict:
 
 def extract_document_metadata(first_pages_text: str) -> dict:
     """
-     Gợi ý metadata từ 2000 ký tự đầu — dùng Ollama self-host
-    (qwen2.5:14b-instruct-ctx16k, xem METADATA_MODEL) thay vì gọi API ngoài,
+     Gợi ý metadata từ 2000 ký tự đầu, xem METADATA_MODEL) thay vì gọi API ngoài,
     để không gửi nội dung văn bản nội bộ ra ngoài và không tốn phí.
     Ép format="json" để model chỉ trả JSON hợp lệ - bớt được bước dọn
     ```json fence như với OpenAI.
@@ -846,6 +829,7 @@ def extract_document_metadata(first_pages_text: str) -> dict:
         SystemMessage(content=METADATA_SCHEMA_PROMPT),
         HumanMessage(content=first_pages_text),
     ]
+    # gọi LLM để lấy chuỗi JSON thô
     try:
         response = metadata_llm.invoke(messages)
         raw = response.content.strip()
@@ -1141,13 +1125,16 @@ def _merge_small_deep_blocks(blocks: list) -> list:
 def chunk_markdown(markdown_text: str, doc_metadata: dict) -> list:
     from langchain_text_splitters import MarkdownHeaderTextSplitter
 
+    # 1. tách theo head #, ##, ### 6 cấp  và giữ header trong nội dung chunk
+    # # -> chương, ## -> điều, ### -> mục con,...
     header_splitter = MarkdownHeaderTextSplitter(
         headers_to_split_on=[(("#" * (i + 1)), k) for i, k in enumerate(_HEADER_KEYS[:_header_depth()])],
         strip_headers=False,
     )
+    # các cấp quá nhỏ sẽ gộp vào để tránh tình trạng chunk bị quá mảnh vụn
     header_chunks = _merge_small_deep_blocks(header_splitter.split_text(markdown_text))
 
-    # CHỈ tìm email theo header khi:
+    # 2. Quyết định có tìm email theo header không
     #   (a) loai_van_ban == "Khác"  (các file gộp nhiều thực thể, vd lecturer.txt), HOẶC
     #   (b) admin tự bật cờ "tim_email_theo_header": true trong metadata_xac_nhan.
     # Lý do: với các văn bản hành chính chuẩn (Quyết định/Quy chế/...), email trong
@@ -1170,12 +1157,16 @@ def chunk_markdown(markdown_text: str, doc_metadata: dict) -> list:
 
     final_chunks = []
     current_page = 1
+    # tách nội dung thành chunk
+    # nội dung thường -> chunksize = 800
+    # nội dung có markdown ->  KHÔNG cắt ngang, mỗi piece = header cột + 1 dòng dữ liệu
     for chunk in header_chunks:
         pieces, current_page = split_preserving_tables(
             chunk.page_content, CHUNK_SIZE, CHUNK_OVERLAP, current_page
         )
         group_key = chunk.metadata.get("chuong_hoac_muc")
         entity_email = email_by_group.get(group_key) if group_key else None
+        # xây chunk meta = metadata cấp văn bản + cấp header + nội dung
         for piece in pieces:
             chunk_meta = {
                 **doc_metadata,
@@ -1212,29 +1203,30 @@ def _doan_markdown_da_chinh_xac(text: str) -> bool:
     header theo loai_van_ban như trước (OCR-based)."""
     return bool(MARKDOWN_HEADER_LINE_PATTERN.search(text))
 
-
+# Tiền xử lý dữ liệu phi cấu trúc (Quản trị tri thức)
+# Bước 3: Prepare metadata
 def prepare_for_review(txt_input_path: str, review_output_path: str,
                         markdown_da_chinh_xac: Optional[bool] = None) -> dict:
+    # đọc thông tin
     ocr_text = open(txt_input_path, encoding="utf-8").read()
 
+    # gợi ý metadata từ việc đọc 2000 ký tự đầu tiên  (header văn bản gần như luôn nằm đầu trang)
+    # gọi hàm extract_document_metadata (LLM gợi ý METADATA_SCHEMA_PROMPT + chuẩn hóa normalize_metadata)
     suggested_metadata = extract_document_metadata(ocr_text[:2000])
+    # gợi ý loại văn bản, nếu không đoán được thì trả về "Khác"
     suggested_type = suggested_metadata.get("loai_van_ban")
     if suggested_type not in LOAI_VAN_BAN_OPTIONS:
         suggested_type = "Khác"
 
-    # Mặc định: bật tìm email theo header nếu loại là "Khác"; còn lại tắt.
+    # Mặc định: bật tìm email theo header nếu loại là "Khác" (phân loại data giảng viên); còn lại tắt.
     # Admin có thể sửa trực tiếp trong _review.json nếu muốn bật/tắt thủ công.
     tim_email_mac_dinh = (suggested_type == "Khác")
 
-    # 'markdown_da_chinh_xac': True => bước 'generate' sẽ DÙNG THẲNG văn bản
-    # này làm markdown cuối, KHÔNG chạy lại quy tắc đánh header theo
-    # loai_van_ban (đúng nhánh "Không" trong sơ đồ TXT/MD: "Dùng thẳng
-    # markdown gốc - KHÔNG chạy lại quy tắc đánh header"). Nguồn PDF/OCR
-    # không truyền tham số này nên luôn None -> tự đoán False (giữ đúng hành
-    # vi cũ, không đổi gì cho luồng PDF).
+    # 'markdown_da_chinh_xac': True => bước 'generate' sẽ DÙNG THẲNG văn bản, ko đánh lại header
     if markdown_da_chinh_xac is None:
         markdown_da_chinh_xac = _doan_markdown_da_chinh_xac(ocr_text)
 
+    # trả về metadata gợi ý, admin sẽ xác nhận lại
     review_package = {
         "ocr_text": ocr_text,
         "metadata_goi_y": suggested_metadata,
@@ -1258,10 +1250,11 @@ def prepare_for_review(txt_input_path: str, review_output_path: str,
           f"'markdown_da_chinh_xac' nếu cần đổi ý), rồi chạy 'generate' để sinh markdown hoàn chỉnh.")
     return review_package
 
-
+# Tiền xử lý dữ liệu phi cấu trúc (Quản trị tri thức)
+# Bước 4: Generate Markdown
 def generate_markdown_for_review(review_output_path: str) -> str:
     """
-    BƯỚC 2: SAU KHI đã xác nhận loai_van_ban, sinh markdown hoàn chỉnh dựa
+    BƯỚC 4: SAU KHI đã xác nhận loai_van_ban, sinh markdown hoàn chỉnh dựa
     trên loại ĐÃ XÁC NHẬN (không phải loại gợi ý ban đầu).
 
     QUAN TRỌNG - đã đổi cách lưu: markdown được ghi ra 1 FILE .md RIÊNG (cùng
@@ -1287,6 +1280,7 @@ def generate_markdown_for_review(review_output_path: str) -> str:
         raise ValueError(f"loai_van_ban '{confirmed_type}' không nằm trong danh sách cố định "
                           f"{LOAI_VAN_BAN_OPTIONS} - cần xác nhận lại từ dropdown trước khi generate.")
 
+    # Nếu markdown_da_chinh_xac → final_markdown = ocr_text
     if confirmed_metadata.get("markdown_da_chinh_xac"):
         # docx đọc trực tiếp bằng python-docx (chính xác tuyệt đối, không cần
         # đoán) hoặc txt/md đã có header thật sẵn - KHÔNG chạy markup_headers
@@ -1294,6 +1288,7 @@ def generate_markdown_for_review(review_output_path: str) -> str:
         final_markdown = ocr_text
         print(f"    markdown_da_chinh_xac=True -> dùng thẳng markdown gốc, KHÔNG chạy quy tắc đánh header.")
     else:
+        # nếu không thì đánh tiêu đề theo loại văn bản  HEADER_STRATEGY_BY_TYPE
         final_markdown = markup_headers(ocr_text, confirmed_type)
 
     base_name = Path(review_output_path).stem.replace("_review", "")
@@ -1306,15 +1301,10 @@ def generate_markdown_for_review(review_output_path: str) -> str:
           f"rồi chạy 'finalize'.")
     return final_markdown
 
-
+# Tiền xử lý dữ liệu phi cấu trúc (Quản trị tri thức)
+# Bước 5: Finalize Chunking 
 def finalize_after_review(review_output_path: str, md_output_path: str, chunk_output_path: str):
-    """
-    BƯỚC 3: đọc markdown từ FILE .md (đã qua 'generate', admin có thể đã sửa
-    trực tiếp trong file .md đó) - KHÔNG đọc từ JSON nữa (JSON không phù hợp
-    để rà soát/sửa nội dung dài do escape '\\n'). File .md chính là
-    'md_output_path' (cùng đường dẫn 'generate' đã ghi ra) - finalize đọc lại
-    đúng file đó (giữ nguyên mọi sửa tay), rồi mới chunk.
-    """
+    
     review_package = json.load(open(review_output_path, encoding="utf-8"))
 
     if not os.path.exists(md_output_path):
@@ -1323,7 +1313,9 @@ def finalize_after_review(review_output_path: str, md_output_path: str, chunk_ou
             f"(sau khi đã xác nhận 'loai_van_ban' đúng) rồi mới 'finalize'."
         )
 
+    # đọc file markdown chuẩn ở bước 4
     final_markdown = open(md_output_path, encoding="utf-8").read()
+    # đọc metatdata
     confirmed_metadata = normalize_metadata(review_package["metadata_xac_nhan"])
     confirmed_type = confirmed_metadata.get("loai_van_ban")
 
@@ -1331,6 +1323,7 @@ def finalize_after_review(review_output_path: str, md_output_path: str, chunk_ou
         raise ValueError(f"loai_van_ban '{confirmed_type}' không nằm trong danh sách cố định "
                           f"{LOAI_VAN_BAN_OPTIONS} - cần chọn lại từ dropdown.")
 
+    # phân mảnh markdown theo header bằng hàm chunk_markdown
     chunks = chunk_markdown(final_markdown, confirmed_metadata)
 
     # Giữ trạng thái/ID của các đoạn KHÔNG đổi nội dung (kể cả quyết định

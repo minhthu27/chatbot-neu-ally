@@ -23,7 +23,7 @@ def strip_vn(s: str) -> str:
     s = re.sub(r"[^\w\s/\-]", " ", s)
     return " ".join(s.split())
 
-
+# XỬ LÝ CÂU HỎI TỔNG HỢP B1: định nghĩa trong router
 # ------------------------------------------------------------------ router: prompt + parse
 _ROUTER_BASE = """Câu hỏi: "{q}"
 

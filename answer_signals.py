@@ -1,4 +1,7 @@
-"""[noinfo] Nhận diện câu trả lời của ĐƯỜNG BẢNG (agent) thuộc loại "dữ liệu KHÔNG chứa thông tin này" ("Không tìm thấy thông tin về các
+"""
+tool bảng ko có thông tin -> tìm thêm ở tool Hybrid
+
+[noinfo] Nhận diện câu trả lời của ĐƯỜNG BẢNG (agent) thuộc loại "dữ liệu KHÔNG chứa thông tin này" ("Không tìm thấy thông tin về các
 trường con trong dữ liệu. Dữ liệu chỉ có cột Tennganh…"). Đường bảng do router LLM chọn có thể chọn nhầm bảng cho câu hỏi mà thông tin nằm
 trong văn bản; khi bảng tự nhận không có thông tin thì thử RAG (chỉ dùng kết quả RAG nếu có căn cứ — cùng ngưỡng với dinhtuyen-2).
 

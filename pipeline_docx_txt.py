@@ -96,7 +96,7 @@ input_md_folder = str(BASE / "data" / "raw" / "md")
 for _folder in (input_docx_folder, input_txt_folder, input_md_folder):
     os.makedirs(_folder, exist_ok=True)
 
-
+# Bước 2: Đọc trực tiếp file doc
 def docx_to_markdown_text(docx_path: str) -> str:
     """Đọc trực tiếp .docx bằng python-docx - chính xác tuyệt đối vì Word lưu
     sẵn cấu trúc thật (không phải đoán như OCR ảnh). Giữ đúng thứ tự xen kẽ
@@ -452,7 +452,7 @@ def detail_file(base_name: str):
     dung đã (hoặc chưa) markdown, để Admin rà soát trước khi xác nhận."""
     review_path = _review_path_for(base_name)
     if not os.path.exists(review_path):
-        print(f"❌ Chưa có '{os.path.basename(review_path)}' - file '{base_name}' chưa qua bước prepare.")
+        print(f" Chưa có '{os.path.basename(review_path)}' - file '{base_name}' chưa qua bước prepare.")
         return
 
     import json

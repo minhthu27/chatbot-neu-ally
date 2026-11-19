@@ -386,7 +386,7 @@ def normalize_markdown(text: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
-
+# dùng thuật toán sha 256 bit , trả về hex
 def compute_checksum(text: str) -> str:
     return hashlib.sha256(normalize_markdown(text).encode("utf-8")).hexdigest()
 
@@ -907,7 +907,7 @@ def _ask_yes_no(prompt: str) -> bool:
             return False
         print("   Vui lòng nhập y hoặc n.")
 
-
+# Checksum trùng một văn bản đã có trong manifest → hỏi: thay_the / giu_cu / doc_lap
 def handle_absolute_duplicate(base_name: str, old_base_names: list, manifest: dict) -> dict:
     """Hiện ĐỦ TẤT CẢ văn bản cũ trùng tuyệt đối (không chỉ 1), hỏi Admin
     quyết định RIÊNG cho TỪNG văn bản trùng - đúng theo yêu cầu: Admin có
@@ -1001,29 +1001,31 @@ def handle_absolute_duplicate(base_name: str, old_base_names: list, manifest: di
 # ============================================================
 # BƯỚC 3 — Truy xuất, gom nhóm ứng viên theo file (vector search cấp chunk)
 # ============================================================
-
+# Tìm các văn bản production có khả năng xung đột với văn bản mới
 def find_candidate_files(new_chunks: list, manifest: dict, exclude_base: str) -> dict:
+    # lấy tất cả chunk đang active trừ chính văn bản đang xét
     production_chunks = load_active_production_chunks(manifest, exclude_base=exclude_base)
     if not production_chunks:
         return {}
 
     print(f"   → Embed {len(new_chunks)} chunk mới...")
-    new_vecs = embed_chunks(new_chunks)
+    new_vecs = embed_chunks(new_chunks) # embedding chunk văn bản mới
     print(f"   → Embed {len(production_chunks)} chunk production (có cache)...")
-    prod_vecs = embed_chunks(production_chunks)
+    prod_vecs = embed_chunks(production_chunks) # cache để không phải embedd nhiều lần
 
+    # cbi ma trận vector để tính cosin 1 lần cho nhanh (gọi từng cặp sẽ chậm)
     prod_ids = list(prod_vecs.keys())
     prod_matrix = np.stack([prod_vecs[i] for i in prod_ids])
     prod_by_id = {c["metadata"]["chunk_id"]: c for c in production_chunks}
-    # [FIX] Đánh dấu trước chunk nào là boilerplate để loại khỏi VÒNG LẶP so
-    # sánh - không tính điểm cho cả new_chunk boilerplate lẫn old_chunk
-    # boilerplate, tránh nhiễu xếp hạng như đã giải thích ở trên.
+    # các loại văn bản hành chính hay có khung cấu trúc chung 
+    # -> đánh dấu và loại không đưa những chunk đó để tránh trùng lặp vô nghĩa
     prod_is_boilerplate = {cid: _is_boilerplate_chunk(prod_by_id[cid]["content"]) for cid in prod_ids}
 
+    # ---- Tính cosine similarity cho từng chunk mới với toàn bộ production ----
     print(f"   → Tính cosine similarity ({len(new_vecs)} × {len(prod_ids)})...")
     candidates = {}
     n_new_boilerplate_skipped = 0
-    n_new_eligible = 0   # [MỚI] tổng số chunk MỚI không phải khung - mẫu số để tính % trùng file
+    n_new_eligible = 0   
     for i, new_chunk in enumerate(new_chunks, 1):
         nid = new_chunk["metadata"]["chunk_id"]
         if nid not in new_vecs: continue
@@ -1031,12 +1033,9 @@ def find_candidate_files(new_chunks: list, manifest: dict, exclude_base: str) ->
             n_new_boilerplate_skipped += 1
             continue
         n_new_eligible += 1
+        # Tính cosine giữa 1 chunk mới và TẤT CẢ chunk production (1 dòng).
         sims = cosine_similarity_matrix(new_vecs[nid].reshape(1, -1), prod_matrix)[0]
-        # [FIX] Lấy dư ra 3x TOP_K rồi lọc boilerplate, thay vì lọc SAU khi đã
-        # cắt top-K cố định - nếu không, 1 new_chunk có thể bị các old_chunk
-        # boilerplate chiếm hết đúng TOP_K slot trước khi kịp lọc, khiến
-        # old_chunk nội dung thật (dù điểm thấp hơn 1 chút) không bao giờ
-        # được xét tới dù đáng lẽ nó mới là match quan trọng.
+        # lấy x3 top k những chunk liên quan để tránh tình trạng nhiều chunk boilerplate vô nghĩa
         top_idx_wide = np.argsort(-sims)[:TOP_K_PER_CHUNK * 3]
         kept = 0
         for idx in top_idx_wide:
@@ -1059,24 +1058,17 @@ def find_candidate_files(new_chunks: list, manifest: dict, exclude_base: str) ->
         print(f"   → Đã bỏ qua {n_new_boilerplate_skipped} chunk MỚI là khung hành chính "
               f"(không đưa vào so sánh xếp hạng ứng viên).")
 
-    # [FIX] Xếp hạng theo (điểm trung bình) NHÂN (hệ số độ phủ) thay vì chỉ
-    # điểm trung bình thuần. Độ phủ = số cặp thực sự tìm được / MAX_PAIRS_PER_FILE,
-    # kẹp trong [0.5, 1.0] - 1 file chỉ có 1-2 cặp trùng ngẫu nhiên (dù điểm
-    # rất cao) sẽ bị derate, trong khi file có NHIỀU đoạn khớp (bằng chứng
-    # trùng lặp/liên quan mạnh hơn) giữ nguyên điểm trung bình của nó.
+    # ---- Xếp hạng các file ứng viên ----
     def _rank_key(pairs):
         n = len(pairs)
         mean_score = sum(s for _, _, s in pairs) / n
-        coverage = min(n, MAX_PAIRS_PER_FILE) / MAX_PAIRS_PER_FILE
+        coverage = min(n, MAX_PAIRS_PER_FILE) / MAX_PAIRS_PER_FILE     # Độ phủ = số cặp tìm được / MAX_PAIRS_PER_FILE, kẹp [0.5, 1.0]. (1 file chỉ có 1-2 ứng viên ko đáng tin = file nhiều đoạn khớp)
         return mean_score * (0.5 + 0.5 * coverage)
 
     ranked = sorted(candidates.items(), key=lambda kv: _rank_key(kv[1]), reverse=True)[:MAX_CANDIDATE_FILES]
     result = {}
     for source_file, pairs in ranked:
-        # [MỚI] Tính % chunk MỚI (không tính khung) khớp GẦN NHƯ Y HỆT (>=
-        # NEAR_DUP_SCORE_THRESHOLD) với ĐÚNG file này - dùng TOÀN BỘ pairs
-        # thu được (trước khi cắt xuống MAX_PAIRS_PER_FILE), vì cắt sớm sẽ
-        # đánh giá thấp mức độ phủ thực sự khi 1 file trùng rất nhiều đoạn.
+
         distinct_new_ids_cao = {p[0]["metadata"]["chunk_id"] for p in pairs if p[2] >= NEAR_DUP_SCORE_THRESHOLD}
         ty_le_trung = (len(distinct_new_ids_cao) / n_new_eligible) if n_new_eligible else 0.0
 
@@ -1179,7 +1171,7 @@ def _call_conflict_llm_raw(user_content: str) -> str:
     ])
     return response.content
 
-
+# LLM phân loại quan hệ từng cặp đoạn
 def llm_analyze_pair(new_chunk: dict, old_chunk: dict) -> dict:
     context_new = " > ".join(
         v for k, v in new_chunk.get("metadata", {}).items()
@@ -1983,6 +1975,9 @@ def _luu_pending_cross_conflicts(base_name: str, xung_dot_list: list):
         chunk = active_chunks.get(xd.get("chunk_id"), {})
         items.append({**xd, "warning_id": wid, "base_name": base_name,
                       "noi_dung_day_du": chunk.get("content", "")})
+    # [faq70] số numpy (int64/float64) từ bảng pandas -> kiểu Python, tránh TypeError khi ghi JSON
+    items = json.loads(json.dumps(items, ensure_ascii=False,
+                                  default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     path = _PENDING_CROSS_FOLDER / f"{base_name}.json"
     if not items:
         path.unlink(missing_ok=True)
@@ -2242,7 +2237,7 @@ def doi_chieu_lai_loi_nhac_web(reminder_ids: list) -> dict:
     return {"ok": True, "ket_qua": ket_qua}
 
 
-
+# Đối chiếu chéo với bảng 
 def _doi_chieu_du_lieu_co_cau_truc(base_name: str, auto: Optional[str] = None):
     """Bước 9-11 sơ đồ 1 ("Phát hiện xung đột với dữ liệu có cấu trúc") -
     đối chiếu các đoạn ĐANG HIỆU LỰC (active) của base_name với bảng cấu
@@ -2344,21 +2339,11 @@ def _doi_chieu_du_lieu_co_cau_truc(base_name: str, auto: Optional[str] = None):
                     print(f"   ⚠️  Không tìm thấy khóa {xd['pk_value']} trong bảng '{xd['table']}'.")
             log_decision({"su_kien": "xung_dot_cheo_sua_bang", "base_name": base_name, **xd})
 
-
+# Tiền xử lý dữ liệu phi cấu trúc (Quản trị tri thức)
+# Bước 6: Conflict kiểm tra xung đột 
 def process_new_document(base_name: str, on_chunk_approved=None, auto: Optional[str] = None) -> dict:
-    """
-    Chạy TOÀN BỘ quy trình bước 1-8 cho 1 văn bản mới.
 
-    on_chunk_approved: callback tùy chọn (chunk_id, source_file) -> None, gọi
-    SAU KHI 1 chunk được Admin duyệt đưa vào production. Đây là điểm nối để
-    module đối chiếu dữ liệu có cấu trúc (bước 9-11, module riêng) chạy tiếp
-    mà không cần sửa file này - CHƯA được gọi ở bất kỳ đâu trong hàm này vì
-    nằm ngoài phạm vi phi cấu trúc, để sẵn cho việc tích hợp sau.
-
-    auto: "safe"|"replace"|None - truyền xuống bước đối chiếu chéo dữ liệu
-    có cấu trúc (_doi_chieu_du_lieu_co_cau_truc) để KHÔNG chờ input() khi
-    gọi từ web (xem ghi chú [FIX] ở hàm đó).
-    """
+    # Tải danh sách văn bản có trong production
     manifest = load_manifest()
 
     print(f"\n{'#' * 60}\n# KIỂM TRA XUNG ĐỘT PHI CẤU TRÚC: {base_name}\n{'#' * 60}")
@@ -2370,12 +2355,12 @@ def process_new_document(base_name: str, on_chunk_approved=None, auto: Optional[
         print("        python conflict_detection.py bootstrap")
         print("    rồi chạy lại lệnh này.\n")
 
-    # ---------- Bước 1: chuẩn hóa + checksum ----------
+    # ---------- Tầng 1: Check trùng lặp hoàn toàn chuẩn hóa + checksum bằng hàm băm----------
     print(f"→ [B1] Chuẩn hóa + checksum...")
     new_checksum = compute_new_document_checksum(base_name)
     new_chunks = ensure_chunk_ids_and_status(base_name)
 
-    # ---------- Bước 2: kiểm tra trùng lặp tuyệt đối ----------
+    # ---------- kiểm tra trùng lặp tuyệt đối ----------
     print(f"→ [B2] Kiểm tra trùng lặp tuyệt đối...")
     old_bases = find_exact_duplicate(new_checksum, manifest)
     if old_bases:
@@ -2387,19 +2372,14 @@ def process_new_document(base_name: str, on_chunk_approved=None, auto: Optional[
 
     print("→ Không trùng tuyệt đối với văn bản nào trong production. Tìm văn bản liên quan bằng vector search...")
 
-    # ---------- Bước 3: tìm file ứng viên ----------
+    # ---------- Tầng 2: Phát hiện xung đột cấp file bằng hàm find_candidate_files----------
     print(f"→ [B3] Vector search tìm ứng viên...")
     candidates = find_candidate_files(new_chunks, manifest, exclude_base=base_name)
 
     if not candidates:
         print("→ Không có văn bản nào đủ tương đồng trong production. Toàn bộ nội dung được coi là tri thức mới.")
         activate_pending_chunks(base_name)
-        # [FIX] Dùng **manifest.get(base_name, {}) để UPSERT thay vì luôn tạo
-        # entry mới tinh: nếu base_name ĐÃ có trong manifest (đang rà soát
-        # lại 1 văn bản production vừa bị Admin sửa tay .md), phải cập nhật
-        # checksum theo nội dung MỚI - trước đây nhánh này ghi đè toàn bộ
-        # nên vẫn "vô tình" đúng cho case update checksum, nhưng ghi đè mất
-        # các field khác (vd 'lien_quan_toi' cũ) - giữ lại cho an toàn.
+        
         manifest[base_name] = {
             **manifest.get(base_name, {}),
             "checksum": new_checksum,
@@ -2508,7 +2488,7 @@ def _notify_api8018_reload():
 REBUILD_LOCK_PATH = conflict_folder / "rebuild_index.lock"
 FAISS_FINGERPRINT_FILE = "fingerprint.txt"   # nằm trong VECTOR_DB_PATH, api8018 bỏ qua
 
-
+# Dựng lại FAISS và báo chatbot nạp lại
 def rebuild_production_vectorstore(force: bool = False):
     """Dựng lại FAISS từ TOÀN BỘ chunk đang trang_thai=active, lưu đúng
     VECTOR_DB_PATH mà api8018.py đang đọc.
@@ -2963,7 +2943,7 @@ def apply_conflict_decisions(base_name: str, decisions: dict) -> dict:
             print(f"⚠️  Tầng 4 (đối chiếu chéo) lỗi, bỏ qua: {e}")
     return ket_qua
 
-
+# chi tiết áp dụng quyết định
 def _apply_conflict_decisions_core(base_name: str, decisions: dict) -> dict:
     """Áp dụng quyết định của Admin từ web UI.
 

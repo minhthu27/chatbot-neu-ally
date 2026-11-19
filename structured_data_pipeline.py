@@ -120,19 +120,11 @@ def _key_to_jsonable(key):
 
 def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list = None,
                           force_new: bool = False, dtype_overrides: dict = None) -> dict:
-    """Bản KHÔNG tương tác + KHÔNG ghi gì của cmd_add() - CHỈ phân tích và
-    trả về TOÀN BỘ kết quả (dữ liệu mới/trùng lặp/thay đổi + cảnh báo chéo
-    với RAG) dưới dạng JSON để Admin duyệt trên web UI TRƯỚC khi ghi -
-    ĐÚNG pattern analyze_conflicts() bên conflict_detection.py cho văn bản
-    phi cấu trúc (thay vì tự quyết định hàng loạt theo mode An toàn/Ghi đè
-    như bản cũ, không cho Admin xem trước từng xung đột).
-
-    [QUAN TRỌNG] KHÔNG phụ thuộc vào việc Admin gõ ĐÚNG tên bảng: nếu tên
-    gõ vào CHƯA có trong registry nhưng cột khớp cao với 1 bảng ĐÃ CÓ, hàm
-    này TỰ ĐỘNG so sánh với bảng đó luôn (thay vì chỉ cảnh báo suông rồi so
-    với 0 dòng production như bản trước) - giống bên phi cấu trúc: hệ
-    thống tự phát hiện, Admin chỉ cần xác nhận đúng/sai. Muốn ép tạo bảng
-    MỚI riêng dù trùng cột (force_new=True) thì bỏ qua việc tự ghép này."""
+    """1. Đọc file, tiền xử lý (strip, NFC, ép kiểu)
+        2. Phân nhóm theo khóa:
+            - dữ liệu mới: tự thêm
+            - có khả năng trùng với file đã có: check xung đột
+            - trùng lặp hoàn toàn: bỏ qua"""
     path = Path(path_str)
     if not path.exists():
         return {"error": f"Không tìm thấy file: {path}"}
@@ -149,10 +141,15 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
     # Nếu admin chưa truyền dtype_overrides, thử lấy từ registry của bảng đã có
     if dtype_overrides is None and table_name in registry:
         dtype_overrides = registry[table_name].get("column_dtypes") or None
-
+    # ---- Bước 2: tiền xử lý ----
+    # - strip khoảng trắng thừa
+    # - Unicode NFC (ế 1 codepoint vs 2 -> cùng dạng)
+    # - Số kiểu VN ("1.234,5" -> 1234.5)
+    # - Ép kiểu theo dtype_overrides
     print("→ Tiền xử lý (strip khoảng trắng, Unicode NFC, số VN, dtype override)...")
     df = scd.tien_xu_ly_dataframe(df, dtype_overrides=dtype_overrides)
-
+    
+    # ---- Bước 3: xác định bảng đích (có sẵn hay mới?) ----
     exists = table_name in registry
     if not exists and not force_new:
         tk = scd.tim_bang_trung_khop_cot(list(df.columns), registry)
@@ -172,13 +169,13 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
     if bang_moi and not key_cols_override:
         return {"error": f"Bảng '{table_name}' CHƯA có trong registry.json - bảng MỚI cần "
                           f"chỉ định khóa chính (key_cols)."}
-
+    # ---- Bước 4: ghi file vào hàng đợi tạm (staging) ----
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     staging_token = f"{table_name}__{ts}.csv"
     staging_path = scd.TABLES_STAGING_FOLDER / staging_token
     df.to_csv(staging_path, index=False)
     print(f"→ Đã ghi tạm vào hàng đợi: {staging_token}")
-
+    # ---- Bước 5: xác định cột khóa chính ----
     key_cols = key_cols_override or (
         registry[table_name]["primary_key"] if not bang_moi else None)
     if isinstance(key_cols, str):
@@ -188,6 +185,7 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
         return {"error": f"Cột khóa {missing} không tồn tại trong file. Cột hiện có: {list(df.columns)}"}
     key_cols_effective = key_cols if len(key_cols) > 1 else key_cols[0]
 
+    # ---- Bước 6: nạp dữ liệu production hiện có + kiểm tra khóa ----
     prod_df = pd.DataFrame() if bang_moi else scd.load_table_df(table_name, registry)
     canh_bao_khoa = scd.kiem_tra_khoa_du_phan_biet(df, prod_df, key_cols)
     for cb in canh_bao_khoa:
@@ -196,9 +194,16 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
     print(f"→ So khớp theo khóa {key_cols} với {len(prod_df)} dòng production hiện có...")
     nhom = scd.phan_nhom_theo_khoa(df, prod_df, key_cols_effective)
     so_moi, so_trung, so_doi = len(nhom["du_lieu_moi"]), len(nhom["trung_lap"]), len(nhom["thay_doi"])
+    # ---- Bước 7: phân nhóm dòng theo khóa ----
+    # Kết quả:
+    #   nhom["du_lieu_moi"]: DataFrame dòng chưa có trong production
+    #   nhom["trung_lap"]:   DataFrame dòng y hệt đã có
+    #   nhom["thay_doi"]:    list các dict {key, khac_cols, row_moi}
     print(f"=== Kết quả phân nhóm: {so_moi} dữ liệu mới | {so_trung} trùng lặp (bỏ qua) | "
           f"{so_doi} thay đổi ===")
-
+    # ---- Bước 8: đóng gói "thay_doi" cho UI ----
+    # Chuyển kiểu pandas/numpy -> kiểu JSON serializable (int, str, float...)
+    # để Flask/FastAPI trả về được cho frontend.
     canh_bao_he_thong = None
     thay_doi_out = []
     for i, item in enumerate(nhom["thay_doi"]):
@@ -209,7 +214,8 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
                           for c, gt in item["khac_cols"].items()},
             "row_moi": _row_to_jsonable(item["row_moi"]),
         })
-
+    # ---- Bước 9: đối chiếu chéo với RAG (nếu là bảng đã có) ----
+    # Chỉ cần đối chiếu dòng MỚI + dòng THAY ĐỔI (dòng trùng lặp bỏ qua).
     rows_can_kiem_tra = list(nhom["du_lieu_moi"].to_dict("records")) if so_moi else []
     rows_can_kiem_tra += nhom["thay_doi"]
     canh_bao_cheo_out = []
@@ -219,6 +225,7 @@ def phan_tich_upload_web(path_str: str, table_name: str, key_cols_override: list
         print(f"→ Đối chiếu chéo với dữ liệu RAG cho {len(rows_can_kiem_tra)} dòng mới/thay đổi "
               f"(gọi LLM - có thể mất vài phút)...")
         canh_bao_cheo_raw = scd.doi_chieu_dong_bang_voi_rag(rows_can_kiem_tra, table_name, registry)
+        # Đóng gói cảnh báo cho UI + thêm warning_id để Admin duyệt từng cái.
         for i, cb in enumerate(canh_bao_cheo_raw):
             cb2 = {k: _to_jsonable(v) for k, v in cb.items() if k != "khoa_dong"}
             cb2["warning_id"] = i
