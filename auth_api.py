@@ -457,6 +457,9 @@ def _msg_item(m: dict) -> dict:
     else:
         out["references"] = m.get("references") or []
         out["feedback_value"] = m.get("feedback_value")
+        # [thoigian] thời gian trả lời + tên mô hình, để F5 / mở lại hội thoại vẫn hiện số giây (tin cũ không có → None)
+        out["latency_ms"] = m.get("latency_ms")
+        out["model"] = m.get("model")
     return out
 
 

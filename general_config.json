@@ -494,5 +494,13 @@
     "max_execution_time": 60,
     "enable_llm_error_fallback": true,
     "_mo_ta_enable_llm_error_fallback": "[agenterr] lời gọi LLM của Pandas agent lỗi (vượt ngữ cảnh 32.768 token, quá hạn, mất kết nối, 5xx) -> coi như agent không chắc (trace agent_answer=agent_error); nhánh router->bảng lùi RAG như agent_unsure. Lỗi lập trình vẫn ném. false = hành vi cũ (HTTP 500)."
+  },
+  "guardrail": {
+    "_ghi_chu": "[guardrail 26/11] Lớp chặn prompt injection, 0 LLM. false = hành vi cũ trước 26/11. Xem input_guard.py",
+    "enable_input_guard": true,
+    "enable_multiturn_guard": true,
+    "enable_context_sanitize": true,
+    "enable_context_spotlight": true,
+    "enable_output_leak_guard": true
   }
 }

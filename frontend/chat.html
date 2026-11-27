@@ -939,7 +939,8 @@ async function openServerConversation(id){
       const meta = lastUser && lastUser.resolved_question ? {resolved_question: lastUser.resolved_question} : {};
       MSGS[m.id] = {question: lastUser ? lastUser.content : '', answer: m.content, citations: m.references || [],
                     answer_warnings: []};
-      renderMessage('bot', buildBotHtml(m.content, meta, m.references || []), null, m.id, m.feedback_value === -1);
+      const tmeta = (m.latency_ms != null) ? {response_time_ms: m.latency_ms, model: m.model || ''} : null;   // [thoigian] giữ số giây sau F5
+      renderMessage('bot', buildBotHtml(m.content, meta, m.references || []), tmeta, m.id, m.feedback_value === -1);
       lastUser = null;
     }
   });
@@ -1020,7 +1021,7 @@ function renderMessage(role, html, meta, msgId, disliked){
   wrap.className = 'msg ' + role;
   let metaHtml = '';
   if(meta && meta.response_time_ms){
-    metaHtml = `<div class="msg-meta">${Math.round(meta.response_time_ms)}ms · ${escHtml(meta.model||'')}</div>`;
+    metaHtml = `<div class="msg-meta">${Math.round(meta.response_time_ms)}ms${meta.model ? ' · ' + escHtml(meta.model) : ''}</div>`;
   }
   let actionsHtml = '';
   if(role === 'bot' && msgId){
